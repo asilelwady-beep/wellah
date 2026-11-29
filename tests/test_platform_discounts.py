@@ -95,11 +95,28 @@ class PlatformDiscountTests(unittest.TestCase):
     with server.connect() as db:
      db.execute("UPDATE settings SET value='25' WHERE key='return_percent'")
      db.execute("UPDATE orders SET status='on_way',driver_id=? WHERE id=?",(did,parcel))
-    post('order/action',{'id':parcel,'action':'returning'},'driver-token')
-    with self.assertRaises(HTTPError):post('order/action',{'id':parcel,'action':'returning'},'driver-token')
+    failure={'id':parcel,'action':'delivery_failed','reason':'الطلب ما عجبش المستلم'}
+    for payload,token in [({**failure,'reason':' '},'driver-token'),(failure,'test-token')]:
+     with self.assertRaises(HTTPError):post('order/action',payload,token)
+    post('order/action',failure,'driver-token')
+    post('order/action',failure,'driver-token')
+    for token in ('test-token','owner-token'):
+     req=Request(f'http://127.0.0.1:{http.server_port}/api/state',headers={'Authorization':'Bearer '+token})
+     with urlopen(req,timeout=15) as response:
+      order=next(o for o in json.load(response)['orders'] if o['id']==parcel)
+     self.assertEqual(order['delivery_failure_reason'],failure['reason'])
+     self.assertEqual(order['status'],'returning')
+     self.assertEqual(sum(failure['reason'] in e['action'] for e in order['events']),1)
     post('order/action',{'id':parcel,'action':'returned','cash_collected':True},'driver-token')
     with server.connect() as db:
      entry=next(o for o in server.driver_wallet(db,did)['entries'] if o['id']==parcel)
      self.assertEqual((entry['status'],entry['return_fee'],entry['total']),('returned',19,57-entry['discount_cents']/100))
      self.assertEqual(entry['commission_cents']+entry['driver_earning_cents'],5700-entry['discount_cents'])
+    purchase=new_order()
+    with server.connect() as db:
+     db.execute("UPDATE orders SET kind='products',status='on_way',driver_id=? WHERE id=?",(did,purchase))
+    post('order/action',{'id':purchase,'action':'delivery_failed','reason':'المستلم مش موجود'},'driver-token')
+    with server.connect() as db:
+     order=db.execute('SELECT status,return_fee,delivery_failure_reason FROM orders WHERE id=?',(purchase,)).fetchone()
+     self.assertEqual(tuple(order),('on_way',0,'المستلم مش موجود'))
    finally:http.shutdown();http.server_close();thread.join()

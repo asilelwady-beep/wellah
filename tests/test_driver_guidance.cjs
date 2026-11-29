@@ -72,13 +72,13 @@ const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude
     driverActions:()=>'',orderChatButton:()=>'',ratingPanel:()=>''});
   order.kind='delivery';order.return_percent=50;order.status='on_way';
   let screen=ctx.renderDriverOld();
-  assert.equal(screen.split("act(4,'returning')").length-1,1);
+  assert.equal(screen.split("reportDeliveryFailure(4)").length-1,1);
   order.status='returning';
   screen=ctx.renderDriverOld();
   assert.equal(screen.split('https://www.google.com/maps/dir').length-1,1);
   assert.equal(screen.split('startDriverGuidance(4)').length-1,1);
   assert.equal(screen.split("act(4,'returned')").length-1,1);
-  assert.ok(!screen.includes("act(4,'returning')"));
+  assert.ok(!screen.includes("reportDeliveryFailure(4)"));
   assert.match(screen,/destination=29.85%2C31.28/);
   console.log('Passed: driver CTA, pickup maneuver, deviation reroute, delivery switch, arrival, back and GPS cleanup.');
 })().catch(e=>{console.error(e);process.exitCode=1});
