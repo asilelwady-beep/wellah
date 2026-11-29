@@ -1366,12 +1366,12 @@ window.appConfirm=(message,options={})=>new Promise(resolve=>{
   let reasonSelect, reasonNote;
   if(options.reasons){
     reasonSelect=document.createElement('select');
-    reasonSelect.setAttribute('aria-label','سبب إلغاء الطلب');
+    reasonSelect.setAttribute('aria-label',options.reasonLabel||'سبب إلغاء الطلب');
     reasonSelect.add(new Option('اختار السبب',''));
     for(const reason of options.reasons)reasonSelect.add(new Option(reason,reason));
     reasonNote=document.createElement('textarea');
-    reasonNote.placeholder='اكتب سبب الإلغاء';
-    reasonNote.setAttribute('aria-label','اكتب سبب الإلغاء');
+    reasonNote.placeholder=options.reasonLabel?'اكتب السبب':'اكتب سبب الإلغاء';
+    reasonNote.setAttribute('aria-label',reasonNote.placeholder);
     reasonNote.maxLength=240;
     reasonNote.hidden=true;
     const update=()=>{
@@ -1875,7 +1875,10 @@ function customerOrderDiscountCents(o){const saved=Math.max(0,Math.round(Number(
 function customerOrderPriceMarkup(o){const netCents=Math.max(0,Math.round(Number(o?.total||0)*100)),discountCents=customerOrderDiscountCents(o);return discountCents?discountPriceMarkup(netCents+discountCents,netCents,o.discount_reason):money(netCents/100)}
 let customerOrderTab='active';
 function setCustomerOrderTab(view){customerOrderTab=view;trackingOrderId=null;render()}
-function customerOrders(){if(cachedReadOnly)return `<h2>طلباتك</h2><div class="customer-empty">اتصل بالإنترنت لتحديث الطلبات.</div>`;const archived=o=>['delivered','cancelled','returned'].includes(o.status),current=state.orders.filter(o=>!archived(o)),history=state.orders.filter(archived),showHistory=customerOrderTab==='history',visible=showHistory?history:current;if(!showHistory&&current.length&&!current.some(o=>o.id===trackingOrderId))trackingOrderId=(current.find(o=>o.driver_id&&['assigned','ready','picked_up','on_way','returning'].includes(o.status))||current[0]).id;return `<h2>طلباتك</h2><div class="row" role="tablist" aria-label="أقسام الطلبات"><button role="tab" aria-selected="${!showHistory}" class="${showHistory?'secondary':''}" onclick="setCustomerOrderTab('active')">الطلبات الحالية (${current.length})</button><button role="tab" aria-selected="${showHistory}" class="${showHistory?'':'secondary'}" onclick="setCustomerOrderTab('history')">سجل الطلبات (${history.length})</button></div>${showHistory?'<p class="muted">الطلبات المكتملة والملغية</p>':''}${previewMode?'<div class="customer-empty">سجل الدخول علشان تشوف طلباتك.</div>':visible.length?`<div class="order-list">${visible.map(o=>`<div class="card"><span class="tag">طلب #${o.id}</span><h3>${esc(status[o.status]||o.status)}</h3><p class="muted">${esc(o.merchant_name||o.pickup||o.kind)} · ${customerOrderPriceMarkup(o)}</p>${customerDriverCard(o)}${showHistory?'':o.id===trackingOrderId?trackingPanel():`<button onclick="selectTracking(${o.id})">عرض تتبع الطلب</button>`}</div>`).join('')}</div>`:`<div class="customer-empty">${showHistory?'لا توجد طلبات مكتملة أو ملغية.':'ما عندكش طلبات جارية دلوقتي.'}</div>`}${showHistory?'':(state.pending_ratings||[]).map(ratingPanel).join('')}`}
+function deliveryFailureMarkup(o){
+  return o.delivery_failure_reason?`<p class="pill"><strong>سبب عدم الاستلام</strong> · ${esc(o.delivery_failure_reason)}</p>`:'';
+}
+function customerOrders(){if(cachedReadOnly)return `<h2>طلباتك</h2><div class="customer-empty">اتصل بالإنترنت لتحديث الطلبات.</div>`;const archived=o=>['delivered','cancelled','returned'].includes(o.status),current=state.orders.filter(o=>!archived(o)),history=state.orders.filter(archived),showHistory=customerOrderTab==='history',visible=showHistory?history:current;if(!showHistory&&current.length&&!current.some(o=>o.id===trackingOrderId))trackingOrderId=(current.find(o=>o.driver_id&&['assigned','ready','picked_up','on_way','returning'].includes(o.status))||current[0]).id;return `<h2>طلباتك</h2><div class="row" role="tablist" aria-label="أقسام الطلبات"><button role="tab" aria-selected="${!showHistory}" class="${showHistory?'secondary':''}" onclick="setCustomerOrderTab('active')">الطلبات الحالية (${current.length})</button><button role="tab" aria-selected="${showHistory}" class="${showHistory?'':'secondary'}" onclick="setCustomerOrderTab('history')">سجل الطلبات (${history.length})</button></div>${showHistory?'<p class="muted">الطلبات المكتملة والملغية</p>':''}${previewMode?'<div class="customer-empty">سجل الدخول علشان تشوف طلباتك.</div>':visible.length?`<div class="order-list">${visible.map(o=>`<div class="card"><span class="tag">طلب #${o.id}</span><h3>${esc(status[o.status]||o.status)}</h3><p class="muted">${esc(o.merchant_name||o.pickup||o.kind)} · ${customerOrderPriceMarkup(o)}</p>${deliveryFailureMarkup(o)}${customerDriverCard(o)}${showHistory?'':o.id===trackingOrderId?trackingPanel():`<button onclick="selectTracking(${o.id})">عرض تتبع الطلب</button>`}</div>`).join('')}</div>`:`<div class="customer-empty">${showHistory?'لا توجد طلبات مكتملة أو ملغية.':'ما عندكش طلبات جارية دلوقتي.'}</div>`}${showHistory?'':(state.pending_ratings||[]).map(ratingPanel).join('')}`}
 
 function renderCustomer(){return `<div class="customer-app">${previewMode?'<div class="notice">تقدر تتصفح الأقسام والمحلات بدون حساب، وتسجيل الدخول مطلوب لإرسال الطلب.</div>':''}${customerView==='home'?customerHome():customerView==='store'?customerStore():customerView==='product'?customerProduct():customerView==='checkout'?customerCheckout():customerView==='account'?customerAccount():customerView==='restaurant'?`<button class="customer-back" onclick="returnCustomerHome('مطاعم')">→ رجوع للمطاعم</button><div class="store-heading"><span class="merchant-art">🍽️</span><h2>${esc(restaurantName)}</h2></div><div class="customer-empty">المنيو والأسعار لم تُضف لهذا المطعم بعد.</div>`:customerOrders()}${customerNav()}</div>`}
 async function fileData(id){let f=$(id)?.files?.[0]||checkoutFiles[id];if(!f)return '';return await new Promise((ok,fail)=>{let rd=new FileReader();rd.onload=()=>ok(rd.result);rd.onerror=fail;rd.readAsDataURL(f)})}
@@ -2092,10 +2095,28 @@ function markDriverItem(orderId,productId,checked){let selected=driverCheckedIte
 function driverProductChecklist(o){if(!o.items?.length)return '';let selected=driverCheckedItems.get(o.id)||new Set();return `<section class="driver-products"><h3>المنتجات المطلوبة · ${o.items.length}</h3>${o.items.map(it=>`<label class="driver-product-item"><img src="${esc(it.image||'/icon.svg')}" alt="${esc(it.name)}" loading="lazy"><span><strong>${esc(orderItemName(it))}</strong><br>${esc(orderItemLineLabel(it))}</span>${['assigned','ready'].includes(o.status)?`<input type="checkbox" aria-label="تم شراء ${esc(it.name)}" ${selected.has(it.product_id)?'checked':''} onchange="markDriverItem(${o.id},${it.product_id},this.checked)">`:''}</label>`).join('')}</section>`}
 function driverActions(o){return o.status==='offered'?`<div class="stack"><button onclick="act(${o.id},'accept_offer')">${o.shop_anywhere?'قبول الطلب واختيار سوبر ماركت':'قبول الطلب والاتجاه للاستلام'}</button><button class="secondary" onclick="act(${o.id},'decline_offer')">الاعتذار عن الطلب</button></div>`:''}
 function returnAction(o){
- if(o.kind!=='delivery'||o.return_percent==null)return '';
- if(['picked_up','on_way'].includes(o.status))return `<button class="secondary" onclick="act(${o.id},'returning')">إرجاع للمرسل</button>`;
- if(o.status==='returning')return `<button onclick="act(${o.id},'returned')">تأكيد تسليم المرتجع للمرسل</button>`;
- return '';
+  if(o.kind==='delivery'&&o.status==='returning')return `<button onclick="act(${o.id},'returned')">تأكيد تسليم المرتجع للمرسل</button>`;
+  if(['delivery','products'].includes(o.kind)&&['picked_up','on_way'].includes(o.status)){
+    return `<button class="secondary" onclick="reportDeliveryFailure(${o.id})">المستلم ما استلمش الطلب</button>`;
+  }
+  return '';
+}
+async function reportDeliveryFailure(id){
+  const order=state.orders.find(o=>o.id===id);
+  if(!order)return;
+  const willReturn=order.kind==='delivery'&&order.return_percent!=null;
+  const message=willReturn
+    ? 'اختار السبب عشان ترجع الشحنة للمرسل. رسوم الرجوع '+order.return_percent+'٪ من رسوم التوصيل الأصلية.'
+    : 'اختار سبب عدم الاستلام عشان يتسجل في الطلب.';
+  const reason=await window.appConfirm(message,{
+    title:'تعذّر تسليم الطلب',confirmText:willReturn?'سجّل السبب وابدأ الإرجاع':'سجّل السبب',
+    reasonLabel:'سبب عدم الاستلام',
+    reasons:['الطلب ما عجبش المستلم','الطلب غير مطابق أو ناقص','المستلم رفض يدفع',
+      'المستلم مش موجود أو مش بيرد','العنوان غلط أو غير واضح','سبب آخر']
+  });
+  if(!reason)return;
+  try{await api('order/action',{id,action:'delivery_failed',reason})}
+  catch(e){alert(e.message)}
 }
 function driverMapActions(o){
   if(o?.status==='returning')return returnAction(o);
@@ -2110,7 +2131,7 @@ function driverMapActions(o){
 async function submitQuote(id){let price=$('quote-'+id).value;if(price===''||!Number.isFinite(Number(price))||Number(price)<0){alert('اكتب سعرًا صحيحًا');return}try{await api('order/action',{id,action:'price',amount:price,delivery_amount:$('quote-delivery-'+id)?.value})}catch(e){alert(e.message)}}
 function driverActionWithPhoto(id,action){const input=$(action==='picked_up'?'pickup-photo-'+id:'delivery-photo-'+id);if(!input){alert('تعذر فتح كاميرا الطلب، حدّث التطبيق وجرب مرة أخرى');return}if(input.files&&input.files[0]){act(id,action);return}input.click()}
 function driverProofCaptured(id,action,input){if(input.files&&input.files[0])act(id,action)}
-async function act(id,action,amount){try{let purchase_shop='',pickup_photo='',delivery_photo='';const order=state.orders.find(o=>o.id===id);if(action==='picked_up'){const file=$('pickup-photo-'+id)?.files?.[0];if(!file){$('pickup-photo-'+id)?.click();return}pickup_photo=await compressMerchantPhoto(file)}if(action==='delivered'){const file=$('delivery-photo-'+id)?.files?.[0];if(!file){$('delivery-photo-'+id)?.click();return}delivery_photo=await compressMerchantPhoto(file)}if(action==='picked_up'&&order?.items?.length){let selected=driverCheckedItems.get(id)||new Set();if(order.items.some(it=>!selected.has(it.product_id)))throw Error('علّم على كل منتج بعد ما تستلمه أو تشتريه');if(order.shop_anywhere){purchase_shop=$('purchase-shop')?.value.trim()||'';if(purchase_shop.length<3)throw Error('اكتب اسم أو عنوان السوبر ماركت اللي اشتريت منه')}}let cash_collected=false;if(action==='returning'&&!await window.appConfirm('ترجع الشحنة لنقطة الاستلام الأصلية وتضيف رسوم الرجوع '+order.return_percent+'٪؟'))return;if(action==='returned'){const due=order.payment==='cash'?order.total:order.return_fee;if(!await window.appConfirm('هل سلّمت الشحنة للمرسل وحصّلت '+money(due)+'؟'))return;cash_collected=true}if(action==='delivered'&&state.orders.find(o=>o.id===id)?.payment==='cash'){if(!await window.appConfirm('هل حصّلت المبلغ النقدي كاملًا من العميل؟',{title:'تأكيد تحصيل المبلغ',confirmText:'نعم، تم التحصيل',cancelText:'لا، رجوع',tone:'success'}))return;cash_collected=true}if(action==='accept_offer'){selectedTripId=id;driverView='trips'}let wallet_password;if(action==='settle_cash'){wallet_password=prompt('اكتب كلمة سر لوحة التحكم لتسجيل استلام الكاش');if(!wallet_password)return}await api('order/action',{id,action,amount,cash_collected,purchase_shop,wallet_password,pickup_photo,delivery_photo});if(action==='picked_up'){
+async function act(id,action,amount){try{let purchase_shop='',pickup_photo='',delivery_photo='';const order=state.orders.find(o=>o.id===id);if(action==='picked_up'){const file=$('pickup-photo-'+id)?.files?.[0];if(!file){$('pickup-photo-'+id)?.click();return}pickup_photo=await compressMerchantPhoto(file)}if(action==='delivered'){const file=$('delivery-photo-'+id)?.files?.[0];if(!file){$('delivery-photo-'+id)?.click();return}delivery_photo=await compressMerchantPhoto(file)}if(action==='picked_up'&&order?.items?.length){let selected=driverCheckedItems.get(id)||new Set();if(order.items.some(it=>!selected.has(it.product_id)))throw Error('علّم على كل منتج بعد ما تستلمه أو تشتريه');if(order.shop_anywhere){purchase_shop=$('purchase-shop')?.value.trim()||'';if(purchase_shop.length<3)throw Error('اكتب اسم أو عنوان السوبر ماركت اللي اشتريت منه')}}let cash_collected=false;if(action==='returned'){const due=order.payment==='cash'?order.total:order.return_fee;if(!await window.appConfirm('هل سلّمت الشحنة للمرسل وحصّلت '+money(due)+'؟'))return;cash_collected=true}if(action==='delivered'&&state.orders.find(o=>o.id===id)?.payment==='cash'){if(!await window.appConfirm('هل حصّلت المبلغ النقدي كاملًا من العميل؟',{title:'تأكيد تحصيل المبلغ',confirmText:'نعم، تم التحصيل',cancelText:'لا، رجوع',tone:'success'}))return;cash_collected=true}if(action==='accept_offer'){selectedTripId=id;driverView='trips'}let wallet_password;if(action==='settle_cash'){wallet_password=prompt('اكتب كلمة سر لوحة التحكم لتسجيل استلام الكاش');if(!wallet_password)return}await api('order/action',{id,action,amount,cash_collected,purchase_shop,wallet_password,pickup_photo,delivery_photo});if(action==='picked_up'){
   driverCheckedItems.delete(id);
   driverShopDrafts.delete(id);
   const trip=state?.orders?.find(o=>o.id===id);

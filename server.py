@@ -368,7 +368,7 @@ def init():
         # Return one-time promotions attached to cancelled orders, including older cancellations.
         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE kind IN ('discount','customer_shipping','customer_order') AND used_order_id IN (SELECT id FROM orders WHERE status='cancelled')")
         db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('return_percent','50')")
-        for name,definition in [('return_percent','REAL'),('return_fee','REAL NOT NULL DEFAULT 0')]:
+        for name,definition in [('return_percent','REAL'),('return_fee','REAL NOT NULL DEFAULT 0'),('delivery_failure_reason','TEXT')]:
             if name not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {name} {definition}')
         if 'original_delivery_fee' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
@@ -2851,7 +2851,7 @@ class Handler(BaseHTTPRequestHandler):
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
                     elif action=='customer_cancel':
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
-                    elif action in ('accept_offer','decline_offer','picked_up','on_way','delivered','returning','returned'):
+                    elif action in ('accept_offer','decline_offer','picked_up','on_way','delivered','returning','returned','delivery_failed'):
                         d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                         if user['role']!='driver' or not d or o['driver_id']!=d['id']: return self.respond({'error':'غير مصرح'},403)
                         if action=='accept_offer':
@@ -2913,10 +2913,25 @@ class Handler(BaseHTTPRequestHandler):
                         watch_cancelled_trip(db,o,'driver_decline')
                         log(db,oid,'اعتذر المندوب عن الطلب')
                         assign(db,oid)
-                    elif action=='returning' and o['kind']=='delivery' and o['status'] in ('picked_up','on_way') and o['return_percent'] is not None:
-                        fee=(Decimal(str(o['original_delivery_fee']))*Decimal(str(o['return_percent']))/100).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
-                        db.execute("UPDATE orders SET status='returning',return_fee=?,total=ROUND(total+?,2) WHERE id=?",(float(fee),float(fee),oid))
-                        log(db,oid,f'جاري الإرجاع للمرسل · رسوم الرجوع {fee} جنيه')
+                    elif action in ('returning','delivery_failed') and o['status'] in ('picked_up','on_way') and (
+                        (action=='delivery_failed' and o['kind'] in ('delivery','products'))
+                        or (action=='returning' and o['kind']=='delivery' and o['return_percent'] is not None)
+                    ):
+                        if action=='delivery_failed':
+                            reason=data.get('reason')
+                            if not isinstance(reason,str) or not 1<=len(reason.strip())<=240:
+                                raise ValueError('اختار سبب عدم الاستلام أو اكتبه في 240 حرف أو أقل')
+                            reason=reason.strip()
+                            if reason==o['delivery_failure_reason']:
+                                return self.respond({'ok':True})
+                            db.execute('UPDATE orders SET delivery_failure_reason=? WHERE id=?',(reason,oid))
+                            log(db,oid,'تعذّر التسليم · سبب عدم الاستلام: '+reason)
+                        if o['kind']=='delivery' and o['return_percent'] is not None:
+                            fee=(Decimal(str(o['original_delivery_fee']))*Decimal(str(o['return_percent']))/100).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
+                            db.execute("UPDATE orders SET status='returning',return_fee=?,total=ROUND(total+?,2) WHERE id=?",(float(fee),float(fee),oid))
+                            log(db,oid,f'جاري الإرجاع للمرسل · رسوم الرجوع {fee} جنيه')
+                    elif action=='delivery_failed' and o['status'] in ('returning','returned') and o['delivery_failure_reason'] and o['delivery_failure_reason']==data.get('reason'):
+                        return self.respond({'ok':True})
                     elif action=='returned' and o['kind']=='delivery' and o['status']=='returning':
                         if data.get('cash_collected') is not True: raise ValueError('أكد استلام المرسل والتحصيل أولًا')
                         driver=db.execute('SELECT vehicle_type FROM drivers WHERE id=?',(o['driver_id'],)).fetchone()
