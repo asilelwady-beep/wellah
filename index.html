@@ -1558,7 +1558,7 @@ function rideRate(){let v=rideVehicles.find(v=>v.value===($('vehicle')?.value||c
 function kmPricing(){if(prescriptionOnly&&kind==='products')return false;if(kind==='delivery')return true;return kind==='ride'?!!rideRate():!!state?.settings?.delivery_base_km&&state?.settings?.delivery_base_fee!==''&&state?.settings?.delivery_extra_rate!==''&&kind==='products'&&!shopAnywhere}
 function quotePoints(){let m=state.merchants.find(m=>m.id===merchantId);return {kind,merchant_id:merchantId,latitude:chosenPoint?.latitude,longitude:chosenPoint?.longitude,pickup_lat:kind==='products'?m?.lat:chosenPickup?.lat,pickup_lon:kind==='products'?m?.lon:chosenPickup?.lon,vehicle:kind==='ride'?$('vehicle')?.value||checkoutDraft.vehicle:''}}
 function customerTierPercent(scope){const threshold=Number(state?.settings?.customer_tier_threshold||0),percent=Number(state?.settings?.customer_tier_percent||0);return threshold>0&&percent>0&&Number(state?.user?.completed_orders||0)>=Number(state?.user?.customer_tier_last_reward_orders||0)+threshold&&state?.settings?.customer_tier_scope===scope?percent:0}
-function customerShippingDiscountCents(grossCents=0){const fixed=Number(state?.user?.shipping_discount_cents||0)+Number(state?.user?.next_shipping_discount_cents||0),tier=Math.round(Number(grossCents||0)*customerTierPercent('shipping')/100);return Math.min(Math.max(0,Number(grossCents||0)),Math.max(fixed,tier))}
+function customerShippingDiscountCents(grossCents=0){const fixed=Number(state?.user?.shipping_discount_cents||0)+Number(state?.user?.next_shipping_discount_cents||0),tier=Math.round(Number(grossCents||0)*customerTierPercent('shipping')/100);return Math.min(Math.max(0,Number(grossCents||0)),Math.max(fixed,tier,['products','delivery'].includes(kind)?Math.round(grossCents*Number(state?.discount_terms?.welcome_shipping_percent||0)/100):0))}
 function checkoutOrderDiscountCents(orderCents=0){const fixed=Number(state?.user?.order_discount_cents||0)+Number(state?.user?.next_order_discount_cents||0),tier=Math.round(Number(orderCents||0)*customerTierPercent('order')/100);return Math.min(Math.max(0,Number(orderCents||0)),Math.max(fixed,tier))}
 function quoteOrderDiscountCents(q,orderCents){const fixed=Number(q?.customer_order_discount_cents||0),tier=q?.customer_tier_scope==='order'?Math.round(Number(orderCents||0)*Number(q.customer_tier_percent||0)/100):0;return Math.min(Math.max(0,Number(orderCents||0)),Math.max(fixed,tier))}
 function updateFeePreview(){let gross=Number(state.area_fees?.[$('area')?.value]||0),grossCents=Math.round(gross*100),feeCents=Math.max(0,grossCents-customerShippingDiscountCents(grossCents));if(kmPricing()){if($('fee-amount'))$('fee-amount').textContent='يظهر بعد تحديد العنوان';refreshCheckoutTotal();return}const fee=feeCents/100,totalCents=Math.round((cartSubtotal()+fee)*100);if($('fee-amount'))$('fee-amount').innerHTML=discountPriceMarkup(grossCents,feeCents,appliedDiscountReason(state.discount_terms,grossCents));refreshCheckoutTotal()}
@@ -1637,7 +1637,11 @@ function appliedDiscountReason(terms, shippingBase, orderBase=0, featuredReason=
     const recurring=Number(terms[scope+'_recurring']||0);
     const fixed=recurring+Number(terms[scope+'_reward_cents']||0);
     const tier=terms.tier_scope===scope?Math.round(base*Number(terms.tier_percent||0)/100):0;
-    if(tier>0&&Math.min(base,tier)>=Math.min(base,fixed)){
+    const welcome=scope==='shipping'&&['products','delivery'].includes(typeof kind==='undefined'?'products':kind)
+      ?Math.round(base*Number(terms.welcome_shipping_percent||0)/100):0;
+    if(welcome>0&&welcome>=Math.min(base,Math.max(fixed,tier))){
+      reasons.push('خصم ترحيبي على التوصيل');
+    }else if(tier>0&&Math.min(base,tier)>=Math.min(base,fixed)){
       reasons.push(terms.tier_reason);
     }else{
       if(recurring>0)reasons.push(terms[scope+'_recurring_reason']);

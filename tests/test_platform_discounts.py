@@ -119,4 +119,30 @@ class PlatformDiscountTests(unittest.TestCase):
     with server.connect() as db:
      order=db.execute('SELECT status,return_fee,delivery_failure_reason FROM orders WHERE id=?',(purchase,)).fetchone()
      self.assertEqual(tuple(order),('on_way',0,'المستلم مش موجود'))
+    post('admin/welcome-shipping',{'percent':'50','orders':2},'owner-token')
+    with server.connect() as db:
+     self.assertEqual(server.customer_discount_terms(db,uid)['welcome_shipping_remaining'],0)
+     newcomer=server.create_user(db,'New Customer','01012345682','customer','test-password-123')
+     db.execute('INSERT INTO sessions(token_hash,user_id,expires) VALUES(?,?,?)',
+       (hashlib.sha256(b'welcome-token').hexdigest(),newcomer,int(time.time())+300))
+    post('admin/welcome-shipping',{'percent':'100','orders':1},'owner-token')
+    def welcome_order():
+     body={**data,'client_request_id':str(time.time_ns())}
+     with server.connect() as db:
+      quote=server.quote_delivery(db,newcomer,body)
+     body['delivery_quote']=quote['quote_token']
+     return post('order',body,'welcome-token')['id'],quote['fee'],quote['original_fee']
+    first,fee,gross=welcome_order()
+    self.assertEqual(fee,gross/2)
+    replacement,fee,gross=welcome_order()
+    self.assertEqual(fee,gross/2)
+    overflow,fee,gross=welcome_order()
+    self.assertEqual(fee,gross)
+    post('order/action',{'id':first,'action':'cancel'},'owner-token')
+    renewed,fee,gross=welcome_order()
+    self.assertEqual(fee,gross/2)
+    with server.connect() as db:
+     self.assertEqual(db.execute('SELECT discount_reason FROM orders WHERE id=?',(renewed,)).fetchone()[0],'خصم ترحيبي على التوصيل')
+     self.assertEqual(server.welcome_shipping_cents('ride',3000,{'welcome_shipping_percent':100}),0)
+     self.assertEqual(server.welcome_shipping_cents('products',3000,{'welcome_shipping_percent':100}),3000)
    finally:http.shutdown();http.server_close();thread.join()
