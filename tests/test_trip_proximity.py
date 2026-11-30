@@ -60,6 +60,26 @@ class TripProximityTests(unittest.TestCase):
     def action(self, uid, action):
         self.post(uid,'/api/order/action',{'id':self.oid,'action':action})
 
+    def test_driver_announcements_target_broadcast_and_read_receipts(self):
+        with server.connect() as db:
+            other = server.create_user(db,'Other Driver','01000000003','driver','proximity-test-only')
+            db.execute("INSERT INTO drivers(user_id,name,area) VALUES(?,'Other Driver','A')",(other,))
+            db.execute('INSERT INTO sessions VALUES(?,?,?)',
+                       (hashlib.sha256(str(other).encode()).hexdigest(),other,int(time.time())+3600))
+        post_path='/api/admin/driver-announcements'
+        private={'driver_id':self.did,'body':'رسالة خاصة','request_id':'private-send'}
+        self.assertEqual(self.request(self.driver,post_path,private)[0],403)
+        self.post(self.owner,post_path,private)
+        self.post(self.owner,post_path,private)
+        self.post(self.owner,post_path,{'driver_id':None,'body':'رسالة للكل','request_id':'broadcast-send'})
+        self.assertNotIn('driver_announcements',self.request(self.customer,'/api/state')[1])
+        mine=self.request(self.driver,'/api/state')[1]['driver_announcements']
+        self.assertEqual([m['body'] for m in mine],['رسالة للكل','رسالة خاصة'])
+        self.assertEqual([m['body'] for m in self.request(other,'/api/state')[1]['driver_announcements']],['رسالة للكل'])
+        self.post(self.driver,'/api/driver/announcements/read',{'through':mine[0]['id']})
+        self.assertTrue(all(m['read_at'] for m in self.request(self.driver,'/api/state')[1]['driver_announcements']))
+        self.assertIsNone(self.request(other,'/api/state')[1]['driver_announcements'][0]['read_at'])
+
     def test_decline_then_reopen_and_review(self):
         self.action(self.driver,'accept_offer')
         self.action(self.driver,'withdraw_order')

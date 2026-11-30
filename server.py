@@ -266,6 +266,12 @@ def init():
             reason TEXT NOT NULL, since REAL NOT NULL, seen REAL, distance_m INTEGER, accuracy_m INTEGER,
             reviewed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(order_id,driver_id));
         CREATE INDEX IF NOT EXISTS trip_checks_by_driver ON cancelled_trip_checks(driver_id,since);
+        CREATE TABLE IF NOT EXISTS driver_announcements (
+            id INTEGER PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, body TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS driver_announcement_inbox (
+            driver_id INTEGER NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+            announcement_id INTEGER NOT NULL REFERENCES driver_announcements(id) ON DELETE CASCADE,
+            read_at TEXT, PRIMARY KEY(driver_id,announcement_id));
         CREATE TABLE IF NOT EXISTS driver_trip_points (driver_id INTEGER NOT NULL, order_id INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, at TEXT NOT NULL, PRIMARY KEY(driver_id,order_id));
         CREATE TABLE IF NOT EXISTS driver_distance_daily (driver_id INTEGER NOT NULL, day TEXT NOT NULL, meters REAL NOT NULL DEFAULT 0, PRIMARY KEY(driver_id,day));
         """)
@@ -1861,6 +1867,10 @@ class Handler(BaseHTTPRequestHandler):
             profile=db.execute('SELECT id,name,phone,photo,area,vehicle_type,available,break_until,lat,lon,location_at,identity_blocked_shift FROM drivers WHERE user_id=?',(user['id'],)).fetchone() if user['role']=='driver' else None
             wallets={str(d['id']):driver_wallet(db,d['id']) for d in db.execute('SELECT id FROM drivers')} if user['role']=='admin' and unlocked(self,db) else {}
             view={**feature_state(db,user),"draft_catalog":preview_catalog(db) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name") if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM merchants WHERE active=1 ORDER BY id DESC") if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else rows(db, "SELECT p.* FROM products p JOIN merchants m ON m.id=p.merchant_id JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.active=1 AND p.stock>0 AND m.active=1 AND c.active=1 ORDER BY p.id DESC") if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
+            if profile:
+                view['driver_announcements']=rows(db, """SELECT a.id,a.body,a.created_at,i.read_at
+                    FROM driver_announcement_inbox i JOIN driver_announcements a ON a.id=i.announcement_id
+                    WHERE i.driver_id=? ORDER BY a.id DESC LIMIT 100""",(profile['id'],))
             if compact_customer:
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]))
@@ -3003,6 +3013,38 @@ class Handler(BaseHTTPRequestHandler):
                             message+=" · سبب الإلغاء: "+reason.strip()
                         log(db, oid, message)
                     else: raise ValueError("الإجراء غير متاح في حالة الطلب الحالية")
+                elif path == '/api/admin/driver-announcements':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'غير مصرح'},403)
+                    body=data.get('body')
+                    if not isinstance(body,str) or not 1<=len(body.strip())<=1000:
+                        raise ValueError('اكتب رسالة من ١ إلى ١٠٠٠ حرف')
+                    target=data.get('driver_id')
+                    if target is not None and (type(target) is not int or target<=0):
+                        raise ValueError('اختار طيارًا أو كل الطيارين')
+                    if not db.in_transaction:
+                        db.execute('BEGIN IMMEDIATE')
+                    request_id=data.get('request_id')
+                    if not isinstance(request_id,str) or not 1<=len(request_id)<=80:
+                        raise ValueError('رقم عملية الإرسال غير صحيح')
+                    if db.execute('SELECT 1 FROM driver_announcements WHERE request_id=?',(request_id,)).fetchone():
+                        return self.respond({'ok':True})
+                    recipients=db.execute("""SELECT d.id FROM drivers d JOIN users u ON u.id=d.user_id
+                        WHERE u.role='driver' AND u.disabled=0 AND (? IS NULL OR d.id=?)""",(target,target)).fetchall()
+                    if not recipients:
+                        raise ValueError('لا يوجد طيار متاح لهذا الإرسال')
+                    aid=db.execute('INSERT INTO driver_announcements(request_id,body,created_at) VALUES(?,?,?)',(request_id,body.strip(),now())).lastrowid
+                    db.executemany('INSERT INTO driver_announcement_inbox(driver_id,announcement_id) VALUES(?,?)',
+                                   ((recipient['id'],aid) for recipient in recipients))
+                elif path == '/api/driver/announcements/read':
+                    if user['role']!='driver':
+                        return self.respond({'error':'غير مصرح'},403)
+                    latest=data.get('through')
+                    if type(latest) is not int or latest<=0:
+                        raise ValueError('رقم الإشعار غير صحيح')
+                    db.execute("""UPDATE driver_announcement_inbox SET read_at=?
+                        WHERE driver_id=(SELECT id FROM drivers WHERE user_id=?)
+                          AND announcement_id<=? AND read_at IS NULL""",(now(),user['id'],latest))
                 elif path == '/api/trip-alert/review':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'غير مصرح'},403)
