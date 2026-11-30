@@ -80,6 +80,31 @@ class TripProximityTests(unittest.TestCase):
         self.assertTrue(all(m['read_at'] for m in self.request(self.driver,'/api/state')[1]['driver_announcements']))
         self.assertIsNone(self.request(other,'/api/state')[1]['driver_announcements'][0]['read_at'])
 
+    def test_disciplinary_deduction_is_negative_and_audited_once(self):
+        password='proximity-test-only'
+        change='/api/admin/wallet/change'
+        with server.connect() as db:
+            db.execute("UPDATE orders SET status='delivered',driver_earning_cents=5000 WHERE id=?",(self.oid,))
+        self.post(self.owner,'/api/admin/wallet/unlock',{'wallet_password':password})
+        payload={'driver_id':self.did,'wallet_password':password,'action':'discipline',
+                 'amount':'20','reason':'سبب تجريبي','request_id':'discipline-test-1'}
+        self.assertEqual(self.request(self.driver,change,payload)[0],403)
+        self.assertEqual(self.request(self.owner,change,{**payload,'amount':'-20'})[0],400)
+        self.assertEqual(self.request(self.owner,change,{**payload,'amount':'55'})[0],400)
+        self.post(self.owner,change,payload)
+        self.post(self.owner,change,payload)
+        with server.connect() as db:
+            wallet=server.driver_wallet(db,self.did)
+            self.assertEqual(wallet['balance'],30)
+            self.assertEqual(len(wallet['adjustments']),1)
+            self.assertEqual(wallet['adjustments'][0]['kind'],'discipline')
+            self.assertEqual(wallet['audit'][0]['action'],'discipline')
+        self.post(self.owner,change,{**payload,'action':'pay','request_id':'discipline-pay-1'})
+        wallet=self.request(self.driver,'/api/state')[1]['driver_wallet']
+        self.assertEqual(wallet['balance'],0)
+        self.assertEqual(wallet['adjustments'][0]['reason'],payload['reason'])
+        self.assertEqual(wallet['adjustments'][0]['settled'],1)
+
     def test_decline_then_reopen_and_review(self):
         self.action(self.driver,'accept_offer')
         self.action(self.driver,'withdraw_order')

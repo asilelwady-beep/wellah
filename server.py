@@ -1439,7 +1439,7 @@ def order_commission_split(db, order, vehicle, extra=0):
 
 def driver_wallet(db, driver_id):
     entries=rows(db,"SELECT id,status,total,return_fee,payment,cash_collected,cash_settled,original_delivery_fee,discount_cents,driver_earning_cents,driver_earning_paid,commission_percent,commission_cents,commission_settled,created_at FROM orders WHERE driver_id=? AND status IN ('delivered','returned') ORDER BY id DESC",(driver_id,))
-    adjustments=rows(db,'SELECT id,amount_cents,reason,at,settled FROM wallet_adjustments WHERE driver_id=? ORDER BY id DESC',(driver_id,))
+    adjustments=rows(db,'SELECT id,amount_cents,reason,at,settled,kind FROM wallet_adjustments WHERE driver_id=? ORDER BY id DESC',(driver_id,))
     audit=rows(db,'SELECT action,details,at FROM wallet_audit WHERE driver_id=? ORDER BY id DESC LIMIT 100',(driver_id,))
     return {'balance':(sum(o['driver_earning_cents'] for o in entries if not o['driver_earning_paid'])+sum(a['amount_cents'] for a in adjustments if not a['settled']))/100,
             'earned':(sum(o['driver_earning_cents'] for o in entries)+sum(a['amount_cents'] for a in adjustments))/100,
