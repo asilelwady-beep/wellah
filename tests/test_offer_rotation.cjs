@@ -66,3 +66,32 @@ vm.runInContext(features.slice(features.indexOf('let bannerDraft='),features.ind
   assert.equal(savedState.banner_editor.revision,1);
   console.log('Passed owner add, edit, reorder, hide, remove and publish.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+ctx.state={banner_offers:[
+  {title:'Other store',purchase:{merchant_id:7}},
+  {title:'First local',purchase:{merchant_id:4,available:true,product_id:21}},
+  {title:'Unlinked'},
+  {title:'Second local',purchase:{merchant_id:4,available:true,product_id:22}}
+]};
+ctx.searchableProducts=()=>[
+  {id:21,merchant_id:4,active:true,stock:2},
+  {id:22,merchant_id:4,active:true,stock:2}
+];
+ctx.hasCatalogPrice=()=>true;
+ctx.money=()=> '20';
+ctx.productPrice=()=>20;
+ctx.soldByWeight=()=>false;
+const home=ctx.customerOffersMarkup();
+assert.match(home,/Other store/);
+assert.match(home,/Unlinked/);
+const store=ctx.customerOffersMarkup(4);
+assert.match(store,/First local/);
+assert.match(store,/Second local/);
+assert.doesNotMatch(store,/Other store|Unlinked/);
+assert.match(store,/addOfferProduct\(1\)/);
+assert.match(store,/addOfferProduct\(3\)/);
+assert.match(store,/data-offer-next/);
+assert.doesNotMatch(ctx.customerOffersMarkup(7),/data-offer-next/);
+assert.equal(ctx.customerOffersMarkup(99),'');
+const storeStart=html.indexOf('function customerStore()');
+assert.match(html.slice(storeStart,html.indexOf('\n',storeStart)), /customerOffersMarkup\(m\.id\)/);
