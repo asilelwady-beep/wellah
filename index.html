@@ -1196,6 +1196,8 @@ body.driver-screen main{max-width:960px;padding-bottom:40px}.driver-ui-icon{widt
 .driver-guidance .guidance-pin{color:white;background:#17679d;border:2px solid white;border-radius:50%;text-align:center;font-size:18px}
 .driver-guidance footer{flex-wrap:wrap;padding-bottom:max(12px,env(safe-area-inset-bottom))}
 .customer-app walla-offers{display:block;color:white;margin:0 0 14px;padding:4px 0 0}
+.customer-app .store-offer-banner{overflow:hidden;position:relative;isolation:isolate;border-radius:16px;background:#542719;padding:4px 0 8px}
+.store-offer-banner .offer-controls{justify-content:center}
 .offer-slides{display:grid;touch-action:pan-y;user-select:none;cursor:grab;padding:8px 0;height:136px;align-items:center}
 .offer-slides:active{cursor:grabbing}
 .offer-slides:focus-visible{outline:2px solid #fff;outline-offset:-3px}
@@ -1738,28 +1740,29 @@ function openOfferMerchant(index){
 }
 const OFFER_SLIDE_MS=5000;
 const offerPlayback={key:'',index:0,nextAt:0,paused:false};
-function customerOffersMarkup(){
-  const offers=state.banner_offers||[];
+function customerOffersMarkup(storeId=null){
+  const offers=[...(state.banner_offers||[]).entries()].filter(([,item])=>
+    storeId===null||item.purchase?.merchant_id===storeId);
   if(!offers.length)return '';
-  const slides=offers.map((item,index)=>{
+  const slides=offers.map(([,item],position)=>{
     const source=item.image||item.purchase?.product_image;
-    const backdrop=source?`<img class="offer-backdrop" src="${esc(source)}" alt="" aria-hidden="true" decoding="async">`:'';
+    const backdrop=source&&storeId===null?`<img class="offer-backdrop" src="${esc(source)}" alt="" aria-hidden="true" decoding="async">`:'';
     const caption=`<div class="offer-caption-art"><strong>${esc(item.title)}</strong></div>`;
     const content=source
       ? `<img class="offer-artwork" src="${esc(source)}" draggable="false" alt="${esc([item.title,item.detail].filter(Boolean).join(' · '))}" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div hidden>${caption}</div>`
       : caption;
-    return `<div class="offer-slide" ${index?'hidden':''}>${backdrop}<div class="offer-card"><div class="offer-float">${content}</div></div></div>`;
+    return `<div class="offer-slide" ${position?'hidden':''}>${backdrop}<div class="offer-card"><div class="offer-float">${content}</div></div></div>`;
   }).join('');
-  const details=offers.map((item,index)=>{
+  const details=offers.map(([index,item],position)=>{
     const purchase=item.purchase,p=bannerPurchaseProduct(index);
     const merchant=purchase?`<span class="offer-seller">من ${esc(purchase.merchant_name)} <small>· ${esc(purchase.merchant_category)}</small></span>`:'<span class="offer-seller">المتجر غير محدد</span>';
     const price=p?`<span class="offer-price">${money(productPrice(p))}${soldByWeight(p)?' <small>/ كيلو</small>':''}</span>`:'';
     const buy=p?`<button type="button" onclick="addOfferProduct(${index})">＋ إضافة إلى السلة</button>`:purchase?.store_available&&!purchase.product_id?'':`<button type="button" disabled>${purchase?.product_id?'غير متاح حاليًا':'عرض تجريبي — غير متاح للطلب'}</button>`;
-    const store=purchase?.store_available?`<button type="button" class="offer-store-button" onclick="openOfferMerchant(${index})" aria-label="تصفح ${esc(purchase.merchant_name)}">${p?'المتجر':'تصفح المتجر'}</button>`:'';
-    return `<section class="offer-info" data-offer-info ${index?'hidden':''}>${merchant}<h2>${esc(item.title)}</h2>${item.detail?`<p>${esc(item.detail)}</p>`:''}<div class="offer-order-row">${price}<div class="offer-purchase-actions">${buy}${store}</div></div></section>`;
+    const store=storeId===null&&purchase?.store_available?`<button type="button" class="offer-store-button" onclick="openOfferMerchant(${index})" aria-label="تصفح ${esc(purchase.merchant_name)}">${p?'المتجر':'تصفح المتجر'}</button>`:'';
+    return `<section class="offer-info" data-offer-info ${position?'hidden':''}>${merchant}<h2>${esc(item.title)}</h2>${item.detail?`<p>${esc(item.detail)}</p>`:''}<div class="offer-order-row">${price}<div class="offer-purchase-actions">${buy}${store}</div></div></section>`;
   }).join('');
   const controls=offers.length>1?`<div class="offer-controls"><button type="button" data-offer-prev aria-label="العرض السابق" onclick="this.closest('walla-offers').nextSlide(-1)">›</button><span data-offer-count></span><button type="button" data-offer-next aria-label="العرض التالي" onclick="this.closest('walla-offers').nextSlide()">‹</button><button type="button" data-offer-pause onclick="this.closest('walla-offers').togglePause()">إيقاف</button></div>`:'';
-  return `<walla-offers role="region" aria-label="العروض"><div class="offer-slides" tabindex="0" aria-label="اسحب يمين أو شمال لتغيير البانر">${slides}</div><div class="offer-details">${details}</div>${controls}</walla-offers>`;
+  return `<walla-offers ${storeId===null?'':`class="store-offer-banner" data-offer-store="${Number(storeId)}"`} role="region" aria-label="${storeId===null?'العروض':'عروض المحل'}"><div class="offer-slides" tabindex="0" aria-label="اسحب يمين أو شمال لتغيير البانر">${slides}</div><div class="offer-details">${details}</div>${controls}</walla-offers>`;
 }
 class CustomerOfferBanner extends HTMLElement{
   connectedCallback(){
@@ -1788,7 +1791,7 @@ class CustomerOfferBanner extends HTMLElement{
     this.track?.addEventListener('pointerup',this.onPointerUp);
     this.track?.addEventListener('pointercancel',this.onPointerCancel);
     this.addEventListener('keydown',this.onKey);
-    const key=JSON.stringify(state.banner_offers);
+    const key=JSON.stringify([this.dataset?.offerStore,state.banner_offers]);
     if(offerPlayback.key!==key){
       Object.assign(offerPlayback,{key,index:0,nextAt:Date.now()+OFFER_SLIDE_MS,paused:false});
     }
@@ -1854,7 +1857,7 @@ function renderStoreProducts(){let box=$('store-products');if(box)box.innerHTML=
 function cartDock(){return cartCount()?`<div class="cart-dock"><span><strong>${cartCount()} منتج</strong><br>${money(cartSubtotal())} قبل التوصيل</span><button onclick="goCustomer('checkout')">عرض السلة ←</button></div>`:''}
 function prescriptionEntry(){return ''}
 async function startPrescription(){alert('خدمة الصيدلية ورفع الروشتات غير متاحة')}
-function customerStore(){let m=state.merchants.find(x=>x.id===merchantId&&x.active);if(!m)return customerHome();let look=categoryLooks[m.category]||['🛍️','#e9f2f2'];return `<button class="customer-back" onclick="returnCustomerHome(decodeURIComponent('${encodeURIComponent(m.category)}'))">→ رجوع للمحلات</button><div class="store-heading"><span class="merchant-art" style="--tile-bg:${look[1]}">${m.image?`<img loading="lazy" decoding="async" src="${esc(m.image)}" alt="${esc(m.name)}" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">`:look[0]}</span><div><h2>${esc(m.name)}</h2><p>${esc(m.category)} · ${esc(m.area)} · ${esc(m.address)}</p></div></div><div class="customer-search"><span>⌕</span><input aria-label="ابحث في منتجات المحل" placeholder="دور على منتج في المحل" value="${esc(productSearch)}" oninput="productSearch=this.value;storeProductLimit=48;renderStoreProducts()"></div><div class="section-heading"><h2>منتجات المحل</h2></div><div class="product-grid" id="store-products">${productCards()}</div>${m.category==='أدوية'?prescriptionEntry():''}${cartDock()}`}
+function customerStore(){let m=state.merchants.find(x=>x.id===merchantId&&x.active);if(!m)return customerHome();let look=categoryLooks[m.category]||['🛍️','#e9f2f2'];return `<button class="customer-back" onclick="returnCustomerHome(decodeURIComponent('${encodeURIComponent(m.category)}'))">→ رجوع للمحلات</button><div class="store-heading"><span class="merchant-art" style="--tile-bg:${look[1]}">${m.image?`<img loading="lazy" decoding="async" src="${esc(m.image)}" alt="${esc(m.name)}" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">`:look[0]}</span><div><h2>${esc(m.name)}</h2><p>${esc(m.category)} · ${esc(m.area)} · ${esc(m.address)}</p></div></div>${customerOffersMarkup(m.id)}<div class="customer-search"><span>⌕</span><input aria-label="ابحث في منتجات المحل" placeholder="دور على منتج في المحل" value="${esc(productSearch)}" oninput="productSearch=this.value;storeProductLimit=48;renderStoreProducts()"></div><div class="section-heading"><h2>منتجات المحل</h2></div><div class="product-grid" id="store-products">${productCards()}</div>${m.category==='أدوية'?prescriptionEntry():''}${cartDock()}`}
 
 function basketProductRow(p,q){if(!p)return '';let weighted=soldByWeight(p),max=Number(p.stock)*(weighted?weightBasis(p):1),budget=Number(cartBudgets[p.id]||0);return `<article class="basket-product" data-product-id="${p.id}"><img src="${esc(p.image||'/product-illustration/'+p.id+'.svg')}" alt="" loading="lazy"><div class="basket-product-info"><strong>${esc(budget?budgetDisplayName(p):p.name)}</strong>${budget?`<div class="budget-cart-row"><label for="basket-budget-${p.id}">المبلغ المطلوب</label><div><input id="basket-budget-${p.id}" type="number" min="1" step="1" value="${budget}" onchange="setBudgetCartAmount(${p.id},Number(this.value))"><b>جنيه</b></div></div>`:`<small>السعر ${money(productPrice(p))}${weighted?' / كيلو':' / قطعة'}</small><div class="basket-quantity"><button type="button" aria-label="تقليل كمية ${esc(p.name)}" onclick="setBasketQuantity(${p.id},${q}-${weighted?weightIncrement(p):1})">−</button><input aria-label="كمية ${esc(p.name)}" type="number" min="${weighted?weightIncrement(p):1}" step="${weighted?weightIncrement(p):1}" max="${max}" value="${q}" onchange="setBasketQuantity(${p.id},Number(this.value))"><span>${weighted?'كجم':'قطعة'}</span><button type="button" aria-label="زيادة كمية ${esc(p.name)}" onclick="setBasketQuantity(${p.id},${q}+${weighted?weightIncrement(p):1})">+</button></div>`}<button type="button" class="secondary" onclick="setBasketQuantity(${p.id},0)">حذف من السلة</button></div><strong>${money(budget||productPrice(p)*q)}</strong></article>`}
 function setBudgetCartAmount(id,amount){let p=state.products.find(x=>x.id===id),unitPrice=p?productPrice(p):0,max=p?Number(p.stock)*weightBasis(p):0,qty=unitPrice>0?amount/unitPrice:0;if(!p||!Number.isFinite(amount)||amount<=0||qty>max){alert('اكتب مبلغًا صحيحًا ضمن الكمية المتاحة');render();return}saveCheckoutDraft();cartBudgets[id]=amount;cart[id]=qty;render()}
