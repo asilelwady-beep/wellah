@@ -671,7 +671,7 @@ def admin_daily_stats(db):
     return {'day':str(today),'customers':customers,'drivers':drivers}
 
 
-TRIP_CHECK_WINDOW = 15 * 60
+TRIP_CHECK_WINDOW = 30 * 60
 TRIP_CHECK_RADIUS = 100
 TRIP_CHECK_RETENTION = 30 * 86400
 
