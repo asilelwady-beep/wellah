@@ -61,12 +61,17 @@ class TripProximityTests(unittest.TestCase):
         self.post(uid,'/api/order/action',{'id':self.oid,'action':action})
 
     def test_decline_then_reopen_and_review(self):
-        self.action(self.driver,'decline_offer')
+        self.action(self.driver,'accept_offer')
+        self.action(self.driver,'withdraw_order')
+        with server.connect() as db:
+            order=db.execute('SELECT driver_id,status FROM orders WHERE id=?',(self.oid,)).fetchone()
+            self.assertEqual(tuple(order),(None,'awaiting_driver'))
+            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-899,))
         self.location()
         first = self.alerts()
         self.assertEqual(len(first),1)
         alert = first[0]
-        self.assertEqual((alert['driver_id'],alert['order_id'],alert['reason']), (self.did,self.oid,'driver_decline'))
+        self.assertEqual((alert['driver_id'],alert['order_id'],alert['reason']), (self.did,self.oid,'driver_withdrawal'))
         self.assertAlmostEqual(alert['distance_m'],22,delta=1)
         self.location(lat=30.0)
         self.assertEqual(first,self.alerts())
@@ -92,12 +97,18 @@ class TripProximityTests(unittest.TestCase):
     def test_owner_cancellation_and_expiry(self):
         self.action(self.owner,'cancel')
         with server.connect() as db:
-            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-86401,))
+            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-901,))
+        self.location()
+        self.assertEqual(self.alerts(),[])
+
+    def test_declining_unaccepted_offer_does_not_create_alert(self):
+        self.action(self.driver,'decline_offer')
         self.location()
         self.assertEqual(self.alerts(),[])
 
     def test_manual_reassignment_clears_pending_check(self):
-        self.action(self.driver,'decline_offer')
+        self.action(self.driver,'accept_offer')
+        self.action(self.driver,'withdraw_order')
         self.post(self.owner,'/api/order/reassign',{'id':self.oid,'driver_id':self.did})
         self.location()
         self.assertEqual(self.alerts(),[])
