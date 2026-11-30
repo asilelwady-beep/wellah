@@ -367,6 +367,13 @@ def init():
             for column in columns:
                 if column not in existing:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        if 'welcome_shipping_percent' not in user_columns:
+            db.execute('ALTER TABLE users ADD COLUMN welcome_shipping_percent REAL NOT NULL DEFAULT 0')
+        if 'welcome_shipping_orders' not in user_columns:
+            db.execute('ALTER TABLE users ADD COLUMN welcome_shipping_orders INTEGER NOT NULL DEFAULT 0')
+        if 'welcome_shipping_used' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
+            db.execute('ALTER TABLE orders ADD COLUMN welcome_shipping_used INTEGER NOT NULL DEFAULT 0')
+        db.execute("CREATE INDEX IF NOT EXISTS orders_welcome_shipping ON orders(user_id) WHERE welcome_shipping_used=1")
         if 'customer_tier_last_reward_orders' not in user_columns:
             db.execute('ALTER TABLE users ADD COLUMN customer_tier_last_reward_orders INTEGER NOT NULL DEFAULT 0')
         if 'tier_reward_base' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
@@ -381,7 +388,7 @@ def init():
             db.execute('ALTER TABLE orders ADD COLUMN original_delivery_fee REAL')
         if 'discount_cents' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0')
-        db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES ('featured_min_order','35'),('customer_tier_threshold','0'),('customer_tier_percent','0'),('customer_tier_scope','shipping')")
+        db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES ('featured_min_order','35'),('customer_tier_threshold','0'),('customer_tier_percent','0'),('customer_tier_scope','shipping'),('welcome_shipping_percent','0'),('welcome_shipping_orders','0')")
         if 'break_until' not in {x['name'] for x in db.execute('PRAGMA table_info(drivers)')}:
             db.execute('ALTER TABLE drivers ADD COLUMN break_until INTEGER NOT NULL DEFAULT 0')
         if 'photo' not in {x['name'] for x in db.execute('PRAGMA table_info(drivers)')}:
@@ -633,7 +640,13 @@ def create_user(db, name, phone, role, password, username=None):
         username=normalized_username(username)
     salt = secrets.token_hex(16)
     digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
-    return db.execute('INSERT INTO users(name,phone,role,salt,password_hash,username) VALUES (?,?,?,?,?,?)', (name.strip(), phone.strip(), role, salt, digest, username)).lastrowid
+    uid=db.execute('INSERT INTO users(name,phone,role,salt,password_hash,username) VALUES (?,?,?,?,?,?)', (name.strip(), phone.strip(), role, salt, digest, username)).lastrowid
+    if role=='customer':
+        welcome={r['key']:r['value'] for r in db.execute(
+            "SELECT key,value FROM settings WHERE key IN ('welcome_shipping_percent','welcome_shipping_orders')")}
+        db.execute('UPDATE users SET welcome_shipping_percent=?,welcome_shipping_orders=? WHERE id=?',
+                   (float(welcome.get('welcome_shipping_percent',0)),int(welcome.get('welcome_shipping_orders',0)),uid))
+    return uid
 
 
 def authenticate(db, phone, password):
@@ -889,7 +902,7 @@ def applied_scope_reasons(terms, scope, base_cents, tier_cents):
 
 
 def customer_discount_terms(db,user_id):
-    user=db.execute("SELECT COALESCE(shipping_discount_cents,0) AS shipping_recurring,shipping_discount_reason,order_discount_reason,COALESCE(order_discount_cents,0) AS order_recurring,COALESCE(customer_tier_last_reward_orders,0) AS tier_last_reward_orders FROM users WHERE id=? AND role='customer'",(user_id,)).fetchone()
+    user=db.execute("SELECT COALESCE(shipping_discount_cents,0) AS shipping_recurring,shipping_discount_reason,order_discount_reason,COALESCE(order_discount_cents,0) AS order_recurring,COALESCE(customer_tier_last_reward_orders,0) AS tier_last_reward_orders,welcome_shipping_percent,welcome_shipping_orders FROM users WHERE id=? AND role='customer'",(user_id,)).fetchone()
     if not user: return {'shipping_recurring':0,'order_recurring':0,'shipping_reward_id':None,'shipping_reward_cents':0,'order_reward_id':None,'order_reward_cents':0,'completed_orders':0,'tier_last_reward_orders':0,'tier_threshold':0,'tier_percent':0.0,'tier_scope':'shipping'}
     shipping=db.execute("SELECT id,amount_cents,reason FROM featured_rewards WHERE user_id=? AND kind='customer_shipping' AND used_order_id IS NULL ORDER BY id LIMIT 1",(user_id,)).fetchone()
     order=db.execute("SELECT id,amount_cents,reason FROM featured_rewards WHERE user_id=? AND kind='customer_order' AND used_order_id IS NULL ORDER BY id LIMIT 1",(user_id,)).fetchone()
@@ -901,10 +914,17 @@ def customer_discount_terms(db,user_id):
     last_reward_orders=max(0,int(user['tier_last_reward_orders'] or 0))
     reserved=db.execute("SELECT 1 FROM orders WHERE user_id=? AND tier_reward_base IS NOT NULL AND status NOT IN ('delivered','cancelled','returned') LIMIT 1",(user_id,)).fetchone()
     if threshold<=0 or completed<last_reward_orders+threshold or reserved: percent=0.0
+    welcome_percent=user['welcome_shipping_percent']
+    welcome_remaining=0
+    if welcome_percent>0 and user['welcome_shipping_orders']>0:
+        used=db.execute("SELECT COUNT(*) FROM orders WHERE user_id=? AND welcome_shipping_used=1 AND status NOT IN ('cancelled','returned')",(user_id,)).fetchone()[0]
+        welcome_remaining=max(0,user['welcome_shipping_orders']-used)
     return {'shipping_recurring':int(user['shipping_recurring'] or 0),'order_recurring':int(user['order_recurring'] or 0),
             'shipping_recurring_reason':user['shipping_discount_reason'],'order_recurring_reason':user['order_discount_reason'],
             'shipping_reward_reason':shipping['reason'] if shipping else '', 'order_reward_reason':order['reason'] if order else '',
             'tier_reason':settings.get('customer_tier_reason',''),
+            'welcome_shipping_percent':welcome_percent if welcome_remaining else 0,
+            'welcome_shipping_remaining':welcome_remaining,
             'shipping_reward_id':shipping['id'] if shipping else None,'shipping_reward_cents':int(shipping['amount_cents']) if shipping else 0,
             'order_reward_id':order['id'] if order else None,'order_reward_cents':int(order['amount_cents']) if order else 0,
             'completed_orders':completed,'tier_last_reward_orders':last_reward_orders,'tier_threshold':threshold,'tier_percent':percent,'tier_scope':scope}
@@ -913,6 +933,10 @@ def customer_discount_terms(db,user_id):
 def percent_discount_cents(amount_cents,percent):
     if amount_cents<=0 or percent<=0: return 0
     return int((Decimal(amount_cents)*Decimal(str(percent))/Decimal('100')).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+
+
+def welcome_shipping_cents(kind, original_cents, terms):
+    return percent_discount_cents(original_cents,terms.get('welcome_shipping_percent',0)) if kind in ('products','delivery') else 0
 
 
 def quote_delivery(db,user_id,data):
@@ -943,7 +967,7 @@ def quote_delivery(db,user_id,data):
     featured=db.execute("SELECT id,amount_cents,reason FROM featured_rewards WHERE user_id=? AND kind='discount' AND used_order_id IS NULL ORDER BY id LIMIT 1",(user_id,)).fetchone() if kind=='delivery' else None
     fixed_shipping=terms['shipping_reward_cents']+terms['shipping_recurring']
     tier_shipping=percent_discount_cents(original_fee_cents,terms['tier_percent']) if terms['tier_scope']=='shipping' else 0
-    shipping_discount_cents=min(original_fee_cents,max(fixed_shipping,tier_shipping))
+    shipping_discount_cents=min(original_fee_cents,max(fixed_shipping,tier_shipping,welcome_shipping_cents(kind,original_fee_cents,terms)))
     fee=max(0,original_fee_cents-shipping_discount_cents)/100
     order_discount_cents=terms['order_reward_cents']+terms['order_recurring']
     payload={'user_id':user_id,'kind':kind,'points':points,'km':km,'rate':float(extra),'base_km':float(base_km),'base_fee':float(base),'original_fee':original_fee,'fee':fee,'customer_shipping_discount_cents':shipping_discount_cents,'customer_order_discount_cents':order_discount_cents,'customer_featured_discount_cents':int(featured['amount_cents']) if featured else 0,'customer_featured_discount_id':featured['id'] if featured else None,'customer_shipping_reward_id':terms['shipping_reward_id'],'customer_order_reward_id':terms['order_reward_id'],'customer_shipping_recurring_cents':terms['shipping_recurring'],'customer_order_recurring_cents':terms['order_recurring'],'customer_tier_threshold':terms['tier_threshold'],'customer_tier_percent':terms['tier_percent'],'customer_tier_scope':terms['tier_scope'],'customer_completed_orders':terms['completed_orders'],'customer_tier_last_reward_orders':terms['tier_last_reward_orders'],'expires':int(time.time())+600}
@@ -969,7 +993,7 @@ def verify_delivery_quote(db,user_id,data):
         original_cents=int((Decimal(str(q.get('original_fee',0)))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
         fixed_shipping=terms['shipping_reward_cents']+terms['shipping_recurring']
         tier_shipping=percent_discount_cents(original_cents,terms['tier_percent']) if terms['tier_scope']=='shipping' else 0
-        expected_shipping=min(original_cents,max(fixed_shipping,tier_shipping))
+        expected_shipping=min(original_cents,max(fixed_shipping,tier_shipping,welcome_shipping_cents(q['kind'],original_cents,terms)))
         if q['user_id']!=user_id or q['kind']!=data['kind'] or q['expires']<int(time.time()) or q['points']!=delivery_points(db,data) or (q['kind']=='ride' and q.get('vehicle')!=data.get('vehicle')): raise ValueError()
         if q.get('customer_shipping_reward_id')!=terms['shipping_reward_id'] or q.get('customer_order_reward_id')!=terms['order_reward_id'] or q.get('customer_shipping_recurring_cents')!=terms['shipping_recurring'] or q.get('customer_order_recurring_cents')!=terms['order_recurring'] or q.get('customer_shipping_discount_cents')!=expected_shipping or q.get('customer_order_discount_cents')!=terms['order_reward_cents']+terms['order_recurring'] or q.get('customer_featured_discount_id')!=(featured['id'] if featured else None) or q.get('customer_featured_discount_cents')!=(int(featured['amount_cents']) if featured else 0) or q.get('customer_tier_threshold')!=terms['tier_threshold'] or q.get('customer_tier_percent')!=terms['tier_percent'] or q.get('customer_tier_scope')!=terms['tier_scope'] or q.get('customer_completed_orders')!=terms['completed_orders'] or q.get('customer_tier_last_reward_orders')!=terms['tier_last_reward_orders']: raise ValueError()
         if 'discount_terms' in q and (q['discount_terms'] != terms or q.get('featured_reason','') != (featured['reason'] if featured else '')):
@@ -2125,6 +2149,16 @@ class Handler(BaseHTTPRequestHandler):
                             else: db.execute('INSERT INTO featured_rewards(user_id,kind,amount_cents,reason,created_at) VALUES (?,?,?,?,?)',(uid,kind,cents,reason,now()))
                         db.commit(); return self.respond({'ok':True})
                     raise ValueError('الإجراء غير صحيح')
+                if path == '/api/admin/welcome-shipping':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)
+                    count=data.get('orders')
+                    percent=Decimal(str(data.get('percent','')))
+                    if type(count) is not int or not 0<=count<=100000 or not percent.is_finite() or not 0<=percent<=100:
+                        raise ValueError('اكتب عددًا صحيحًا من ٠ إلى ١٠٠٠٠٠ ونسبة من ٠ إلى ١٠٠٪')
+                    db.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)',
+                                  [('welcome_shipping_percent',str(percent)),('welcome_shipping_orders',str(count))])
+                    return self.respond({'ok':True})
                 if path == '/api/admin/customer-tier':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'إدارة خصم الولاء للمسؤول الرئيسي فقط'},403)
@@ -2651,6 +2685,7 @@ class Handler(BaseHTTPRequestHandler):
                     if user['role']!='customer': return self.respond({'error':'غير مصرح'},403)
                     request_id=str(data.get('client_request_id','')).strip()
                     if not request_id or len(request_id)>100: raise ValueError('معرف الطلب غير صالح')
+                    if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
                     previous=db.execute('SELECT id,status,total,payment_status,driver_id FROM orders WHERE user_id=? AND client_request_id=?',(user['id'],request_id)).fetchone()
                     if previous: return self.respond({'ok':True,'id':previous['id'],'status':previous['status'],'total':previous['total'],'payment_status':previous['payment_status'],'driver_id':previous['driver_id'],'duplicate':True})
                     kind = data["kind"]
@@ -2755,33 +2790,33 @@ class Handler(BaseHTTPRequestHandler):
                         fee=km_quote['fee']
                     customer_terms=customer_discount_terms(db,user['id'])
                     fixed_shipping=customer_terms['shipping_reward_cents']+customer_terms['shipping_recurring']
-                    tier_shipping=0
-                    if customer_terms['tier_scope']=='shipping':
-                        tier_shipping=percent_discount_cents(int((Decimal(str(km_quote['original_fee'] if km_quote else fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP)),customer_terms['tier_percent'])
+                    original_fee_cents=int((Decimal(str(km_quote['original_fee'] if km_quote else fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+                    tier_shipping=percent_discount_cents(original_fee_cents,customer_terms['tier_percent']) if customer_terms['tier_scope']=='shipping' else 0
+                    welcome_discount=welcome_shipping_cents(kind,original_fee_cents,customer_terms) if not prescription_only else 0
+                    welcome_used=welcome_discount>0 and welcome_discount>=min(original_fee_cents,max(fixed_shipping,tier_shipping))
                     if km_quote:
                         shipping_discount_cents=int(km_quote['customer_shipping_discount_cents'])
                         fixed_order_discount=int(km_quote['customer_order_discount_cents'])
                         shipping_reward_id=km_quote.get('customer_shipping_reward_id')
                         order_reward_id=km_quote.get('customer_order_reward_id')
-                        original_fee_cents=int((Decimal(str(km_quote['original_fee']))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
-                        shipping_reward_used=int(min(original_fee_cents,fixed_shipping)>min(original_fee_cents,max(customer_terms['shipping_recurring'],tier_shipping)))
                     else:
-                        original_fee_cents=int((Decimal(str(fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
                         shipping_reward_id=customer_terms['shipping_reward_id']
                         order_reward_id=customer_terms['order_reward_id']
-                        shipping_reward_used=int(min(original_fee_cents,fixed_shipping)>min(original_fee_cents,max(customer_terms['shipping_recurring'],tier_shipping)))
-                        shipping_discount_cents=min(original_fee_cents,max(fixed_shipping,tier_shipping))
+                        shipping_discount_cents=min(original_fee_cents,max(fixed_shipping,tier_shipping,welcome_discount))
                         fee=max(0,original_fee_cents-shipping_discount_cents)/100
                         fixed_order_discount=customer_terms['order_reward_cents']+customer_terms['order_recurring']
+                    shipping_reward_used=not welcome_used and min(original_fee_cents,fixed_shipping)>min(original_fee_cents,max(customer_terms['shipping_recurring'],tier_shipping))
                     tier_order_discount=percent_discount_cents(int((Decimal(str(subtotal+fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP)),customer_terms['tier_percent']) if customer_terms['tier_scope']=='order' else 0
                     order_discount_cents=max(fixed_order_discount,tier_order_discount)
                     order_base_cents=int((Decimal(str(subtotal+fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
                     order_reward_used=bool(order_reward_id and customer_terms['order_reward_cents']>0 and min(order_base_cents,fixed_order_discount)>min(order_base_cents,max(customer_terms['order_recurring'],tier_order_discount)))
-                    tier_reward_used=bool(customer_terms['tier_percent']>0 and not prescription_only)
+                    tier_reward_used=bool(customer_terms['tier_percent']>0 and not prescription_only and not (welcome_used and customer_terms['tier_scope']=='shipping'))
                     ps = "confirmed" if payment == "cash" else "pending"
                     status = "awaiting_quote" if kind != "products" else ("medicine_review" if medicine_review else ("new" if payment == "cash" else "payment_review"))
                     cur = db.execute("INSERT INTO orders(user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
                     oid = cur.lastrowid
+                    if welcome_used:
+                        db.execute('UPDATE orders SET welcome_shipping_used=1 WHERE id=?',(oid,))
                     if kind=='delivery' and km_quote:
                         db.execute('UPDATE orders SET return_percent=? WHERE id=?',(km_quote.get('return_percent'),oid))
                     db.execute('UPDATE orders SET original_delivery_fee=? WHERE id=?',(0 if prescription_only else original_fee_cents/100,oid))
@@ -2804,7 +2839,7 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('UPDATE orders SET tier_reward_base=? WHERE id=?',(customer_terms['completed_orders'],oid))
                         applied_discount=shipping_discount_cents+applied_order_discount+legacy_discount
                         if applied_discount:
-                            reasons = applied_scope_reasons(customer_terms,'shipping',original_fee_cents,tier_shipping)
+                            reasons = ['خصم ترحيبي على التوصيل'] if welcome_used else applied_scope_reasons(customer_terms,'shipping',original_fee_cents,tier_shipping)
                             reasons += applied_scope_reasons(customer_terms,'order',order_base_cents,tier_order_discount)
                             if legacy_discount:
                                 reasons.append(reward['reason'])
