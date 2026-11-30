@@ -66,7 +66,7 @@ class TripProximityTests(unittest.TestCase):
         with server.connect() as db:
             order=db.execute('SELECT driver_id,status FROM orders WHERE id=?',(self.oid,)).fetchone()
             self.assertEqual(tuple(order),(None,'awaiting_driver'))
-            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-899,))
+            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-1798,))
         self.location()
         first = self.alerts()
         self.assertEqual(len(first),1)
@@ -97,7 +97,7 @@ class TripProximityTests(unittest.TestCase):
     def test_owner_cancellation_and_expiry(self):
         self.action(self.owner,'cancel')
         with server.connect() as db:
-            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-901,))
+            db.execute('UPDATE cancelled_trip_checks SET since=?',(time.time()-1801,))
         self.location()
         self.assertEqual(self.alerts(),[])
 
