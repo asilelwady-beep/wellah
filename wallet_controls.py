@@ -14,6 +14,8 @@ def init_wallet_controls(db):
     CREATE TABLE IF NOT EXISTS wallet_adjustments(id INTEGER PRIMARY KEY,driver_id INTEGER NOT NULL REFERENCES drivers(id),admin_id INTEGER NOT NULL REFERENCES users(id),amount_cents INTEGER NOT NULL,reason TEXT NOT NULL,at TEXT NOT NULL,settled INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS wallet_audit(id INTEGER PRIMARY KEY,driver_id INTEGER NOT NULL REFERENCES drivers(id),admin_id INTEGER NOT NULL REFERENCES users(id),request_id TEXT NOT NULL,action TEXT NOT NULL,details TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(admin_id,request_id));
     ''')
+    if 'kind' not in {r['name'] for r in db.execute('PRAGMA table_info(wallet_adjustments)')}:
+        db.execute("ALTER TABLE wallet_adjustments ADD COLUMN kind TEXT NOT NULL DEFAULT 'adjust'")
     if 'commission_settled' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
         db.execute('ALTER TABLE orders ADD COLUMN commission_settled INTEGER NOT NULL DEFAULT 0')
 
@@ -43,7 +45,7 @@ def redact_wallet(wallet):
     wallet.pop('audit',None)
     wallet['paid']=0
     wallet['entries']=[entry for entry in wallet['entries'] if not entry['driver_earning_paid'] or (entry['cash_collected'] and not entry['cash_settled'])]
-    wallet['adjustments']=[entry for entry in wallet['adjustments'] if not entry['settled']]
+    wallet['adjustments']=[entry for entry in wallet['adjustments'] if not entry['settled'] or entry['kind']=='discipline']
     for entry in wallet['entries']:
         for key in list(entry):
             if key.startswith('commission_'): entry.pop(key)
@@ -80,11 +82,17 @@ def wallet_post(handler,db,path,data,user,now,driver_wallet):
         if existing['driver_id']!=driver_id or existing['action']!=action or previous['intent']!=intent: raise ValueError('معرف التسوية مستخدم لتعديل آخر')
         handler.respond({'ok':True,'wallet':driver_wallet(db,driver_id)});return True
     before=driver_wallet(db,driver_id)
-    if action=='adjust':
+    if action in ('adjust','discipline'):
         try: amount=Decimal(intent['amount'])
         except InvalidOperation: raise ValueError('المبلغ غير صالح')
         if not amount.is_finite() or amount==0 or abs(amount)>100000 or amount!=amount.quantize(Decimal('0.01')): raise ValueError('اكتب مبلغ إضافة أو خصم بحد أقصى منزلتين عشريتين')
-        db.execute('INSERT INTO wallet_adjustments(driver_id,admin_id,amount_cents,reason,at) VALUES (?,?,?,?,?)',(driver_id,user['id'],int(amount*100),reason,now()))
+        if action=='discipline':
+            if amount<=0: raise ValueError('اكتب مبلغ الخصم التأديبي بالموجب')
+            if amount>Decimal(str(before['balance'])):
+                raise ValueError('مبلغ الخصم أكبر من مستحقات الطيار المتاحة')
+            amount=-amount
+        db.execute('INSERT INTO wallet_adjustments(driver_id,admin_id,amount_cents,reason,at,kind) VALUES (?,?,?,?,?,?)',
+                   (driver_id,user['id'],int(amount*100),reason,now(),action))
     elif action in ('settle','pay','cash'):
         if action in ('settle','pay'):
             db.execute("UPDATE orders SET driver_earning_paid=1 WHERE driver_id=? AND status IN ('delivered','returned')",(driver_id,))
