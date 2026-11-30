@@ -671,7 +671,7 @@ def admin_daily_stats(db):
     return {'day':str(today),'customers':customers,'drivers':drivers}
 
 
-TRIP_CHECK_WINDOW = 24 * 3600
+TRIP_CHECK_WINDOW = 15 * 60
 TRIP_CHECK_RADIUS = 100
 TRIP_CHECK_RETENTION = 30 * 86400
 
@@ -702,7 +702,7 @@ def check_cancelled_trip_location(db, driver_id, lat, lon, sample):
     candidates=db.execute("""SELECT c.order_id,o.latitude,o.longitude FROM cancelled_trip_checks c
         JOIN orders o ON o.id=c.order_id WHERE c.driver_id=? AND c.seen IS NULL AND c.since>=? AND c.since<?
         AND EXISTS(SELECT 1 FROM driver_shifts WHERE driver_id=c.driver_id AND ended_at IS NULL
-                   AND started_at>? AND started_at<=?)""",(driver_id,stamp-TRIP_CHECK_WINDOW,fix,shift_start,fix_iso))
+                   AND started_at>? AND started_at<=?)""",(driver_id,fix-TRIP_CHECK_WINDOW,fix,shift_start,fix_iso))
     for row in candidates:
         dest_lat,dest_lon=row['latitude'],row['longitude']
         if dest_lat is None or dest_lon is None:
@@ -2851,7 +2851,7 @@ class Handler(BaseHTTPRequestHandler):
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
                     elif action=='customer_cancel':
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
-                    elif action in ('accept_offer','decline_offer','picked_up','on_way','delivered','returning','returned','delivery_failed'):
+                    elif action in ('accept_offer','decline_offer','withdraw_order','picked_up','on_way','delivered','returning','returned','delivery_failed'):
                         d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                         if user['role']!='driver' or not d or o['driver_id']!=d['id']: return self.respond({'error':'غير مصرح'},403)
                         if action=='accept_offer':
@@ -2908,9 +2908,13 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('DELETE FROM cancelled_trip_checks WHERE order_id=? AND driver_id=? AND seen IS NULL',(oid,d['id']))
                         db.execute("UPDATE orders SET status='assigned',offer_until=NULL WHERE id=?",(oid,))
                         log(db,oid,'قبل المندوب الطلب ويتجه للمحل')
-                    elif action=='decline_offer' and o['status']=='offered':
+                    elif (action=='decline_offer' and o['status']=='offered') or (
+                        action=='withdraw_order' and o['status'] in ('assigned','ready')
+                    ):
                         db.execute('INSERT OR IGNORE INTO order_declines VALUES (?,?)',(oid,o['driver_id']))
-                        watch_cancelled_trip(db,o,'driver_decline')
+                        if action=='withdraw_order':
+                            watch_cancelled_trip(db,o,'driver_withdrawal')
+                            db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?",(oid,))
                         log(db,oid,'اعتذر المندوب عن الطلب')
                         assign(db,oid)
                     elif action in ('returning','delivery_failed') and o['status'] in ('picked_up','on_way') and (
