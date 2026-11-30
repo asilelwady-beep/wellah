@@ -82,6 +82,25 @@ class TripProximityTests(unittest.TestCase):
         self.post(self.owner,'/api/trip-alert/review',review)
         self.assertEqual(self.alerts()[0]['reviewed'],1)
 
+    def test_nearby_visit_on_another_accepted_order_is_exempt(self):
+        self.action(self.driver,'accept_offer')
+        self.action(self.driver,'withdraw_order')
+        with server.connect() as db:
+            other = db.execute(
+                "INSERT INTO orders(user_id,driver_id,kind,customer,phone,area,address,payment,payment_status,status,created_at) "
+                "VALUES(?,?,'products','Other','0','A','Another destination','cash','confirmed','assigned',?)",
+                (self.customer,self.did,server.now()),
+            ).lastrowid
+        self.location(lat=30.01)
+        with server.connect() as db:
+            self.assertIsNotNone(db.execute('SELECT 1 FROM cancelled_trip_checks WHERE order_id=?',(self.oid,)).fetchone())
+        self.location()
+        self.assertEqual(self.alerts(),[])
+        with server.connect() as db:
+            db.execute("UPDATE orders SET status='delivered' WHERE id=?",(other,))
+        self.location()
+        self.assertEqual(self.alerts(),[])
+
     def test_invalid_samples_and_off_shift_are_ignored(self):
         old_fix = time.time()*1000
         self.action(self.customer,'customer_cancel')

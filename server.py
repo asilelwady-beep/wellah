@@ -703,6 +703,10 @@ def check_cancelled_trip_location(db, driver_id, lat, lon, sample):
         JOIN orders o ON o.id=c.order_id WHERE c.driver_id=? AND c.seen IS NULL AND c.since>=? AND c.since<?
         AND EXISTS(SELECT 1 FROM driver_shifts WHERE driver_id=c.driver_id AND ended_at IS NULL
                    AND started_at>? AND started_at<=?)""",(driver_id,fix-TRIP_CHECK_WINDOW,fix,shift_start,fix_iso))
+    active_order_ids={row[0] for row in db.execute(
+        "SELECT id FROM orders WHERE driver_id=? AND status IN ('assigned','ready','picked_up','on_way','returning')",
+        (driver_id,),
+    )}
     for row in candidates:
         dest_lat,dest_lon=row['latitude'],row['longitude']
         if dest_lat is None or dest_lon is None:
@@ -711,6 +715,10 @@ def check_cancelled_trip_location(db, driver_id, lat, lon, sample):
         h=math.sin(delta_lat/2)**2+math.cos(math.radians(lat))*math.cos(math.radians(dest_lat))*math.sin(delta_lon/2)**2
         distance=12742000*math.asin(math.sqrt(max(0,min(1,h))))
         if distance+accuracy<=TRIP_CHECK_RADIUS:
+            if active_order_ids - {row['order_id']}:
+                db.execute("DELETE FROM cancelled_trip_checks WHERE order_id=? AND driver_id=? AND seen IS NULL",
+                           (row['order_id'],driver_id))
+                continue
             db.execute("""UPDATE cancelled_trip_checks SET seen=?,distance_m=?,accuracy_m=?
                 WHERE order_id=? AND driver_id=? AND seen IS NULL""",
                 (fix,round(distance),math.ceil(accuracy),row['order_id'],driver_id))
