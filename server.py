@@ -1219,6 +1219,17 @@ def customer_catalog_state(db, known_revision=''):
     return result
 
 
+NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear'}
+NOTIFICATION_TONES = ('soft', 'clear', 'bell')
+
+
+def notification_tones(db):
+    saved = {row['key']: row['value'] for row in db.execute(
+        "SELECT key,value FROM settings WHERE key IN ('notification_tone_customer','notification_tone_driver')")}
+    return {role: value if (value := saved.get('notification_tone_' + role)) in NOTIFICATION_TONES else default
+            for role, default in NOTIFICATION_TONE_DEFAULTS.items()}
+
+
 def banner_settings(db):
     row = db.execute('SELECT revision,offers FROM banner_settings WHERE id=1').fetchone()
     return {'revision': row['revision'], 'offers': json.loads(row['offers'])}
@@ -1818,7 +1829,7 @@ class Handler(BaseHTTPRequestHandler):
                 driver = db.execute("SELECT id FROM drivers WHERE user_id=?",(user["id"],)).fetchone()
                 if not driver: return self.respond({"error":"حساب الطيار غير موجود"},404)
                 offers = rows(db,"SELECT id,offer_until FROM orders WHERE driver_id=? AND status='offered' AND offer_until>? ORDER BY id DESC LIMIT 20",(driver["id"],int(time.time())))
-                return self.respond({"offers":offers})
+                return self.respond({"offers":offers,"notification_tone":notification_tones(db)["driver"]})
         if path == '/api/order/tracking':
             raw=parse_qs(urlparse(self.path).query).get('order_id',[''])[0]
             if not raw.isdigit(): return self.respond({'error':'رقم الطلب غير صحيح'},400)
@@ -1911,6 +1922,12 @@ class Handler(BaseHTTPRequestHandler):
                 view.update(catalog)
             if user['staff_permissions'] is not None: staff_state(view,json.loads(user['staff_permissions']))
             else: view['staff_permissions']=None
+            tones = notification_tones(db)
+            if user['role'] == 'admin':
+                if user['staff_permissions'] is None:
+                    view['notification_tones'] = tones
+            else:
+                view['notification_tone'] = tones[user['role']]
             if user['role']=='admin' and user['staff_permissions'] is None: view['staff_members']=[dict(r) for r in db.execute("SELECT u.id,u.name,u.username,u.disabled,s.permissions FROM staff_members s JOIN users u ON u.id=s.user_id ORDER BY u.id DESC")]
             if user['role']=='admin' and user['staff_permissions'] is None:
                 view['banner_editor'] = banner_settings(db)
@@ -2149,6 +2166,15 @@ class Handler(BaseHTTPRequestHandler):
                             else: db.execute('INSERT INTO featured_rewards(user_id,kind,amount_cents,reason,created_at) VALUES (?,?,?,?,?)',(uid,kind,cents,reason,now()))
                         db.commit(); return self.respond({'ok':True})
                     raise ValueError('الإجراء غير صحيح')
+                if path == '/api/admin/notification-tones':
+                    if user['role'] != 'admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)
+                    if any(data.get(role) not in NOTIFICATION_TONES for role in NOTIFICATION_TONE_DEFAULTS):
+                        raise ValueError('اختر نغمة صالحة لكل تطبيق')
+                    db.executemany('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                                   [('notification_tone_' + role, data[role]) for role in NOTIFICATION_TONE_DEFAULTS])
+                    db.commit()
+                    return self.respond({'ok': True})
                 if path == '/api/admin/welcome-shipping':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)

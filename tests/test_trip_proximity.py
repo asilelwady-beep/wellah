@@ -60,6 +60,25 @@ class TripProximityTests(unittest.TestCase):
     def action(self, uid, action):
         self.post(uid,'/api/order/action',{'id':self.oid,'action':action})
 
+    def test_notification_tones_are_independent_and_owner_managed(self):
+        path = '/api/admin/notification-tones'
+        state_path = '/api/state'
+        offer_path = '/api/driver/offers'
+        self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'soft')
+        self.assertEqual(self.request(self.driver, offer_path)[1]['notification_tone'], 'clear')
+
+        selection = {'customer': 'bell', 'driver': 'soft'}
+        self.assertEqual(self.request(self.driver, path, selection)[0], 403)
+        self.assertEqual(self.request(self.customer, path, selection)[0], 403)
+        self.assertEqual(self.request(self.owner, path, {**selection, 'driver': 'unknown'})[0], 400)
+        self.post(self.owner, path, selection)
+        self.assertEqual(self.request(self.owner, state_path + '?admin_catalog=summary')[1]['notification_tones'], selection)
+        self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'bell')
+        self.assertEqual(self.request(self.driver, state_path)[1]['notification_tone'], 'soft')
+        self.assertEqual(self.request(self.driver, offer_path)[1]['notification_tone'], 'soft')
+        self.assertEqual(self.request(self.owner, path, {'customer': 'clear'})[0], 400)
+        self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'bell')
+
     def test_driver_announcements_target_broadcast_and_read_receipts(self):
         with server.connect() as db:
             other = server.create_user(db,'Other Driver','01000000003','driver','proximity-test-only')
