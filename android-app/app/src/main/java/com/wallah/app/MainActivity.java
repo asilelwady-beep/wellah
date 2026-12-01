@@ -2,6 +2,7 @@ package com.wallah.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
@@ -299,6 +300,12 @@ public class MainActivity extends Activity {
                 .putExtra(DriverLocationService.EXTRA_TOKEN, token)
                 .putExtra(DriverLocationService.EXTRA_BASE_URL, base.buildUpon().path("").clearQuery().fragment(null).build().toString());
             startPendingDriverService();
+        }
+
+        @JavascriptInterface public boolean handlesOrderAlerts() {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            return "driver".equals(BuildConfig.FLAVOR) && DriverLocationService.isRunning()
+                && manager != null && manager.areNotificationsEnabled();
         }
 
         @JavascriptInterface public void stopDriverTracking() {

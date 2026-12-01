@@ -39,7 +39,10 @@ public class DriverLocationService extends Service {
     public static final String EXTRA_TOKEN = "driver_token";
     public static final String EXTRA_BASE_URL = "api_base_url";
     private static final String CHANNEL_ID = "wallaha_driver_location";
-    private static final String ORDER_CHANNEL_ID = "wallaha_driver_orders_v4";
+    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v5_";
+    private static volatile boolean running;
+
+    static boolean isRunning() { return running; }
     private static final int NOTIFICATION_ID = 7301;
     private static final long UPDATE_INTERVAL_MS = 15000L;
     private static final float UPDATE_DISTANCE_METERS = 0f;
@@ -52,7 +55,6 @@ public class DriverLocationService extends Service {
     private volatile String token;
     private volatile String baseUrl;
     private long lastSentAt;
-    private Uri orderSoundUri;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -70,6 +72,7 @@ public class DriverLocationService extends Service {
         if (isValidBase(nextBaseUrl)) baseUrl = nextBaseUrl;
         if (token == null || !isValidBase(baseUrl)) { stopSelf(); return START_NOT_STICKY; }
         startForeground(NOTIFICATION_ID, createNotification());
+        running = true;
         beginLocationUpdates();
         if (!orderPollingScheduled) {
             orderPollingScheduled = true;
@@ -89,19 +92,33 @@ public class DriverLocationService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager == null) return;
-            orderSoundUri = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.order_chime);
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "موقع الطيار أثناء الشيفت", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("تحديث موقع الطيار أثناء تشغيل التطبيق في الخلفية");
             manager.createNotificationChannel(channel);
 
-            NotificationChannel orders = new NotificationChannel(ORDER_CHANNEL_ID, "طلبات جديدة للطيار", NotificationManager.IMPORTANCE_HIGH);
+        }
+    }
+
+    private String orderChannel(NotificationManager manager, String tone, Uri sound) {
+        String id = ORDER_CHANNEL_PREFIX + tone;
+        if (manager.getNotificationChannel(id) == null) {
+            NotificationChannel orders = new NotificationChannel(id, "طلبات الطيار · " + toneLabel(tone),
+                NotificationManager.IMPORTANCE_HIGH);
             orders.setDescription("تنبيه الطيار عند إسناد طلب جديد أثناء الشيفت");
             orders.enableVibration(true);
             orders.setVibrationPattern(new long[]{0, 180, 120, 180});
-            orders.setSound(orderSoundUri,
-                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            orders.setSound(sound, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             manager.createNotificationChannel(orders);
+        }
+        return id;
+    }
+
+    private static String toneLabel(String tone) {
+        switch (tone) {
+            case "soft": return "هادية";
+            case "bell": return "جرس";
+            default: return "واضحة";
         }
     }
 
@@ -124,6 +141,8 @@ public class DriverLocationService extends Service {
                 int count;
                 while ((count = stream.read(buffer)) != -1) bytes.write(buffer, 0, count);
                 JSONObject payload = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name()));
+                String requestedTone = payload.optString("notification_tone");
+                String tone = "soft".equals(requestedTone) || "bell".equals(requestedTone) ? requestedTone : "clear";
                 JSONArray offers = payload.optJSONArray("offers");
                 if (offers == null) return;
                 long now = System.currentTimeMillis() / 1000L;
@@ -131,7 +150,7 @@ public class DriverLocationService extends Service {
                     JSONObject offer = offers.optJSONObject(i);
                     if (offer == null) continue;
                     long id = offer.optLong("id", -1), until = offer.optLong("offer_until", 0);
-                    if (id > 0 && until > now) showOrderNotification(id, until);
+                    if (id > 0 && until > now) showOrderNotification(id, until, tone);
                 }
             }
         } catch (Exception e) {
@@ -141,8 +160,10 @@ public class DriverLocationService extends Service {
         }
     }
 
-    private void showOrderNotification(long orderId, long offerUntil) {
+    private void showOrderNotification(long orderId, long offerUntil, String tone) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return;
         String key = orderId + ":" + offerUntil;
         if (!notifiedOffers.add(key)) return;
         if (notifiedOffers.size() > 200) {
@@ -154,8 +175,9 @@ public class DriverLocationService extends Service {
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pending = launch == null ? null : PendingIntent.getActivity(this, (int) (orderId & 0x7fffffff), launch,
             PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0));
+        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/tone_" + tone);
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(this, ORDER_CHANNEL_ID) : new Notification.Builder(this);
+            ? new Notification.Builder(this, orderChannel(manager, tone, sound)) : new Notification.Builder(this);
         builder.setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("ولعه · طلب جديد")
             .setContentText("وصلك طلب توصيل جديد. افتح التطبيق للاطلاع عليه.")
@@ -163,9 +185,8 @@ public class DriverLocationService extends Service {
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(Notification.PRIORITY_HIGH);
         if (pending != null) builder.setContentIntent(pending);
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setSound(orderSoundUri).setVibrate(new long[]{0, 180, 120, 180});
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) manager.notify("wallaha-driver-order-" + orderId, 1, builder.build());
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setSound(sound).setVibrate(new long[]{0, 180, 120, 180});
+        manager.notify("wallaha-driver-order-" + orderId, 1, builder.build());
     }
 
     private Notification createNotification() {
@@ -240,6 +261,7 @@ public class DriverLocationService extends Service {
     }
 
     @Override public void onDestroy() {
+        running = false;
         if (locationManager != null && locationListener != null) {
             try { locationManager.removeUpdates(locationListener); } catch (SecurityException ignored) { }
         }
