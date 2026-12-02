@@ -2299,12 +2299,16 @@ class Handler(BaseHTTPRequestHandler):
                     name = str(data["name"]).strip()
                     category = str(data["category"]).strip()
                     price, stock = float(data["price"]), int(data["stock"])
-                    if not name or not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1',(category,)).fetchone() or price < 0 or stock < 0: raise ValueError("بيانات المنتج أو القسم غير صحيحة")
-                    merchant_id=int(data.get('merchant_id') or 0) or warehouse_for_category(db,category)
-                    if not db.execute('SELECT 1 FROM merchants WHERE id=? AND category=? AND active=1',(merchant_id,category)).fetchone(): raise ValueError('حدد موقع المخزن مرة واحدة من قسم المحلات، أو اختر محلًا نشطًا من نفس القسم')
+                    draft=data.get('store_draft') is True
+                    category_row=db.execute('SELECT active FROM categories WHERE name=? AND deleted=0',(category,)).fetchone()
+                    if not name or not category_row or not (draft or category_row['active']) or not math.isfinite(price) or price < 0 or stock < 0: raise ValueError("بيانات المنتج أو القسم غير صحيحة")
+                    merchant_id=int(data.get('merchant_id') or 0) or (None if draft else warehouse_for_category(db,category))
+                    merchant=db.execute('SELECT active FROM merchants WHERE id=? AND category=? AND deleted=0',(merchant_id,category)).fetchone()
+                    if not merchant or not (draft or merchant['active']): raise ValueError('حدد موقع المخزن مرة واحدة من قسم المحلات، أو اختر محلًا نشطًا من نفس القسم')
                     image=str(data.get('image',''))
                     if image and not valid_image(image,1_500_000): raise ValueError('صورة المنتج يجب أن تكون PNG أو JPEG أو WebP وحجمها صغير')
-                    db.execute("INSERT INTO products(name,category,price,stock,image,requires_prescription,merchant_id) VALUES (?,?,?,?,?,?,?)", (name, category, price, stock,image,1 if data.get('requires_prescription') and category=='أدوية' else 0,merchant_id))
+                    db.execute("INSERT INTO products(name,category,price,stock,image,requires_prescription,merchant_id,active) VALUES (?,?,?,?,?,?,?,?)",
+                               (name,category,price,stock,image,int(bool(data.get('requires_prescription')) and category=='أدوية'),merchant_id,int(not draft)))
                 elif path == '/api/product/delete':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     cur=db.execute('UPDATE products SET active=0,catalog_preview=0 WHERE id=?',(int(data['id']),))
@@ -2328,7 +2332,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == '/api/product/update':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     price,stock=float(data['price']),int(data['stock'])
-                    if price<0 or stock<0: raise ValueError('السعر والكمية يجب أن يكونا غير سالبين')
+                    if not math.isfinite(price) or price<0 or stock<0: raise ValueError('السعر والكمية يجب أن يكونا غير سالبين')
                     old=db.execute('SELECT category FROM products WHERE id=? AND deleted=0',(int(data['id']),)).fetchone()
                     if not old: raise ValueError('المنتج غير موجود')
                     merchant_id=int(data.get('merchant_id') or 0) or (warehouse_for_category(db,old['category']) if data.get('active') else None)
@@ -2509,16 +2513,37 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(items,list) or not items or len(items)>10000: raise ValueError('الملف يجب أن يحتوي من منتج واحد وحتى 10000 منتج')
                     category_scope=str(data.get('category') or '').strip()
                     if category_scope and not db.execute('SELECT 1 FROM categories WHERE name=?',(category_scope,)).fetchone(): raise ValueError('القسم المحدد غير موجود')
+                    merchant=None
+                    if 'merchant_id' in data:
+                        mid=int(data['merchant_id'])
+                        db.execute('BEGIN IMMEDIATE')
+                        merchant=db.execute('SELECT id,category FROM merchants WHERE id=? AND deleted=0',(mid,)).fetchone()
+                        if not merchant: raise ValueError('المحل المحدد غير موجود')
                     seen=set()
                     prepared=[]
+                    new_products={}
                     for row in items:
                         if not isinstance(row,dict): raise ValueError('تنسيق صفوف الملف غير صحيح')
+                        if merchant and row.get('id') is None:
+                            name=str(row.get('name') or '').strip()
+                            if not 1<=len(name)<=160 or row.get('category')!=merchant['category']:
+                                raise ValueError('اسم المنتج مطلوب ويجب أن يكون من قسم المحل المحدد')
+                            if name in new_products: raise ValueError('اسم منتج جديد مكرر في الملف: '+name)
+                            price=Decimal(str(row.get('price','0')).strip())
+                            raw_stock=str(row.get('stock','0')).strip()
+                            if not price.is_finite() or not 0<=price<=10000000:
+                                raise ValueError('سعر غير مسموح للمنتج '+name)
+                            if not re.fullmatch(r'[0-9]{1,8}',raw_stock) or int(raw_stock)>10000000:
+                                raise ValueError('كمية غير مسموح بها للمنتج '+name)
+                            new_products[name]=(str(price.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)),int(raw_stock))
+                            continue
                         try: product_id=int(row.get('id'))
                         except (TypeError,ValueError): raise ValueError('رقم منتج غير صحيح')
                         if product_id in seen: raise ValueError('يوجد رقم منتج مكرر في الملف: '+str(product_id))
                         seen.add(product_id)
                         old=db.execute('SELECT id,name,category,price,stock,active,merchant_id FROM products WHERE id=? AND deleted=0',(product_id,)).fetchone()
                         if not old: raise ValueError('المنتج رقم '+str(product_id)+' غير موجود؛ لم يتم تطبيق أي تعديل')
+                        if merchant and old['merchant_id']!=merchant['id']: raise ValueError('المنتج رقم '+str(product_id)+' ليس من المحل المحدد')
                         if category_scope and old['category']!=category_scope: raise ValueError('المنتج رقم '+str(product_id)+' ليس من القسم المحدد')
                         if str(row.get('name','')).strip()!=old['name'] or str(row.get('category','')).strip()!=old['category']:
                             raise ValueError('اسم أو قسم المنتج رقم '+str(product_id)+' مختلف عن بيانات النظام')
@@ -2551,7 +2576,18 @@ class Handler(BaseHTTPRequestHandler):
                         if stock is not None: updates.append('stock=?');values.append(stock)
                         if active is not None: updates.append('active=?');values.append(int(active))
                         if updates: db.execute('UPDATE products SET '+','.join(updates)+' WHERE id=?',(*values,product_id))
-                    return self.respond({'ok':True,'updated':len(prepared)})
+                    result={'ok':True,'updated':len(prepared)}
+                    if merchant:
+                        names={r['name'] for r in db.execute('SELECT name FROM products WHERE merchant_id=? AND deleted=0',(merchant['id'],))}
+                        created=0
+                        for name,(price,stock) in new_products.items():
+                            if name in names: continue
+                            db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending) VALUES (?,?,?,?,0,?,?)',
+                                       (name,merchant['category'],price,stock,merchant['id'],int(Decimal(price)==0)))
+                            created+=1
+                        result.update(created=created,already_imported=len(new_products)-created)
+                    db.commit()
+                    return self.respond(result)
                 elif path == '/api/products/import-supermarket-new':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'للمسؤول الرئيسي فقط'},403)
