@@ -1220,7 +1220,7 @@ def customer_catalog_state(db, known_revision=''):
 
 
 NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear'}
-NOTIFICATION_TONES = ('soft', 'clear', 'bell')
+NOTIFICATION_TONES = ('soft', 'clear', 'bell', 'rising', 'pulse', 'bright')
 
 
 def notification_tones(db):
