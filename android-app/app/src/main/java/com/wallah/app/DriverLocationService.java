@@ -28,9 +28,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -50,7 +47,8 @@ public class DriverLocationService extends Service {
     private LocationManager locationManager;
     private LocationListener locationListener;
     private final ScheduledExecutorService network = Executors.newSingleThreadScheduledExecutor();
-    private final Set<String> notifiedOffers = new HashSet<>();
+    private static final String OFFER_NOTIFICATION_TAG = "wallaha-driver-active-offer";
+    private static final int OFFER_NOTIFICATION_ID = 7302;
     private boolean orderPollingScheduled;
     private volatile String token;
     private volatile String baseUrl;
@@ -60,8 +58,6 @@ public class DriverLocationService extends Service {
         super.onCreate();
         locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         createNotificationChannel();
-        Set<String> saved = getSharedPreferences("driver_order_alerts", MODE_PRIVATE).getStringSet("shown_offers", Collections.emptySet());
-        if (saved != null) notifiedOffers.addAll(saved);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -118,6 +114,9 @@ public class DriverLocationService extends Service {
         switch (tone) {
             case "soft": return "هادية";
             case "bell": return "جرس";
+            case "rising": return "صاعدة";
+            case "pulse": return "نبض";
+            case "bright": return "رنين خفيف";
             default: return "واضحة";
         }
     }
@@ -142,7 +141,14 @@ public class DriverLocationService extends Service {
                 while ((count = stream.read(buffer)) != -1) bytes.write(buffer, 0, count);
                 JSONObject payload = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name()));
                 String requestedTone = payload.optString("notification_tone");
-                String tone = "soft".equals(requestedTone) || "bell".equals(requestedTone) ? requestedTone : "clear";
+                String tone;
+                switch (requestedTone) {
+                    case "soft": case "bell": case "rising": case "pulse": case "bright":
+                        tone = requestedTone;
+                        break;
+                    default:
+                        tone = "clear";
+                }
                 JSONArray offers = payload.optJSONArray("offers");
                 if (offers == null) return;
                 long now = System.currentTimeMillis() / 1000L;
@@ -150,8 +156,12 @@ public class DriverLocationService extends Service {
                     JSONObject offer = offers.optJSONObject(i);
                     if (offer == null) continue;
                     long id = offer.optLong("id", -1), until = offer.optLong("offer_until", 0);
-                    if (id > 0 && until > now) showOrderNotification(id, until, tone);
+                    if (id > 0 && until > now) {
+                        showOrderNotification(id, until, tone);
+                        return;
+                    }
                 }
+                clearOfferNotification();
             }
         } catch (Exception e) {
             Log.w("DriverLocationService", "Order notification check failed", e);
@@ -164,14 +174,6 @@ public class DriverLocationService extends Service {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled()) return;
-        String key = orderId + ":" + offerUntil;
-        if (!notifiedOffers.add(key)) return;
-        if (notifiedOffers.size() > 200) {
-            notifiedOffers.clear();
-            notifiedOffers.add(key);
-        }
-        getSharedPreferences("driver_order_alerts", MODE_PRIVATE).edit()
-            .putStringSet("shown_offers", new HashSet<>(notifiedOffers)).apply();
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pending = launch == null ? null : PendingIntent.getActivity(this, (int) (orderId & 0x7fffffff), launch,
             PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0));
@@ -182,11 +184,21 @@ public class DriverLocationService extends Service {
             .setContentTitle("ولعه · طلب جديد")
             .setContentText("وصلك طلب توصيل جديد. افتح التطبيق للاطلاع عليه.")
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(Notification.PRIORITY_HIGH);
         if (pending != null) builder.setContentIntent(pending);
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setSound(sound).setVibrate(new long[]{0, 180, 120, 180});
-        manager.notify("wallaha-driver-order-" + orderId, 1, builder.build());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder.setTimeoutAfter(Math.max(1L, offerUntil * 1000L - System.currentTimeMillis()));
+        } else {
+            builder.setSound(sound).setVibrate(new long[]{0, 180, 120, 180});
+        }
+        if (running) manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
+    }
+
+    private void clearOfferNotification() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
     }
 
     private Notification createNotification() {
@@ -262,6 +274,7 @@ public class DriverLocationService extends Service {
 
     @Override public void onDestroy() {
         running = false;
+        clearOfferNotification();
         if (locationManager != null && locationListener != null) {
             try { locationManager.removeUpdates(locationListener); } catch (SecurityException ignored) { }
         }

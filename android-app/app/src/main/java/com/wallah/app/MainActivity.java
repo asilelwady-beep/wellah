@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
             startPendingDriverService();
         }
 
-        @JavascriptInterface public boolean handlesOrderAlerts() {
+        @JavascriptInterface public boolean handlesRepeatingOrderAlerts() {
             NotificationManager manager = getSystemService(NotificationManager.class);
             return "driver".equals(BuildConfig.FLAVOR) && DriverLocationService.isRunning()
                 && manager != null && manager.areNotificationsEnabled();
