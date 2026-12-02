@@ -22,6 +22,7 @@ from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
 from concurrent.futures import Future
+from functools import lru_cache
 import chat_notifications
 from threading import Lock
 from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_owner, redact_wallet
@@ -1465,9 +1466,10 @@ def staff_access(user, section):
     if user['role'] != 'admin': return False
     return user['staff_permissions'] is None or section in json.loads(user['staff_permissions'])
 
-def redact_order_contacts(order, role):
-    """Keep customer, driver, sender, and recipient contacts on their order."""
-    return order
+TRACKABLE_ORDER_STATUSES = ('assigned', 'ready', 'picked_up', 'on_way', 'returning')
+DRIVER_OFFER_FIELDS = ('id', 'status', 'kind', 'area', 'vehicle', 'offer_until',
+                       'delivery_fee', 'original_delivery_fee', 'shop_anywhere')
+
 
 def order_call_ice_config(user_id):
     urls=[x.strip() for x in os.environ.get('WALLAHA_TURN_URL','').split(',') if x.strip()]
@@ -1514,6 +1516,7 @@ def staff_state(view, permissions):
     return view
 
 
+@lru_cache(maxsize=5)
 def app_document(path):
     html = (ROOT / 'index.html').read_text().replace('__WALLAHA_UI_REVISION__', APP_UI_REVISION)
     if path in ('/', '/customer', '/admin'):
@@ -1524,6 +1527,11 @@ def app_document(path):
                           lambda match: '<script>' + source + '</script>', html)
             html = re.sub(r'<link rel="preload" as="script" href="/' + re.escape(name) + r'\?[^"<>]*">', '', html)
     return html.encode()
+
+
+@lru_cache(maxsize=5)
+def compressed_app_document(path):
+    return gzip.compress(app_document(path), compresslevel=5, mtime=0)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1764,7 +1772,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/', '/customer', '/driver', '/driver/settings', '/admin'):
             data = app_document(path)
             compressed = len(data)>2048 and 'gzip' in self.headers.get('Accept-Encoding','').lower()
-            if compressed: data=gzip.compress(data,compresslevel=5)
+            if compressed: data=compressed_app_document(path)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1840,7 +1848,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not order or user['role']!='customer' or order['user_id']!=user['id']:
                     return self.respond({'error':'التتبع متاح لصاحب الطلب فقط'},403)
                 result=dict(order);result.pop('user_id')
-                if result['status'] not in ('assigned','ready','picked_up','on_way','returning'):
+                if result['status'] not in TRACKABLE_ORDER_STATUSES:
                     result['driver_lat']=result['driver_lon']=result['driver_location_at']=None
                 return self.respond({'order':result})
         if path != "/api/state":
@@ -1880,16 +1888,19 @@ class Handler(BaseHTTPRequestHandler):
                     item_groups.setdefault(item.pop('order_id'), []).append(item)
                 for event in rows(db, "SELECT order_id,action,at FROM events WHERE order_id IN ("+order_scope+") ORDER BY id", args):
                     event_groups.setdefault(event.pop('order_id'), []).append(event)
-            for o in orders:
+            for i, o in enumerate(orders):
+                if user['role']=='driver' and o['status']=='offered':
+                    orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
+                    continue
                 o["has_pickup_photo"]=bool(o["has_pickup_photo"])
                 o["has_delivery_photo"]=bool(o["has_delivery_photo"])
-                redact_order_contacts(o, user['role'])
                 o["items"] = item_groups.get(o['id'], [])
                 o["events"] = event_groups.get(o['id'], [])
                 if user['role']!='admin':
-                    if user['role']=='customer' and o['status'] not in ('assigned','ready','picked_up','on_way','returning','delivered'):
+                    if user['role']=='customer' and o['status'] not in TRACKABLE_ORDER_STATUSES:
                         o['driver_lat']=o['driver_lon']=o['driver_location_at']=None
-                        o['driver_name']=o['driver_phone']=o['driver_photo']=o['driver_vehicle']=None
+                        if o['status']!='delivered':
+                            o['driver_name']=o['driver_phone']=o['driver_photo']=o['driver_vehicle']=None
                     o['has_proof']=bool(o['proof'])
                     o['has_prescription']=bool(o['prescription'])
                     o.pop('proof', None)
