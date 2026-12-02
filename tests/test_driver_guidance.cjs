@@ -77,7 +77,13 @@ const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude
   screen=ctx.renderDriverOld();
   assert.equal(screen.split('https://www.google.com/maps/dir').length-1,1);
   assert.equal(screen.split('startDriverGuidance(4)').length-1,1);
-  assert.equal(screen.split("act(4,'returned')").length-1,1);
+  assert.equal(screen.split("driverActionWithPhoto(4,'returned')").length-1,1);
+  assert.match(screen,/id="return-photo-4"[^>]+capture="environment"/);
+  ctx.window.appConfirm=async()=>true;
+  ctx.api=async(path,payload)=>{uploads.push(payload)};
+  await ctx.act(order.id,'returned');
+  assert.equal(uploads.at(-1).return_photo,'proof');
+  assert.equal(uploads.at(-1).cash_collected,true);
   assert.ok(!screen.includes("reportDeliveryFailure(4)"));
   assert.match(screen,/destination=29.85%2C31.28/);
   console.log('Passed: driver CTA, pickup maneuver, deviation reroute, delivery switch, arrival, back and GPS cleanup.');

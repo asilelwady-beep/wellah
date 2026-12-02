@@ -107,7 +107,23 @@ class PlatformDiscountTests(unittest.TestCase):
      self.assertEqual(order['delivery_failure_reason'],failure['reason'])
      self.assertEqual(order['status'],'returning')
      self.assertEqual(sum(failure['reason'] in e['action'] for e in order['events']),1)
-    post('order/action',{'id':parcel,'action':'returned','cash_collected':True},'driver-token')
+    returned={'id':parcel,'action':'returned','cash_collected':True}
+    with self.assertRaises(HTTPError) as missing_photo:post('order/action',returned,'driver-token')
+    self.assertEqual(missing_photo.exception.code,400)
+    with server.connect() as db:
+     self.assertEqual(db.execute('SELECT status FROM orders WHERE id=?',(parcel,)).fetchone()[0],'returning')
+    return_photo='data:image/png;base64,iVBORw0KGgo='
+    post('order/action',{**returned,'return_photo':return_photo},'driver-token')
+    post('order/action',{**returned,'return_photo':return_photo},'driver-token')
+    photos=post('order/action',{'id':parcel,'action':'get_delivery_photos'},'owner-token')
+    self.assertEqual(photos['return_photo'],return_photo)
+    req=Request(f'http://127.0.0.1:{http.server_port}/api/state',headers={'Authorization':'Bearer owner-token'})
+    with urlopen(req,timeout=15) as response:
+     finished=next(o for o in json.load(response)['orders'] if o['id']==parcel)
+    self.assertTrue(finished['has_return_photo'])
+    self.assertNotIn('return_photo',finished)
+    with self.assertRaises(HTTPError) as private_photo:post('order/action',{'id':parcel,'action':'get_delivery_photos'},'test-token')
+    self.assertEqual(private_photo.exception.code,403)
     with server.connect() as db:
      entry=next(o for o in server.driver_wallet(db,did)['entries'] if o['id']==parcel)
      self.assertEqual((entry['status'],entry['return_fee'],entry['total']),('returned',19,57-entry['discount_cents']/100))
