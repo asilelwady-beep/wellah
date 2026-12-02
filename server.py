@@ -16,6 +16,7 @@ import math
 from html import escape as xml_escape
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
+from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, urlencode
@@ -32,6 +33,9 @@ ROOT = Path(__file__).parent
 APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js'))).hexdigest()[:16]
 DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
+ADMIN_COOKIE_NAME = "__Host-wallah-admin"
+ADMIN_COOKIE_MARKER = "wallaha-admin-cookie"
+
 CAIRO = ZoneInfo('Africa/Cairo')
 GEOCODE_LOCK = Lock()
 GEOCODE_STATE = {'last': 0.0, 'cache': {}}
@@ -1542,12 +1546,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
         self.send_header('Strict-Transport-Security', 'max-age=31536000')
         self.send_header('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)')
+        if getattr(self, '_admin_cookie_header', None):
+            self.send_header('Set-Cookie', self._admin_cookie_header)
         super().end_headers()
 
+    def admin_cookie_token(self):
+        if self.headers.get('Authorization') != 'Bearer ' + ADMIN_COOKIE_MARKER:
+            return None
+        try:
+            cookie = SimpleCookie(self.headers.get('Cookie', '')).get(ADMIN_COOKIE_NAME)
+        except CookieError:
+            return None
+        return cookie.value if cookie and re.fullmatch(r'[A-Za-z0-9_-]{43}', cookie.value) else None
+
+    def session_digest(self):
+        authorization = self.headers.get('Authorization', '')
+        if not authorization.startswith('Bearer '):
+            return None
+        raw = authorization[7:]
+        if raw == ADMIN_COOKIE_MARKER:
+            raw = self.admin_cookie_token()
+        return hashlib.sha256(raw.encode()).hexdigest() if raw else None
+
+    def set_admin_cookie(self, token, max_age):
+        cookie = SimpleCookie()
+        cookie[ADMIN_COOKIE_NAME] = token
+        settings = cookie[ADMIN_COOKIE_NAME]
+        settings['path'] = '/'
+        settings['secure'] = True
+        settings['httponly'] = True
+        settings['samesite'] = 'Strict'
+        settings['max-age'] = max(0, max_age)
+        self._admin_cookie_header = settings.OutputString()
+
     def user(self, db):
-        header = self.headers.get('Authorization', '')
-        if not header.startswith('Bearer '): return None
-        digest = hashlib.sha256(header[7:].encode()).hexdigest()
+        digest = self.session_digest()
+        if not digest: return None
         user = db.execute("""SELECT u.id,u.name,u.phone,u.role,u.username,u.email,
             COALESCE((SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id AND o.status='delivered'),0) AS completed_orders,
             COALESCE(u.customer_tier_last_reward_orders,0) AS customer_tier_last_reward_orders,
@@ -1563,12 +1597,22 @@ class Handler(BaseHTTPRequestHandler):
             WHERE s.token_hash=? AND (s.expires>? OR (u.role IN ('customer','driver') AND s.expires=0)) AND u.disabled=0""", (digest, int(time.time()))).fetchone()
         # The owner requested exclusive access to the admin dashboard. Existing staff
         # sessions remain stored but cannot read data or call any protected endpoint.
+        if user and self.headers.get('Authorization') == 'Bearer ' + ADMIN_COOKIE_MARKER and user['role'] != 'admin':
+            return None
         if user and user['role'] == 'admin' and user['staff_permissions'] is not None:
             return None
         return user
 
     def respond(self, value, code=200):
-        data = json.dumps(without_health_catalog(value), ensure_ascii=False).encode()
+        value = without_health_catalog(value)
+        packed = getattr(self, '_pack_customer_catalog', False)
+        if packed:
+            for key in ('products', 'draft_catalog'):
+                items = value.pop(key, None)
+                if items is not None:
+                    fields = list(dict.fromkeys(field for item in items for field in item))
+                    value[key + '_packed'] = [fields, [[item.get(field) for field in fields] for item in items]]
+        data = json.dumps(value, ensure_ascii=False, separators=(',', ':') if packed else None).encode()
         compressed = len(data) > 2048 and 'gzip' in self.headers.get('Accept-Encoding', '').lower()
         if compressed: data = gzip.compress(data, compresslevel=3)
         self.send_response(code)
@@ -1754,6 +1798,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 params=parse_qs(urlparse(self.path).query)
                 if params.get('customer_catalog',[''])[0]=='compact':
+                    self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
                     db.execute('BEGIN')
                     return self.respond({**customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]),
                         'banner_offers':published_banner_offers(db),'areas':AREAS,
@@ -1918,6 +1963,7 @@ class Handler(BaseHTTPRequestHandler):
                     FROM driver_announcement_inbox i JOIN driver_announcements a ON a.id=i.announcement_id
                     WHERE i.driver_id=? ORDER BY a.id DESC LIMIT 100""",(profile['id'],))
             if compact_customer:
+                self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]))
             if user['role']=='customer':
@@ -2025,6 +2071,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         expires=0  # Customer and driver sessions end only on explicit logout.
                     db.execute('INSERT INTO sessions VALUES (?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],expires))
+                    if u['role']=='admin' and path=='/api/admin/login' and data.get('cookie_session') is True:
+                        self.set_admin_cookie(token,expires-int(time.time()))
+                        db.commit()
+                        return self.respond({'cookie_session':True,'role':u['role']})
                     return self.respond({'token':token,'role':u['role']})
                 user=actor
                 if not user: return self.respond({'error':'سجل الدخول أولًا'},401)
@@ -2276,8 +2326,11 @@ class Handler(BaseHTTPRequestHandler):
                     if user['role']!='customer': return self.respond({'error':'غير مصرح'},403)
                     return self.respond(quote_delivery(db,user['id'],data))
                 if path == '/api/logout':
-                    db.execute('DELETE FROM wallet_unlocks WHERE session_hash=?',(hashlib.sha256(self.headers['Authorization'][7:].encode()).hexdigest(),))
-                    db.execute('DELETE FROM sessions WHERE token_hash=?',(hashlib.sha256(self.headers['Authorization'][7:].encode()).hexdigest(),))
+                    db.execute('DELETE FROM wallet_unlocks WHERE session_hash=?',(self.session_digest(),))
+                    db.execute('DELETE FROM sessions WHERE token_hash=?',(self.session_digest(),))
+                    if self.headers.get('Authorization') == 'Bearer ' + ADMIN_COOKIE_MARKER:
+                        self.set_admin_cookie('',0)
+                    db.commit()
                     return self.respond({'ok':True})
                 if path == '/api/driver/photo':
                     if user['role']!='driver': return self.respond({'error':'خاص بالطيار فقط'},403)
@@ -2303,7 +2356,7 @@ class Handler(BaseHTTPRequestHandler):
                     salt=secrets.token_hex(16)
                     digest=hashlib.scrypt(replacement.encode(),salt=bytes.fromhex(salt),n=2**14,r=8,p=1).hex()
                     db.execute('UPDATE users SET salt=?,password_hash=? WHERE id=?',(salt,digest,user['id']))
-                    db.execute('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',(user['id'],hashlib.sha256(self.headers['Authorization'][7:].encode()).hexdigest()))
+                    db.execute('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',(user['id'],self.session_digest()))
                     return self.respond({'ok':True})
                 if path == "/api/product":
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)

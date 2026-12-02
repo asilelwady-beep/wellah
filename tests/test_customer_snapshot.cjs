@@ -10,6 +10,11 @@ const live={id:1,name:'one',image:'',catalog_preview:1,price:20};
 const extra={id:2,name:'two',price:10};
 const full=ctx.mergeCustomerCatalog({products:[live],draft_catalog:[extra],draft_catalog_ids:[2,1],categories:[{name:'X'}],merchants:[{id:4}],customer_catalog_revision:'a',customer_catalog_unchanged:false},null);
 assert.deepEqual(Array.from(full.draft_catalog,p=>p.id),[2,1]);
+const packed=ctx.mergeCustomerCatalog({products_packed:[Object.keys(live),[Object.values(live)]],draft_catalog_packed:[Object.keys(extra),[Object.values(extra)]],draft_catalog_ids:[2,1]},null);
+assert.deepEqual(JSON.parse(JSON.stringify(packed.products)),[live]);
+assert.deepEqual(Array.from(packed.draft_catalog,p=>p.id),[2,1]);
+assert.equal(packed.draft_catalog[1].image,'/product-illustration/1.svg');
+
 assert.equal(full.draft_catalog[1].image,'/product-illustration/1.svg');
 const delta=ctx.mergeCustomerCatalog({customer_catalog_revision:'a',customer_catalog_unchanged:true,banner_offers:[{title:'new'}]},full);
 assert.equal(delta.products,full.products);
@@ -27,7 +32,7 @@ assert.throws(()=>ctx.mergeCustomerCatalog({customer_catalog_unchanged:true},nul
      token,AbortController,TextDecoder,Response,setTimeout,clearTimeout,
      fetch:async(url,opts)=>{
        calls++;
-       assert.equal(url,(token?'/api/state':'/api/catalog')+'?customer_catalog=compact');
+       assert.equal(url,(token?'/api/state':'/api/catalog')+'?customer_catalog=compact&catalog_format=rows');
        assert.equal(opts.cache,'no-store');
        assert.equal(opts.headers?.Authorization,token?'Bearer '+token:undefined);
        return new Response('{"banner_offers":[{"title":"updated"}]}');
