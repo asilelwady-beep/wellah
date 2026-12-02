@@ -324,7 +324,7 @@ def init():
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base_km','3'))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base',''))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_extra',''))
-        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
+        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         for column,definition in [('driver_earning_cents' ,'INTEGER NOT NULL DEFAULT 0'),('driver_earning_paid','INTEGER NOT NULL DEFAULT 0'),('commission_percent','REAL NOT NULL DEFAULT 0'),('commission_cents','INTEGER NOT NULL DEFAULT 0'),('commission_locked','INTEGER NOT NULL DEFAULT 0')]:
@@ -1922,8 +1922,8 @@ class Handler(BaseHTTPRequestHandler):
             if user['staff_permissions'] is not None and not set(json.loads(user['staff_permissions'])).intersection({'admin-orders','admin-driver-list','admin-map-section','admin-daily','admin-overview'}):
                 clause, args = ' WHERE 0', ()
             # Proof photos have a separate authenticated endpoint. Read only their presence here.
-            columns=[f'o."{col[1]}"' for col in db.execute('PRAGMA table_info(orders)') if col[1] not in ('pickup_photo','delivery_photo')]
-            columns.extend(["length(o.pickup_photo)>0 AS has_pickup_photo","length(o.delivery_photo)>0 AS has_delivery_photo"])
+            columns=[f'o."{col[1]}"' for col in db.execute('PRAGMA table_info(orders)') if col[1] not in ('pickup_photo','delivery_photo','return_photo')]
+            columns.extend(["length(o.pickup_photo)>0 AS has_pickup_photo","length(o.delivery_photo)>0 AS has_delivery_photo","length(o.return_photo)>0 AS has_return_photo"])
             driver_photo="NULL" if user['role']=='admin' else "d.photo"
             orders = rows(db, "SELECT "+",".join(columns)+",d.name AS driver_name,d.phone AS driver_phone,d.vehicle_type AS driver_vehicle,"+driver_photo+" AS driver_photo,d.lat AS driver_lat,d.lon AS driver_lon,d.location_at AS driver_location_at,m.name AS merchant_name,m.address AS merchant_address FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id LEFT JOIN merchants m ON m.id=o.merchant_id"+clause+" ORDER BY o.id DESC", args)
             item_groups, event_groups = {}, {}
@@ -1939,6 +1939,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 o["has_pickup_photo"]=bool(o["has_pickup_photo"])
                 o["has_delivery_photo"]=bool(o["has_delivery_photo"])
+                o["has_return_photo"]=bool(o["has_return_photo"])
                 o["items"] = item_groups.get(o['id'], [])
                 o["events"] = event_groups.get(o['id'], [])
                 if user['role']!='admin':
@@ -3023,7 +3024,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not o: raise ValueError("الطلب غير موجود")
                     if action=='get_delivery_photos':
                         if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
-                        return self.respond({'pickup_photo':o['pickup_photo'],'delivery_photo':o['delivery_photo']})
+                        return self.respond({'pickup_photo':o['pickup_photo'],'delivery_photo':o['delivery_photo'],'return_photo':o['return_photo']})
                     if action=='submit_proof':
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
                     elif action in ('accept_quote','decline_quote'):
@@ -3115,13 +3116,18 @@ class Handler(BaseHTTPRequestHandler):
                             log(db,oid,f'جاري الإرجاع للمرسل · رسوم الرجوع {fee} جنيه')
                     elif action=='delivery_failed' and o['status'] in ('returning','returned') and o['delivery_failure_reason'] and o['delivery_failure_reason']==data.get('reason'):
                         return self.respond({'ok':True})
+                    elif action=='returned' and o['kind']=='delivery' and o['status']=='returned' and o['return_photo']:
+                        return self.respond({'ok':True})
                     elif action=='returned' and o['kind']=='delivery' and o['status']=='returning':
+                        return_photo=data.get('return_photo')
+                        if not valid_image(return_photo,1_000_000): raise ValueError('صوّر الشحنة عند تسليم المرتجع للمرسل أولًا')
+                        if return_photo==o['pickup_photo']: raise ValueError('التقط صورة جديدة للمرتجع عند تسليمه للمرسل')
                         if data.get('cash_collected') is not True: raise ValueError('أكد استلام المرسل والتحصيل أولًا')
                         driver=db.execute('SELECT vehicle_type FROM drivers WHERE id=?',(o['driver_id'],)).fetchone()
                         percent,share,earning=order_commission_split(db,o,driver[0],o['return_fee'])
-                        db.execute("UPDATE orders SET status='returned',cash_collected=1,commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?",(percent,share,earning,oid))
+                        db.execute("UPDATE orders SET status='returned',return_photo=?,cash_collected=1,commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?",(return_photo,percent,share,earning,oid))
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
-                        log(db,oid,'تم إرجاع الشحنة للمرسل والتحصيل')
+                        log(db,oid,'تم إرجاع الشحنة للمرسل والتحصيل وإرفاق صورة المرتجع')
                     elif action in ('picked_up','on_way') and o['status']=='on_way' and o['pickup_photo']:
                         # A repeated pickup or an older client's departure tap has already been applied.
                         return self.respond({'ok':True})
