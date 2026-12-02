@@ -112,12 +112,12 @@ public class DriverLocationService extends Service {
 
     private static String toneLabel(String tone) {
         switch (tone) {
-            case "soft": return "هادية";
-            case "bell": return "جرس";
-            case "rising": return "صاعدة";
-            case "pulse": return "نبض";
-            case "bright": return "رنين خفيف";
-            default: return "واضحة";
+            case "soft": return "نغمة هادئة";
+            case "bell": return "جرس معدني";
+            case "rising": return "بيانو صاعد";
+            case "pulse": return "نبض إيقاعي";
+            case "bright": return "رنين زجاجي";
+            default: return "ماريمبا";
         }
     }
 
