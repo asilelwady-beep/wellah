@@ -1533,30 +1533,51 @@ const heardDriverOffers=new Set();
 function offeredNow(){return (state?.orders||[]).filter(o=>o.status==='offered'&&Number(o.offer_until)*1000>Date.now())}
 function soundStatus(){return driverSoundError|| (driverSoundEnabled?'تنبيه الطلبات جاهز.':'فعّل صوت التنبيه أو اضغط اختبار الصوت.')}
 function updateSoundStatus(){let el=$('driver-sound-status');if(el)el.textContent=soundStatus()}
+const notificationToneVoices={
+  soft:[[1,1,2],[2,.20,5],[3,.055,9]],
+  clear:[[1,1,3],[3.99,.28,13],[8.98,.12,27]],
+  bell:[[1,1,1.8],[2.76,.32,5],[5.4,.15,10],[8.93,.07,18]],
+  rising:[[1,1,2.4],[2.01,.48,5],[3.02,.24,9],[4.04,.1,14]],
+  pulse:[[1,1,4],[2,.34,8],[3,.16,15]],
+  bright:[[1,1,2.2],[2,.24,7],[4.08,.12,13],[6.78,.05,26]]
+};
 const notificationToneNotes={
-  soft:[[523.25,0,.27],[659.25,.29,.30]],
-  clear:[[660,0,.19],[880,.21,.25]],
-  bell:[[784,0,.24],[587.33,.26,.32]],
-  rising:[[440,0,.14],[554.37,.16,.14],[698.46,.32,.23]],
-  pulse:[[740,0,.13],[740,.18,.13],[740,.36,.20]],
-  bright:[[988,0,.22],[1318.51,.24,.32]]
+  soft:[[392,0,.44,.75],[523.25,.15,.52,.65],[659.25,.31,.53,.88]],
+  clear:[[659.25,0,.24,.86],[880,.16,.43,1]],
+  bell:[[587.33,0,.74,1],[783.99,.21,.65,.72]],
+  rising:[[440,0,.30,.72],[554.37,.12,.32,.68],[659.25,.25,.46,.94],[880,.39,.46,.76]],
+  pulse:[[523.25,0,.17,1],[659.25,.21,.18,.93],[523.25,.44,.19,1]],
+  bright:[[783.99,0,.55,.70],[987.77,.13,.62,.78],[1174.66,.28,.58,.82]]
 };
 const activeNotificationTones=new Map();
-function playNotificationTone(context,tone,group){
-  if(context?.state!=='running'||activeNotificationTones.has(group))return false;
-  const notes=Object.prototype.hasOwnProperty.call(notificationToneNotes,tone)?notificationToneNotes[tone]:notificationToneNotes.clear;
-  const rate=context.sampleRate;
-  const buffer=context.createBuffer(1,Math.ceil(rate*.6),rate);
-  const samples=buffer.getChannelData(0);
-  for(const [frequency,offset,duration] of notes){
+function renderNotificationTone(rate,tone){
+  const key=Object.prototype.hasOwnProperty.call(notificationToneNotes,tone)?tone:'clear';
+  const samples=new Float32Array(Math.ceil(rate*.9));
+  for(const [frequency,offset,duration,velocity] of notificationToneNotes[key]){
     const start=Math.round(offset*rate),count=Math.round(duration*rate);
-    for(let i=0;i<count;i++){
-      const sec=i/rate;
-      const attack=Math.sin(Math.min(1,sec/.022)*Math.PI/2)**2;
-      const release=Math.sin(Math.min(1,(count-i-1)/rate/.065)*Math.PI/2)**2;
-      samples[start+i]=.25*attack*release*Math.exp(-4*sec)*Math.sin(2*Math.PI*frequency*sec);
+    for(const [ratio,level,decay] of notificationToneVoices[key]){
+      if(frequency*ratio>=rate/2)continue;
+      const phaseStep=2*Math.PI*frequency*ratio/rate;
+      for(let i=0;i<count;i++){
+        const t=i/rate;
+        const attack=Math.sin(Math.min(1,t/.012)*Math.PI/2)**2;
+        const release=Math.min(1,(count-i-1)/rate/.075)**2;
+        samples[start+i]+=velocity*level*attack*release*Math.exp(-decay*t)*Math.sin(phaseStep*i);
+      }
     }
   }
+  let peak=0;
+  for(const sample of samples)peak=Math.max(peak,Math.abs(sample));
+  const gain=.58/peak;
+  for(let i=0;i<samples.length;i++)samples[i]*=gain;
+  return samples;
+}
+function playNotificationTone(context,tone,group){
+  if(context?.state!=='running'||activeNotificationTones.has(group))return false;
+  const rate=context.sampleRate;
+  const samples=renderNotificationTone(rate,tone);
+  const buffer=context.createBuffer(1,samples.length,rate);
+  buffer.getChannelData(0).set(samples);
   const source=context.createBufferSource();
   source.buffer=buffer;
   source.connect(context.destination);
