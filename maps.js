@@ -396,6 +396,7 @@ async function initMaps(){
   if(!state||!document.querySelector('.map'))return;
   try{await ensureLeaflet()}catch(e){showMapLoadError(e);return}
   if(version!==mapInitVersion||!state)return;
+  if(tab==='admin')void initMerchantEditMap();
   const tripMap=baseMap('trip-map');
   if(tripMap){
     const active=state.orders.filter(o=>!['cancelled','delivered','returned'].includes(o.status));
@@ -600,6 +601,33 @@ function chooseMerchantMapCenter(){
   const map=mapViews.find(m=>m.getContainer().id==='merchant-map');
   if(!map?._chooseMerchantLocation)return;
   map._chooseMerchantLocation(map.getCenter());
+}
+function disposeMerchantEditMap(){
+  const i=mapViews.findIndex(map=>map.getContainer().id==='merchant-edit-map');
+  if(i<0)return;
+  const [map]=mapViews.splice(i,1);
+  if(map.getContainer().classList.contains('map-expanded'))closeExpandedMap();
+  map.remove();
+}
+async function initMerchantEditMap(){
+  const element=document.getElementById('merchant-edit-map');
+  if(!element?.closest('details')?.open||mapViews.some(map=>map.getContainer()===element))return;
+  try{await ensureLeaflet()}catch(e){element.textContent=e.message;return}
+  if(!element.isConnected||!element.closest('details').open||mapViews.some(map=>map.getContainer()===element))return;
+  const map=baseMap(element.id),lat=document.getElementById('m-edit-lat'),lon=document.getElementById('m-edit-lon');
+  if(!map)return;
+  const saved=lat.value&&lon.value&&validMapPoint(lat.value,lon.value);
+  let marker;
+  if(saved){
+    map.setView([saved.lat,saved.lon],17);
+    marker=point(map,saved.lat,saved.lon,'موقع استلام المحل');
+  }
+  map.on('click',({latlng})=>{
+    lat.value=latlng.lat.toFixed(6);
+    lon.value=latlng.lng.toFixed(6);
+    if(marker)marker.setLatLng(latlng);
+    else marker=point(map,latlng.lat,latlng.lng,'موقع استلام المحل');
+  });
 }
 function initMerchantLocationMap(){
   const map=baseMap('merchant-map');if(!map)return;
