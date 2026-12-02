@@ -19,8 +19,9 @@
   }finally{clearTimeout(timer)}
 }
 (()=>{if(location.pathname!=='/admin')return;try{
-  const saved=localStorage.getItem('wallaha_token_admin')||localStorage.getItem('wallaha_token');
-  if(saved)window.wallahaAdminBoot={token:saved,request:fetchAdminState('/api/state?admin_catalog=summary',saved).catch(()=>null)};
+  const saved=localStorage.getItem('wallaha_token_admin');
+  if(saved==='wallaha-admin-cookie')window.wallahaAdminBoot={token:saved,request:fetchAdminState('/api/state?admin_catalog=summary',saved).catch(()=>null)};
+  else if(saved)localStorage.removeItem('wallaha_token_admin');
 }catch{}})();
 </script><script id="customer-early-state">
 async function fetchCustomerSnapshot(url,options={},idleMs=15000,readAsText=false){
@@ -45,7 +46,7 @@ async function fetchCustomerSnapshot(url,options={},idleMs=15000,readAsText=fals
 if (['/', '/customer'].includes(location.pathname)) {
   try {
     const token = localStorage.getItem('wallaha_token_customer') || localStorage.getItem('wallaha_token') || '';
-    const url = (token ? '/api/state' : '/api/catalog') + '?customer_catalog=compact';
+    const url = (token ? '/api/state' : '/api/catalog') + '?customer_catalog=compact&catalog_format=rows';
     const options = token ? {headers: {Authorization: 'Bearer ' + token}} : {};
     window.wallahaCustomerBoot = {token, url, request: fetchCustomerSnapshot(url, options).catch(() => null)};
   } catch {}
@@ -1286,6 +1287,17 @@ const CUSTOMER_CATALOG_CACHE_KEY='wallaha_customer_catalog_v1';
 function fetchWithTimeout(url,options={},timeoutMs=12000){const controller=typeof AbortController!=='undefined'?new AbortController():null;let timer;const request=fetch(url,controller?{...options,signal:controller.signal}:options);const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{controller?.abort();const error=new Error('Request timed out');error.name='TimeoutError';reject(error)},timeoutMs)});return Promise.race([request,timeout]).finally(()=>clearTimeout(timer))}
 function fetchJsonWithTimeout(url,options={},timeoutMs=15000){const controller=typeof AbortController!=='undefined'?new AbortController():null;let timer;const request=fetch(url,controller?{...options,signal:controller.signal}:options).then(async response=>({response,data:await response.json()}));const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{controller?.abort();const error=new Error('The server response took too long');error.name='TimeoutError';reject(error)},timeoutMs)});return Promise.race([request,timeout]).finally(()=>clearTimeout(timer))}
 function mergeCustomerCatalog(loaded,previous){
+  for(const key of ['products','draft_catalog']){
+    const packed=loaded[key+'_packed'];
+    if(!packed)continue;
+    const [fields,rows]=packed;
+    loaded[key]=rows.map(row=>{
+      const product={};
+      for(let i=0;i<fields.length;i++)product[fields[i]]=row[i];
+      return product;
+    });
+    delete loaded[key+'_packed'];
+  }
   if(loaded.customer_catalog_unchanged){
     if(!previous?.customer_catalog_revision)throw new Error('Missing catalog snapshot');
     for(const key of ['products','draft_catalog','categories','merchants'])loaded[key]=previous[key];
@@ -1297,7 +1309,7 @@ function mergeCustomerCatalog(loaded,previous){
   return loaded;
 }
 function customerCatalogQuery(){
-  const params=new URLSearchParams({customer_catalog:'compact'});
+  const params=new URLSearchParams({customer_catalog:'compact',catalog_format:'rows'});
   if(state?.customer_catalog_revision)params.set('customer_catalog_revision',state.customer_catalog_revision);
   return params;
 }
@@ -1336,7 +1348,7 @@ function connectionStatusHTML(message){
 let startupRetryTimer=null,startupRetryAttempt=0;
 function scheduleStartupRetry(){if(startupRetryTimer)return;const delay=Math.min(15000,1000*2**startupRetryAttempt);startupRetryAttempt=Math.min(startupRetryAttempt+1,4);startupRetryTimer=setTimeout(()=>{startupRetryTimer=null;if(document.visibilityState==='visible')refresh(true);else scheduleStartupRetry()},delay)}
 function clearStartupRetry(){if(startupRetryTimer)clearTimeout(startupRetryTimer);startupRetryTimer=null;startupRetryAttempt=0}
-let state,previewMode=false,offline=false,tab='customer',kind='products',prescriptionOnly=false,serviceKey='',merchantId=0,categoryFilter='الكل',productSearch='',orderFilter='الجارية',cart={},cartBudgets={},submitting=false,installPrompt=null,lastSeenRole='',lastSeenOrderId=null,requestId=sessionStorage.getItem('wallaha_request_id')||(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),token=localStorage.getItem(appTokenKey)||localStorage.getItem('wallaha_token')||'';sessionStorage.setItem('wallaha_request_id',requestId);const $=id=>document.getElementById(id);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const money=x=>Number(x||0).toLocaleString('ar-EG')+' ج';
+let state,previewMode=false,offline=false,tab='customer',kind='products',prescriptionOnly=false,serviceKey='',merchantId=0,categoryFilter='الكل',productSearch='',orderFilter='الجارية',cart={},cartBudgets={},submitting=false,installPrompt=null,lastSeenRole='',lastSeenOrderId=null,requestId=sessionStorage.getItem('wallaha_request_id')||(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),token=localStorage.getItem(appTokenKey)||(expectedAppRole==='admin'?'':localStorage.getItem('wallaha_token'))||'';sessionStorage.setItem('wallaha_request_id',requestId);const $=id=>document.getElementById(id);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const money=x=>Number(x||0).toLocaleString('ar-EG')+' ج';
 window.appConfirm=(message,options={})=>new Promise(resolve=>{
   window._wallahConfirmClose?.(false);
   const previousFocus=document.activeElement;
@@ -2482,9 +2494,9 @@ async function login(){
   const original=button?.innerHTML;
   if(button){button.disabled=true;button.textContent='جارٍ الدخول…';button.setAttribute('aria-busy','true')}
   try{
-    const v=await api(isAdmin?'admin/login':'login',{phone:username,password,security_key:isAdmin?securityKey:undefined,expected_role:expectedAppRole});
+    const v=await api(isAdmin?'admin/login':'login',{phone:username,password,security_key:isAdmin?securityKey:undefined,cookie_session:isAdmin?true:undefined,expected_role:expectedAppRole});
     if(v.security_setup_required&&isAdmin){adminSecuritySetupView(username,password,v.recovery_question);return}
-    token=v.token;previewMode=false;cachedReadOnly=false;cachedCatalogActive=false;state=null;
+    token=isAdmin&&v.cookie_session?'wallaha-admin-cookie':v.token;previewMode=false;cachedReadOnly=false;cachedCatalogActive=false;state=null;
     if(isAdmin)adminPage='admin-overview';
     localStorage.setItem(appTokenKey,token);await refresh(true);
   }catch(e){alert(e.message)}finally{

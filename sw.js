@@ -53,7 +53,7 @@ self.addEventListener('fetch',event=>{
     if(fresh&&fresh.status<500)return fresh;
     return cached||fresh||Response.error();
   }
-  if((versionedScript||stableMapAsset||(request.mode==='navigate'&&url.pathname==='/admin'))&&cached)return cached;
+  if((versionedScript||stableMapAsset)&&cached)return cached;
   return (request.mode==='navigate'||/\.(?:js|css)$/.test(url.pathname))?((await update)?.response||cached||Response.error()):(cached||(await update)?.response||Response.error());
  })());
 });

@@ -21,7 +21,7 @@ def init_wallet_controls(db):
 
 
 def session_hash(handler):
-    return hashlib.sha256(handler.headers.get('Authorization','')[7:].encode()).hexdigest()
+    return handler.session_digest()
 
 
 def unlocked(handler,db):
