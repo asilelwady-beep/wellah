@@ -423,6 +423,11 @@ def init():
         for column in ('latitude','longitude'):
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} REAL')
+        db.execute('CREATE TABLE IF NOT EXISTS merchant_accounts (merchant_id INTEGER PRIMARY KEY REFERENCES merchants(id), user_id INTEGER UNIQUE NOT NULL REFERENCES users(id))')
+        db.execute('CREATE TABLE IF NOT EXISTS merchant_handoffs (order_id INTEGER PRIMARY KEY REFERENCES orders(id), secret TEXT NOT NULL, verified_driver_id INTEGER REFERENCES drivers(id))')
+        db.execute('''CREATE TRIGGER IF NOT EXISTS merchant_handoff_driver_changed
+            AFTER UPDATE OF driver_id ON orders WHEN OLD.driver_id IS NOT NEW.driver_id
+            BEGIN UPDATE merchant_handoffs SET verified_driver_id=NULL,secret=lower(hex(randomblob(32))) WHERE order_id=NEW.id; END''')
         if 'merchant_id' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN merchant_id INTEGER REFERENCES merchants(id)')
         for column,definition in [('merchant_id','INTEGER REFERENCES merchants(id)'),('pickup_lat','REAL'),('pickup_lon','REAL'),('offer_until','INTEGER')]:
@@ -1035,12 +1040,31 @@ def dispatch_driver_has_fresh_gps(driver):
     except (ValueError,TypeError,OverflowError): return False
 
 
+def merchant_shop(db, user_id):
+    return db.execute('''SELECT m.id,m.name,m.category FROM merchants m
+        JOIN merchant_accounts a ON a.merchant_id=m.id
+        WHERE a.user_id=? AND m.active=1 AND m.deleted=0''',(user_id,)).fetchone()
+
+
+def store_pickup_code(secret, driver_id):
+    digest=hmac.new(secret.encode(),str(driver_id).encode(),hashlib.sha256).hexdigest()
+    return f'{int(digest[:12],16)%100000000:08d}'
+
+
+def store_waits_for_preparation(db, order):
+    return order['kind']=='products' and not order['shop_anywhere'] and bool(db.execute('''SELECT 1 FROM merchant_accounts
+        WHERE merchant_id=? AND NOT EXISTS (SELECT 1 FROM merchant_handoffs WHERE order_id=?)''',
+        (order['merchant_id'],order['id'])).fetchone())
+
+
 def assign(db, oid):
     # Serialize selection and reservation so two concurrent orders cannot claim one driver.
     if not db.in_transaction:
         db.execute('BEGIN IMMEDIATE')
     o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
     if not o or o['status'] not in ('new','awaiting_driver','offered') or o["payment_status"] != "confirmed" or (o['kind']!='products' and not o['quote_accepted']) or o['medicine_review']:
+        return
+    if store_waits_for_preparation(db,o):
         return
     merchant = db.execute('SELECT area,lat,lon FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone() if o['merchant_id'] else None
     # Area labels and featured status must not override distance from pickup.
@@ -1632,6 +1656,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == '/store':
+            body=(ROOT/'store.html').read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Cache-Control','no-cache')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path in ('/api/store/orders','/api/store/products'):
+            with connect() as db:
+                user=self.user(db)
+                if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
+                if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
+                shop=merchant_shop(db,user['id'])
+                if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                if path.endswith('/products'):
+                    return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active FROM products
+                        WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
+                orders=rows(db,'''SELECT o.id,o.status,d.name AS driver_name,
+                    h.order_id IS NOT NULL AS prepared,
+                    h.verified_driver_id IS NOT NULL AS verified
+                    FROM orders o LEFT JOIN merchant_handoffs h ON h.order_id=o.id
+                    LEFT JOIN drivers d ON d.id=o.driver_id AND o.status IN ('assigned','ready','on_way')
+                    WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere AND o.payment_status='confirmed'
+                    AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)
+                    AND (o.status IN ('new','awaiting_driver') OR
+                    (h.order_id IS NOT NULL AND o.status IN ('offered','assigned','ready','on_way')))
+                    ORDER BY o.id DESC''',(shop['id'],))
+                for order in orders:
+                    order['items']=rows(db,'SELECT name,quantity,unit,requested_amount FROM order_items WHERE order_id=? ORDER BY rowid',(order['id'],))
+                return self.respond({'shop':shop['name'],'orders':orders})
         if path == '/health':
             try:
                 with connect() as db:
@@ -1901,6 +1957,7 @@ class Handler(BaseHTTPRequestHandler):
         with connect() as db:
             user = self.user(db)
             if not user: return self.respond({'error':'سجل الدخول أولًا'}, 401)
+            if user['role']=='merchant': return self.respond({'error':'استخدم تطبيق المتاجر'},403)
             refresh_offers(db)
             cleanup_order_calls(db)
             # Release maintenance writes before building the potentially large snapshot.
@@ -1937,6 +1994,15 @@ class Handler(BaseHTTPRequestHandler):
                 if user['role']=='driver' and o['status']=='offered':
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
                     continue
+                if user['role']=='driver' and o['status'] in ('assigned','ready'):
+                    handoff=db.execute('SELECT secret,verified_driver_id FROM merchant_handoffs WHERE order_id=?',(o['id'],)).fetchone()
+                    if handoff:
+                        o['store_pickup_verified']=handoff['verified_driver_id']==o['driver_id']
+                        if not o['store_pickup_verified']:
+                            o['store_pickup_code']=store_pickup_code(handoff['secret'],o['driver_id'])
+                if user['role'] in ('customer','admin') and o['status'] in ('new','awaiting_driver'):
+                    if o['payment_status']=='confirmed' and store_waits_for_preparation(db,o):
+                        o['store_preparing']=True
                 o["has_pickup_photo"]=bool(o["has_pickup_photo"])
                 o["has_delivery_photo"]=bool(o["has_delivery_photo"])
                 o["has_return_photo"]=bool(o["has_return_photo"])
@@ -2018,6 +2084,10 @@ class Handler(BaseHTTPRequestHandler):
                     readable=path=='/api/admin/activity' and staff_access(actor,'admin-activity') or path=='/api/admin/chat/archive' and (staff_access(actor,'admin-orders') or staff_access(actor,'admin-driver-list'))
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
+                if actor and actor['role']=='merchant' and path not in (
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/verify','/api/store/products'
+                ):
+                    return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
                 if feature_post(self, db, path, data, actor, create_user, AREAS, now): return
                 if path == '/api/register':
@@ -2047,10 +2117,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({'error':'لوحة التحكم خاصة بالمسؤول فقط'},403)
                     expected_role=data.get('expected_role')
                     if expected_role is not None:
-                        if expected_role not in ('customer','driver','admin'):
+                        if expected_role not in ('customer','driver','admin','merchant'):
                             return self.respond({'error':'نوع التطبيق غير صحيح'},400)
                         if u['role'] != expected_role:
-                            label={'customer':'عميل','driver':'طيار','admin':'مسؤول'}[expected_role]
+                            label={'customer':'عميل','driver':'طيار','admin':'مسؤول','merchant':'متجر'}[expected_role]
                             return self.respond({'error':'هذا التطبيق يحتاج حساب '+label+'؛ الحساب الذي أدخلته من نوع مختلف'},403)
                     if u['role']=='admin':
                         security=u['security_hash'] if 'security_hash' in u.keys() else None
@@ -2069,6 +2139,8 @@ class Handler(BaseHTTPRequestHandler):
                         local_now=datetime.now(CAIRO)
                         session_end=datetime.combine(local_now.date()+timedelta(days=1),datetime.min.time(),tzinfo=CAIRO)
                         expires=int(session_end.timestamp())
+                    elif u['role']=='merchant':
+                        expires=int(time.time())+86400
                     else:
                         expires=0  # Customer and driver sessions end only on explicit logout.
                     db.execute('INSERT INTO sessions VALUES (?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],expires))
@@ -2079,6 +2151,90 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'token':token,'role':u['role']})
                 user=actor
                 if not user: return self.respond({'error':'سجل الدخول أولًا'},401)
+                if path=='/api/admin/store-account':
+                    if user['role']!='admin': return self.respond({'error':'خاص بالمسؤول الرئيسي'},403)
+                    mid=int(data['merchant_id'])
+                    db.execute('BEGIN IMMEDIATE')
+                    shop=db.execute('SELECT name FROM merchants WHERE id=? AND deleted=0',(mid,)).fetchone()
+                    if not shop: raise ValueError('المتجر غير موجود')
+                    username=normalized_username(str(data.get('username','')))
+                    password=str(data.get('password',''))
+                    if len(password)<10 or len(password)>128: raise ValueError('كلمة المرور من 10 إلى 128 حرفًا')
+                    existing=db.execute('SELECT a.user_id,u.username FROM merchant_accounts a JOIN users u ON u.id=a.user_id WHERE merchant_id=?',(mid,)).fetchone()
+                    if existing:
+                        if existing['username']!=username: raise ValueError('استخدم اسم الحساب الحالي: '+existing['username'])
+                        salt=secrets.token_hex(16)
+                        digest=hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=2**14,r=8,p=1).hex()
+                        db.execute('UPDATE users SET salt=?,password_hash=? WHERE id=?',(salt,digest,existing['user_id']))
+                        db.execute('DELETE FROM sessions WHERE user_id=?',(existing['user_id'],))
+                    else:
+                        uid=create_user(db,shop['name'],'merchant:'+username,'merchant',password,username)
+                        db.execute('INSERT INTO merchant_accounts VALUES (?,?)',(mid,uid))
+                    db.commit()
+                    return self.respond({'ok':True})
+                if path=='/api/store/products':
+                    if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
+                    db.execute('BEGIN IMMEDIATE')
+                    shop=merchant_shop(db,user['id'])
+                    if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                    if shop['category'] in HEALTH_CATEGORIES: raise ValueError(HEALTH_DISABLED_MESSAGE)
+                    action=data.get('action')
+                    if action in ('add','publish') and not db.execute(
+                        'SELECT 1 FROM categories WHERE name=? AND active=1 AND deleted=0',(shop['category'],)
+                    ).fetchone():
+                        raise ValueError('قسم المتجر غير متاح حاليًا')
+                    if action=='add':
+                        name=str(data.get('name','')).strip()
+                        price=Decimal(str(data.get('price','')))
+                        stock=str(data.get('stock',''))
+                        if not 1<=len(name)<=160 or not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[0-9]{1,7}',stock):
+                            raise ValueError('اكتب اسم المنتج وسعرًا صحيحًا وكمية صحيحة')
+                        db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id) VALUES (?,?,?,?,1,?)',
+                                   (name,shop['category'],str(price),int(stock),shop['id']))
+                    elif action in ('hide','publish','archive'):
+                        product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
+                                           (shop['id'],int(data['id']))).fetchone()
+                        if not product: return self.respond({'error':'المنتج غير موجود في متجرك'},404)
+                        if action=='publish':
+                            if product['price_pending'] or product['price']<=0: raise ValueError('اطلب من الإدارة تحديد سعر المنتج أولًا')
+                            db.execute('UPDATE products SET active=1 WHERE id=?',(product['id'],))
+                        else:
+                            db.execute('UPDATE products SET active=0,catalog_preview=0,deleted=? WHERE id=?',
+                                       (int(action=='archive'),product['id']))
+                    else: raise ValueError('إجراء المنتج غير معروف')
+                    db.commit()
+                    return self.respond({'ok':True})
+                if path in ('/api/store/ready','/api/store/verify'):
+                    if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
+                    oid=int(data['id'])
+                    db.execute('BEGIN IMMEDIATE')
+                    order=db.execute('''SELECT o.*,h.secret,h.verified_driver_id FROM orders o
+                        JOIN merchant_accounts a ON a.merchant_id=o.merchant_id
+                        JOIN merchants m ON m.id=a.merchant_id
+                        LEFT JOIN merchant_handoffs h ON h.order_id=o.id
+                        WHERE o.id=? AND a.user_id=? AND m.active=1 AND m.deleted=0
+                        AND o.kind='products' AND NOT o.shop_anywhere AND o.payment_status='confirmed' AND o.medicine_review=0
+                        AND (NOT o.prescription_only OR o.quote_accepted)''',(oid,user['id'])).fetchone()
+                    if not order: return self.respond({'error':'الطلب غير متاح لهذا المتجر'},404)
+                    if path.endswith('/ready'):
+                        if not order['secret']:
+                            if order['status'] not in ('new','awaiting_driver') or order['driver_id']:
+                                raise ValueError('الطلب لم يعد في مرحلة التجهيز')
+                            db.execute('INSERT INTO merchant_handoffs(order_id,secret) VALUES (?,?)',(oid,secrets.token_hex(32)))
+                            log(db,oid,'المتجر أكد تجهيز الطلب')
+                            assign(db,oid)
+                    else:
+                        if not order['secret'] or not order['driver_id'] or order['status'] not in ('assigned','ready'):
+                            raise ValueError('انتظر قبول الطيار للطلب')
+                        expected=store_pickup_code(order['secret'],order['driver_id'])
+                        code=str(data.get('code',''))
+                        if not re.fullmatch(r'[0-9]{8}',code) or not hmac.compare_digest(code,expected):
+                            raise ValueError('كود الاستلام غير صحيح')
+                        if order['verified_driver_id']!=order['driver_id']:
+                            db.execute('UPDATE merchant_handoffs SET verified_driver_id=? WHERE order_id=?',(order['driver_id'],oid))
+                            log(db,oid,'المتجر أكد تسليم الطلب للطيار بالكود')
+                    db.commit()
+                    return self.respond({'ok':True})
                 if path in ('/api/admin/banner-offers','/api/admin/banner-image'):
                     if user['role'] != 'admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'إدارة العروض للمالك فقط'},403)
@@ -2787,6 +2943,7 @@ class Handler(BaseHTTPRequestHandler):
                     if d and d['identity_blocked_shift'] is not None: raise ValueError('الطيار موقوف بإنذار الهوية')
                     if not o or not d or (o['kind']=='ride' and d['vehicle_type']!=o['vehicle']) or o['area']!=d['area'] or not d['available'] or d['break_until']>int(time.time()) or o['payment_status']!='confirmed' or o['status'] not in ('assigned','awaiting_driver','ready') or (o['kind']!='products' and not o['quote_accepted']):
                         raise ValueError('تعذر إسناد الطلب لهذا المندوب')
+                    if store_waits_for_preparation(db,o): raise ValueError('انتظر تجهيز الطلب من المتجر')
                     if not o['commission_locked']:
                         percent,share,net=order_commission_split(db,o,d['vehicle_type'])
                         db.execute('UPDATE orders SET commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?',(percent,share,net,oid))
@@ -3134,6 +3291,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif action in ("picked_up", "on_way", "delivered") and o["driver_id"] and o["status"] in ({'picked_up': ('assigned','ready'),'on_way':('picked_up',),'delivered':('picked_up','on_way')}[action]):
                         pickup_photo=str(data.get('pickup_photo',''))
                         delivery_photo=str(data.get('delivery_photo',''))
+                        if action=='picked_up':
+                            handoff=db.execute('SELECT verified_driver_id FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone()
+                            if handoff and handoff['verified_driver_id']!=o['driver_id']:
+                                raise ValueError('اعرض كود الاستلام للمتجر وانتظر التأكيد')
                         if action=='picked_up' and not valid_image(pickup_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان استلام الطلب')
                         if action=='delivered' and not valid_image(delivery_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان تسليم الطلب')
                         if action=='delivered' and o['payment']=='cash' and data.get('cash_collected') is not True: raise ValueError('أكد تحصيل المبلغ النقدي أولًا')

@@ -13,6 +13,8 @@ class NearestPickupDispatchTests(unittest.TestCase):
         self.db.executescript('''
             CREATE TABLE users(id INTEGER PRIMARY KEY,disabled INTEGER DEFAULT 0);
             CREATE TABLE merchants(id INTEGER PRIMARY KEY,area TEXT,lat REAL,lon REAL);
+            CREATE TABLE merchant_accounts(merchant_id INTEGER PRIMARY KEY,user_id INTEGER);
+            CREATE TABLE merchant_handoffs(order_id INTEGER PRIMARY KEY,secret TEXT,verified_driver_id INTEGER);
             CREATE TABLE drivers(id INTEGER PRIMARY KEY,user_id INTEGER,lat REAL,lon REAL,location_at TEXT,area TEXT,vehicle_type TEXT DEFAULT 'موتوسيكل',featured INTEGER DEFAULT 0,identity_blocked_shift INTEGER,available INTEGER DEFAULT 1,break_until INTEGER DEFAULT 0);
             CREATE TABLE driver_shifts(driver_id INTEGER,started_at TEXT,ended_at TEXT,second_selfie TEXT);
             CREATE TABLE orders(id INTEGER PRIMARY KEY,status TEXT DEFAULT 'new',payment_status TEXT DEFAULT 'confirmed',kind TEXT DEFAULT 'products',quote_accepted INTEGER DEFAULT 1,medicine_review INTEGER DEFAULT 0,merchant_id INTEGER DEFAULT 1,shop_anywhere INTEGER DEFAULT 0,area TEXT DEFAULT 'A',pickup_lat REAL DEFAULT 29.85,pickup_lon REAL DEFAULT 31.27,latitude REAL DEFAULT 29.90,longitude REAL DEFAULT 31.27,vehicle TEXT DEFAULT 'موتوسيكل',driver_id INTEGER,offer_until INTEGER,commission_locked INTEGER DEFAULT 0,delivery_fee REAL DEFAULT 35,total REAL DEFAULT 100,commission_percent REAL,commission_cents INTEGER,driver_earning_cents INTEGER);
