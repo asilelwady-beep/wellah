@@ -419,7 +419,7 @@ function render(data,force){
   const current=[], past=[];
   for(const order of data.orders){
     const card=node('article'), items=node('ul');
-    const stage=order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
+    const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
     const status=node('p',stage||'جاري متابعة الطلب');
     status.className='order-status';
     card.append(node('h2','طلب #'+order.id),status,
@@ -430,9 +430,20 @@ function render(data,force){
       node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
     for(const item of order.items){
       const amount=item.requested_amount?item.requested_amount+' جنيه':item.quantity+' '+item.unit;
-      items.append(node('li',item.name+' · '+amount));
+      const line=node('li',item.name+' · '+amount);
+      if(order.can_report_unavailable){
+        const missing=node('button','غير متوفر');
+        missing.className='secondary';missing.style.marginInlineStart='.45rem';
+        missing.setAttribute('aria-label',item.name+' غير متوفر');
+        missing.onclick=()=>{
+          if(confirm('إبلاغ العميل إن '+item.name+' غير متوفر؟'))mutate(missing,'store/unavailable',{id:order.id,item_id:item.item_id});
+        };
+        line.append(missing);
+      }
+      items.append(line);
     }
     if(order.items.length)card.append(items);
+    if(order.unavailable_item)card.append(node('p','الصنف الناقص: '+order.unavailable_item));
     if(order.can_prepare){
       const ready=node('button','تم التجهيز');
       ready.onclick=()=>mutate(ready,'store/ready',{id:order.id});

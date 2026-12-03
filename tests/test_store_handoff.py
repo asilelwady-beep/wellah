@@ -84,6 +84,41 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(app.request(self.store_user, path)[1]['image'], image)
         self.assertEqual(app.request(self.other_user, path)[1]['image'], '')
 
+    def test_unavailable_cash_item_can_be_replaced_then_removed(self):
+        app = self.app
+        with server.connect() as db:
+            product = db.execute("""INSERT INTO products(name,category,price,stock,merchant_id)
+                VALUES ('Missing product','سوبر ماركت',20,0,?)""", (self.store,)).lastrowid
+            alternate = db.execute("""INSERT INTO products(name,category,price,stock,merchant_id)
+                VALUES ('Replacement','سوبر ماركت',25,9,?)""", (self.store,)).lastrowid
+            item = db.execute("""INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity)
+                VALUES (?,?,'Missing product',2,20,'قطعة',2)""", (app.oid,product)).lastrowid
+            db.execute("UPDATE orders SET total=55,delivery_fee=15,payment='cash' WHERE id=?", (app.oid,))
+        report = {'id': app.oid, 'item_id': item}
+        unavailable = '/api/store/unavailable'
+        self.assertEqual(app.request(self.other_user, unavailable, report)[0], 404)
+        app.post(self.store_user, unavailable, report)
+        app.post(self.store_user, unavailable, report)
+        self.assertEqual(app.request(self.store_user, '/api/store/ready', {'id':app.oid})[0],400)
+        state = app.request(app.customer, '/api/state')[1]['orders'][0]
+        change = state['store_unavailable']
+        self.assertEqual(change['options'], [{'id':alternate,'name':'Replacement','cents':5000,'total_cents':6500}])
+        decision = {**report,'revision':change['revision'],'product_id':alternate,'replacement_cents':5000,'total_cents':6500}
+        self.assertEqual(app.request(app.customer, '/api/order/store-item',{**decision,'total_cents':1})[0],409)
+        app.post(app.customer, '/api/order/store-item',decision)
+        self.assertEqual(app.request(app.customer, '/api/order/store-item',decision)[0],409)
+        with server.connect() as db:
+            self.assertEqual(db.execute('SELECT total FROM orders WHERE id=?',(app.oid,)).fetchone()[0],65)
+            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?',(alternate,)).fetchone()[0],7)
+            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?',(product,)).fetchone()[0],2)
+        app.post(self.store_user, unavailable, report)
+        change = app.request(app.customer, '/api/state')[1]['orders'][0]['store_unavailable']
+        self.assertTrue(change['last_item'])
+        app.post(app.customer,'/api/order/store-item',{**report,'revision':change['revision'],'total_cents':0})
+        with server.connect() as db:
+            self.assertEqual(tuple(db.execute('SELECT status,total FROM orders WHERE id=?',(app.oid,)).fetchone()),('cancelled',0))
+            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?',(alternate,)).fetchone()[0],9)
+
     def test_preparation_dispatch_and_verified_pickup(self):
         app = self.app
         payload = {'id': app.oid}
