@@ -1758,14 +1758,17 @@ class Handler(BaseHTTPRequestHandler):
                     order['unavailable_item']=pending['name'] if pending else ''
                     order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
                     order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash'
-                    items=rows(db,'''SELECT rowid AS item_id,name,quantity,unit,requested_amount,unit_price
-                        FROM order_items WHERE order_id=? ORDER BY rowid''',(order['id'],))
+                    items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,
+                        COALESCE(p.image,'') AS image
+                        FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
+                        WHERE oi.order_id=? ORDER BY oi.rowid''',(order['id'],))
                     order['items']=items
                     if items:
                         value=sum(Decimal(str(item['requested_amount'])) if item['requested_amount'] is not None
                                   else Decimal(str(item['unit_price']))*Decimal(str(item['quantity'])) for item in items)
                     else:
                         value=Decimal(str(order['total']))-Decimal(str(order['delivery_fee']))
+                    del order['delivery_fee'], order['total']
                     order['products_cents']=max(0,int((value*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP)))
                     if order['status']=='delivered':
                         wallet['balance_cents']+=order['products_cents']
