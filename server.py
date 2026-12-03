@@ -431,6 +431,10 @@ def init():
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} REAL')
         db.execute('CREATE TABLE IF NOT EXISTS merchant_accounts (merchant_id INTEGER PRIMARY KEY REFERENCES merchants(id), user_id INTEGER UNIQUE NOT NULL REFERENCES users(id))')
+        db.execute('''CREATE TABLE IF NOT EXISTS store_unavailable (
+            order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+            item_id INTEGER NOT NULL, revision TEXT NOT NULL
+        )''')
         db.execute('CREATE TABLE IF NOT EXISTS merchant_handoffs (order_id INTEGER PRIMARY KEY REFERENCES orders(id), secret TEXT NOT NULL, verified_driver_id INTEGER REFERENCES drivers(id))')
         db.execute('''CREATE TRIGGER IF NOT EXISTS merchant_handoff_driver_changed
             AFTER UPDATE OF driver_id ON orders WHEN OLD.driver_id IS NOT NEW.driver_id
@@ -1070,6 +1074,41 @@ def store_waits_for_preparation(db, order):
         (order['merchant_id'],order['id'])).fetchone())
 
 
+def pending_store_item(db, order_id):
+    return db.execute('''SELECT i.rowid AS item_id,u.revision,i.* FROM store_unavailable u
+        JOIN order_items i ON i.rowid=u.item_id AND i.order_id=u.order_id
+        WHERE u.order_id=?''',(order_id,)).fetchone()
+
+
+def store_item_cents(amount):
+    return int((Decimal(str(amount))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+
+
+def store_replacement(db, order, item, product_id=None):
+    sql='''SELECT * FROM products WHERE merchant_id=? AND id<>? AND active=1
+        AND deleted=0 AND price_pending=0 AND price>0 AND stock>0 AND NOT requires_prescription'''
+    args=[order['merchant_id'],item['product_id']]
+    if product_id is not None:
+        sql+=' AND id=?'
+        args.append(product_id)
+    for product in db.execute(sql+' ORDER BY name',args):
+        weighted=sold_by_weight(product)
+        if product['category'] in HEALTH_CATEGORIES or weighted!=(item['unit']=='كجم'):
+            continue
+        basis=weight_basis(product) if weighted else 1
+        unit_price=product['price']/basis
+        quantity=float(item['requested_amount'])/unit_price if item['requested_amount'] is not None else item['quantity']
+        if quantity/basis<=product['stock']:
+            yield {'id':product['id'],'name':product['name'],'quantity':quantity,'unit_price':unit_price,
+                   'stock_quantity':quantity/basis,'cents':store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else quantity*unit_price)}
+
+
+def store_item_total(order, item, replacement_cents):
+    original=store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else item['quantity']*item['unit_price'])
+    total=store_item_cents(order['total'])
+    return max(0,total+replacement_cents-original)
+
+
 def assign(db, oid):
     # Serialize selection and reservation so two concurrent orders cannot claim one driver.
     if not db.in_transaction:
@@ -1692,7 +1731,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active,image FROM products
                         WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
                 db.execute('BEGIN')
-                orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,
+                orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
                     d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
                     h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
                     (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
@@ -1714,8 +1753,11 @@ class Handler(BaseHTTPRequestHandler):
                     secret=order.pop('handoff_secret')
                     if secret and not order['verified'] and order['status'] in ('awaiting_driver','offered','assigned','ready'):
                         order['pickup_qr']=store_pickup_qr(order['id'],secret)
-                    order['can_prepare']=not order['prepared'] and order['status'] in ('new','awaiting_driver')
-                    items=rows(db,'''SELECT name,quantity,unit,requested_amount,unit_price
+                    pending=pending_store_item(db,order['id']) if order['status'] in ('new','awaiting_driver') else None
+                    order['unavailable_item']=pending['name'] if pending else ''
+                    order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
+                    order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash'
+                    items=rows(db,'''SELECT rowid AS item_id,name,quantity,unit,requested_amount,unit_price
                         FROM order_items WHERE order_id=? ORDER BY rowid''',(order['id'],))
                     order['items']=items
                     if items:
@@ -2050,6 +2092,16 @@ class Handler(BaseHTTPRequestHandler):
                 if user['role'] in ('customer','admin') and o['status'] in ('new','awaiting_driver'):
                     if o['payment_status']=='confirmed' and store_waits_for_preparation(db,o):
                         o['store_preparing']=True
+                    item=pending_store_item(db,o['id'])
+                    if item:
+                        change={'item_id':item['item_id'],'name':item['name'],'revision':item['revision']}
+                        if user['role']=='customer':
+                            count=db.execute('SELECT COUNT(*) FROM order_items WHERE order_id=?',(o['id'],)).fetchone()[0]
+                            change['remove_total_cents']=0 if count==1 else store_item_total(o,item,0)
+                            change['last_item']=count==1
+                            change['options']=[{'id':option['id'],'name':option['name'],'cents':option['cents'],
+                                'total_cents':store_item_total(o,item,option['cents'])} for option in store_replacement(db,o,item)]
+                        o['store_unavailable']=change
                 o["has_pickup_photo"]=bool(o["has_pickup_photo"])
                 o["has_delivery_photo"]=bool(o["has_delivery_photo"])
                 o["has_return_photo"]=bool(o["has_return_photo"])
@@ -2132,7 +2184,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -2283,6 +2335,67 @@ class Handler(BaseHTTPRequestHandler):
                     else: raise ValueError('إجراء المنتج غير معروف')
                     db.commit()
                     return self.respond({'ok':True})
+                if path in ('/api/store/unavailable','/api/order/store-item'):
+                    reporting=path=='/api/store/unavailable'
+                    if user['role']!=('merchant' if reporting else 'customer'):
+                        return self.respond({'error':'غير مصرح'},403)
+                    db.execute('BEGIN IMMEDIATE')
+                    oid=int(data.get('id',0))
+                    order=db.execute('SELECT * FROM orders WHERE id=?',(oid,)).fetchone()
+                    scope='merchant_id=(SELECT merchant_id FROM merchant_accounts WHERE user_id=?)' if reporting else 'user_id=?'
+                    if not order or not db.execute('SELECT 1 FROM orders WHERE id=? AND '+scope,(oid,user['id'])).fetchone():
+                        return self.respond({'error':'الطلب غير متاح'},404)
+                    if (order['kind']!='products' or order['shop_anywhere'] or order['payment']!='cash'
+                        or order['payment_status']!='confirmed' or order['medicine_review']
+                        or (order['prescription_only'] and not order['quote_accepted'])
+                        or order['status'] not in ('new','awaiting_driver') or order['driver_id']
+                        or db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone()):
+                        raise ValueError('التعديل متاح لطلبات الدفع عند الاستلام قبل التجهيز')
+                    item_id=int(data.get('item_id',0))
+                    if reporting:
+                        if not merchant_shop(db,user['id']): return self.respond({'error':'حساب المتجر غير نشط'},403)
+                        item=db.execute('SELECT name FROM order_items WHERE rowid=? AND order_id=?',(item_id,oid)).fetchone()
+                        if not item: raise ValueError('الصنف غير موجود في الطلب')
+                        pending=pending_store_item(db,oid)
+                        if pending and pending['item_id']!=item_id:
+                            raise ValueError('انتظر قرار العميل بخصوص الصنف الأول')
+                        if not pending:
+                            db.execute('INSERT INTO store_unavailable VALUES (?,?,?)',(oid,item_id,secrets.token_hex(16)))
+                            log(db,oid,'صنف غير متوفر في المتجر: '+item['name'])
+                    else:
+                        item=pending_store_item(db,oid)
+                        if not item or item['item_id']!=item_id or item['revision']!=data.get('revision'):
+                            return self.respond({'error':'البلاغ اتحدّث. افتح الطلب مرة تانية.'},409)
+                        product_id=int(data.get('product_id',0))
+                        replacement=next(store_replacement(db,order,item,product_id),None) if product_id else None
+                        if product_id and not replacement:
+                            raise ValueError('البديل غير متوفر حاليًا')
+                        last=db.execute('SELECT COUNT(*) FROM order_items WHERE order_id=?',(oid,)).fetchone()[0]==1
+                        total=0 if last and not replacement else store_item_total(order,item,replacement['cents'] if replacement else 0)
+                        if data.get('total_cents')!=total or (replacement and data.get('replacement_cents')!=replacement['cents']):
+                            return self.respond({'error':'السعر اتغير. راجع الإجمالي الجديد.'},409)
+                        db.execute('UPDATE products SET stock=stock+? WHERE id=?',
+                                   (item['stock_quantity'] if item['stock_quantity'] is not None else item['quantity'],item['product_id']))
+                        if replacement:
+                            db.execute('UPDATE products SET stock=stock-? WHERE id=?',(replacement['stock_quantity'],product_id))
+                            db.execute('''UPDATE order_items SET product_id=?,name=?,quantity=?,unit_price=?,stock_quantity=?
+                                WHERE rowid=? AND order_id=?''',(product_id,replacement['name'],replacement['quantity'],
+                                replacement['unit_price'],replacement['stock_quantity'],item_id,oid))
+                        else:
+                            db.execute('DELETE FROM order_items WHERE rowid=? AND order_id=?',(item_id,oid))
+                        if last and not replacement:
+                            db.execute("UPDATE orders SET status='cancelled',total=0,discount_cents=0 WHERE id=?",(oid,))
+                            db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
+                            log(db,oid,'أُلغي الطلب بعد حذف آخر صنف')
+                        else:
+                            old_value=store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else item['quantity']*item['unit_price'])
+                            delta=(replacement['cents'] if replacement else 0)-old_value
+                            discount=min(order['discount_cents'],max(0,store_item_cents(order['total'])+order['discount_cents']+delta))
+                            db.execute('UPDATE orders SET total=?,discount_cents=? WHERE id=?',(total/100,discount,oid))
+                            log(db,oid,('استبدل العميل الصنف بـ '+replacement['name']) if replacement else ('حذف العميل الصنف: '+item['name']))
+                        db.execute('DELETE FROM store_unavailable WHERE order_id=?',(oid,))
+                    db.commit()
+                    return self.respond({'ok':True})
                 if path=='/api/store/ready':
                     if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
                     oid=int(data['id'])
@@ -2295,6 +2408,7 @@ class Handler(BaseHTTPRequestHandler):
                         AND o.kind='products' AND NOT o.shop_anywhere AND o.payment_status='confirmed' AND o.medicine_review=0
                         AND (NOT o.prescription_only OR o.quote_accepted)''',(oid,user['id'])).fetchone()
                     if not order: return self.respond({'error':'الطلب غير متاح لهذا المتجر'},404)
+                    if pending_store_item(db,oid): raise ValueError('انتظر رد العميل على الصنف الناقص')
                     if not order['secret']:
                         if order['status'] not in ('new','awaiting_driver') or order['driver_id']:
                             raise ValueError('الطلب لم يعد في مرحلة التجهيز')
@@ -3424,6 +3538,7 @@ class Handler(BaseHTTPRequestHandler):
                         if action in ('cancel','customer_cancel'):
                             watch_cancelled_trip(db,o,'customer_cancel' if action=='customer_cancel' else 'admin_cancel')
                         db.execute("UPDATE orders SET status='cancelled' WHERE id=?", (oid,))
+                        db.execute("DELETE FROM store_unavailable WHERE order_id=?",(oid,))
                         # used_order_id reserves a one-time reward while its order is active.
                         # Cancellation releases the reservation; delivery keeps it consumed.
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
