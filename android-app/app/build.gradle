@@ -24,6 +24,12 @@ android {
             resValue 'string', 'app_name', 'ولعه - الإدارة'
             buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/admin"'
         }
+        store {
+            dimension 'role'
+            applicationId 'com.wallah.store'
+            resValue 'string', 'app_name', 'ولعه للمتاجر'
+            buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/store"'
+        }
         driver {
             dimension 'role'
             applicationId 'com.wallah.courier'

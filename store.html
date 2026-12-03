@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ولعه للمتاجر</title>
+<style>
+:root{font:17px system-ui,sans-serif;color:#22251e;background:#f4f3ed}
+body{max-width:38rem;margin:auto;padding:1rem}
+header,.actions{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+header{border-bottom:1px solid #d9dbcd;margin-bottom:1rem}
+h1{font-size:1.6rem} h2{font-size:1.15rem} article,form#login{background:white;border:1px solid #dedfd3;border-radius:14px;padding:1rem;margin-bottom:.75rem}
+label{display:grid;gap:.35rem;margin-block:.7rem}
+input,button{font:inherit;border:1px solid #939985;border-radius:8px;padding:.6rem}
+button{color:white;background:#36503a;border-color:#36503a;cursor:pointer}
+button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
+.code{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}.code label{margin:0}.code input{width:9rem}
+</style>
+</head>
+<body>
+<header><h1>ولعه للمتاجر</h1><button id="logout" hidden>خروج</button></header>
+<p id="message" role="status"></p>
+<form id="login">
+<label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
+<label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
+<button>دخول</button>
+</form>
+<main id="dashboard" hidden>
+<div class="actions"><h2 id="shop"></h2><button id="refresh">تحديث</button></div>
+<div class="actions"><button id="sound">تفعيل صوت الطلبات</button></div>
+<section id="orders" aria-label="طلبات المتجر"></section>
+<details id="catalog">
+<summary>إدارة منتجات المتجر</summary>
+<form id="product-form">
+<label>اسم المنتج<input name="name" required maxlength="160"></label>
+<label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
+<label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+<button>إضافة المنتج</button>
+</form>
+<section id="products" aria-label="منتجات المتجر"></section>
+</details>
+</main>
+<script>
+const byId=id=>document.getElementById(id);
+const login=byId('login'), dashboard=byId('dashboard'), orders=byId('orders');
+const sessionKey='walla3ha_store_session';
+let token=sessionStorage.getItem(sessionKey)||'', loading=false, snapshot='', signingOut=false;
+const message=value=>{byId('message').textContent=value};
+const catalog=byId('catalog'), products=byId('products'), productForm=byId('product-form');
+let heardOrders=null, storeAudio=null;
+function playStoreTone(){
+  if(storeAudio?.state!=='running')return false;
+  [523.25,659.25,783.99].forEach((frequency,index)=>{
+    const at=storeAudio.currentTime+index*.14;
+    const oscillator=storeAudio.createOscillator(), gain=storeAudio.createGain();
+    oscillator.frequency.value=frequency;
+    gain.gain.setValueAtTime(.16,at);
+    gain.gain.exponentialRampToValueAtTime(.001,at+.22);
+    oscillator.connect(gain);gain.connect(storeAudio.destination);
+    oscillator.start(at);oscillator.stop(at+.23);
+  });
+  return true;
+}
+byId('sound').onclick=async()=>{
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Audio)throw Error();
+    if(!storeAudio)storeAudio=new Audio();
+    await storeAudio.resume();
+    if(!playStoreTone())throw Error();
+    byId('sound').textContent='اختبار صوت الطلبات';
+  }catch{message('تعذر تشغيل صوت الطلبات على الجهاز.')}
+};
+async function request(path,data){
+  const response=await fetch('/api/'+path,{
+    method:data?'POST':'GET',cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:data?JSON.stringify(data):undefined
+  });
+  if(response.status===401&&path!=='login')clearSession();
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'تعذر الاتصال بولعه');
+  return result;
+}
+function clearSession(){
+  token='';sessionStorage.removeItem(sessionKey);snapshot='';
+  heardOrders=null;orders.replaceChildren();products.replaceChildren();productForm.reset();catalog.open=false;login.hidden=false;dashboard.hidden=true;byId('logout').hidden=true;
+}
+function node(tag,value){
+  const element=document.createElement(tag);
+  if(value!==undefined)element.textContent=value;
+  return element;
+}
+function render(data,force){
+  const next=JSON.stringify(data);
+  if(next===snapshot||(!force&&orders.contains(document.activeElement)))return;
+  snapshot=next;byId('shop').textContent=data.shop;
+  const cards=data.orders.map(order=>{
+    const card=node('article'), items=node('ul');
+    const stage=order.status==='on_way'?'استلم الطيار الطلب':order.verified?'تم تأكيد الاستلام':
+      order.driver_name?'الطيار: '+order.driver_name:order.prepared?'جاهز · بانتظار الطيار':'طلب جديد للتجهيز';
+    card.append(node('h2','طلب #'+order.id),node('p',stage));
+    for(const item of order.items){
+      const amount=item.requested_amount?item.requested_amount+' جنيه':item.quantity+' '+item.unit;
+      items.append(node('li',item.name+' · '+amount));
+    }
+    if(order.items.length)card.append(items);
+    if(!order.prepared){
+      const ready=node('button','تم التجهيز');
+      ready.onclick=()=>mutate(ready,'store/ready',{id:order.id});
+      card.append(ready);
+    }else if(order.driver_name&&!order.verified&&order.status!=='on_way'){
+      const form=node('form'), label=node('label','كود الاستلام من الطيار'), input=node('input');
+      form.className='code';input.dir='ltr';input.inputMode='numeric';input.pattern='[0-9]{8}';input.maxLength=8;input.required=true;
+      const verify=node('button','تأكيد الاستلام');
+      label.append(input);form.append(label,verify);card.append(form);
+      form.onsubmit=event=>{
+        event.preventDefault();
+        mutate(verify,'store/verify',{id:order.id,code:input.value});
+      };
+    }
+    return card;
+  });
+  orders.replaceChildren(...(cards.length?cards:[node('p','مفيش طلبات حالياً.')]));
+}
+async function refresh(force=false){
+  if(!token||loading||signingOut)return;
+  loading=true;
+  const session=token;
+  try{
+    const data=await request('store/orders');
+    if(token!==session||signingOut)return;
+    const ids=data.orders.map(order=>order.id);
+    if(heardOrders&&ids.some(id=>!heardOrders.has(id)))playStoreTone();
+    if(!heardOrders)heardOrders=new Set();
+    for(const id of ids)heardOrders.add(id);
+    render(data,force);
+    login.hidden=true;dashboard.hidden=false;byId('logout').hidden=false;
+  }catch(error){message(error.message)}
+  finally{loading=false}
+}
+async function mutate(button,path,data){
+  button.disabled=true;
+  try{await request(path,data);await refresh(true)}
+  catch(error){message(error.message)}
+  finally{button.disabled=false}
+}
+async function loadProducts(){
+  const session=token;
+  const data=await request('store/products');
+  if(!session||session!==token)return;
+  const cards=data.items.map(product=>{
+    const card=node('article'), actions=node('div');
+    actions.className='actions';
+    card.append(node('h2',product.name),node('p',product.price+' جنيه · الكمية '+product.stock));
+    const visibility=node('button',product.active?'إخفاء المنتج':'نشر المنتج');
+    const archive=node('button','حذف المنتج');
+    visibility.onclick=()=>updateProduct(visibility,{id:product.id,action:product.active?'hide':'publish'});
+    archive.onclick=()=>{
+      if(confirm('حذف '+product.name+' من قائمة المنتجات؟'))updateProduct(archive,{id:product.id,action:'archive'});
+    };
+    actions.append(visibility,archive);card.append(actions);
+    return card;
+  });
+  products.replaceChildren(...(cards.length?cards:[node('p','مفيش منتجات في المتجر حالياً.')]));
+}
+async function updateProduct(button,data){
+  button.disabled=true;
+  try{
+    await request('store/products',data);
+    if(data.action==='add')productForm.reset();
+    await loadProducts();
+    message('تم حفظ التغيير.');
+  }catch(error){message(error.message)}
+  finally{button.disabled=false}
+}
+catalog.ontoggle=()=>{if(catalog.open)loadProducts().catch(error=>message(error.message))};
+productForm.onsubmit=event=>{
+  event.preventDefault();
+  updateProduct(productForm.querySelector('button'),{action:'add',...Object.fromEntries(new FormData(productForm))});
+};
+login.onsubmit=async event=>{
+  event.preventDefault();
+  const button=login.querySelector('button');
+  button.disabled=true;
+  try{
+    const credentials=new FormData(login);
+    const result=await request('login',{phone:credentials.get('username'),password:credentials.get('password'),expected_role:'merchant'});
+    token=result.token;sessionStorage.setItem(sessionKey,token);login.reset();await refresh(true);
+  }catch(error){message(error.message)}
+  finally{button.disabled=false}
+};
+byId('refresh').onclick=()=>refresh(true);
+byId('logout').onclick=async()=>{
+  signingOut=true;
+  try{await request('logout',{});clearSession();message('')}
+  catch(error){message(error.message)}
+  finally{signingOut=false}
+};
+setInterval(()=>{if(!document.hidden)refresh()},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
+refresh(true);
+</script>
+</body>
+</html>

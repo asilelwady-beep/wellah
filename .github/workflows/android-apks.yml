@@ -1,7 +1,7 @@
 name: Build Android apps
 on:
   push:
-    branches: [main]
+    branches: [main, store-order-handoff]
     paths: ['android-app/**', '.github/workflows/android-apks.yml']
   workflow_dispatch:
 jobs:
@@ -20,9 +20,9 @@ jobs:
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
           "$SDKMANAGER" 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0'
-      - name: Build three installable APKs
+      - name: Build installable APKs
         working-directory: android-app
-        run: gradle :app:assembleCustomerDebug :app:assembleAdminDebug :app:assembleDriverDebug --no-daemon
+        run: gradle :app:assembleCustomerDebug :app:assembleAdminDebug :app:assembleDriverDebug :app:assembleStoreDebug --no-daemon
       - name: Build release packages
         working-directory: android-app
         run: gradle :app:assembleCustomerRelease :app:assembleAdminRelease :app:assembleDriverRelease --no-daemon
@@ -61,6 +61,8 @@ jobs:
             grep -q 'com.wallah.customer.debug/com.wallah.app.MainActivity' /tmp/wallah-geo-intent.txt
             adb install android-app/app/build/outputs/apk/admin/debug/app-admin-debug.apk
             adb install android-app/app/build/outputs/apk/driver/debug/app-driver-debug.apk
+            adb install android-app/app/build/outputs/apk/store/debug/app-store-debug.apk
+            adb shell am start -W -n com.wallah.store.debug/com.wallah.app.MainActivity
             adb install signed-apks/wallah-admin-release.apk
             adb install signed-apks/wallah-driver-release.apk
             adb install signed-apks/wallah-customer-release.apk

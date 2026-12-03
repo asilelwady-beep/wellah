@@ -1,0 +1,108 @@
+import hashlib
+import time
+import unittest
+
+import server
+import test_trip_proximity as fixtures
+
+
+class StoreHandoffTest(unittest.TestCase):
+    def setUp(self):
+        self.app = fixtures.TripProximityTests()
+        self.app.setUp()
+        self.addCleanup(self.app.doCleanups)
+        with server.connect() as db:
+            self.store = db.execute("""INSERT INTO merchants(name,category,area,address,lat,lon)
+                VALUES ('Test Store','سوبر ماركت','A','Pickup',29.85,31.27)""").lastrowid
+            self.other_store = db.execute("""INSERT INTO merchants(name,category,area,address,lat,lon)
+                VALUES ('Other Store','سوبر ماركت','A','Other pickup',29.85,31.27)""").lastrowid
+            db.execute("UPDATE drivers SET lat=29.85,lon=31.27,location_at=? WHERE id=?", (server.now(), self.app.did))
+            db.execute("""UPDATE orders SET status='new',driver_id=NULL,offer_until=NULL,
+                merchant_id=?,pickup_lat=29.85,pickup_lon=31.27 WHERE id=?""", (self.store, self.app.oid))
+        self.store_user = self.account(self.store, 'teststore')
+        self.other_user = self.account(self.other_store, 'otherstore')
+
+    def account(self, merchant, username):
+        password = 'store-test-only'
+        self.app.post(self.app.owner, '/api/admin/store-account',
+                      {'merchant_id': merchant, 'username': username, 'password': password})
+        result = self.app.post(0, '/api/login',
+                               {'phone': username, 'password': password, 'expected_role': 'merchant'})
+        self.assertEqual(result['role'], 'merchant')
+        with server.connect() as db:
+            uid = db.execute('SELECT id FROM users WHERE username=?', (username,)).fetchone()[0]
+            digest = hashlib.sha256(str(uid).encode()).hexdigest()
+            db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
+        return uid
+
+    def test_preparation_dispatch_and_verified_pickup(self):
+        app = self.app
+        payload = {'id': app.oid}
+        with server.connect() as db:
+            server.assign(db, app.oid)
+            self.assertIsNone(db.execute('SELECT driver_id FROM orders WHERE id=?', (app.oid,)).fetchone()[0])
+        self.assertEqual(app.request(self.other_user, '/api/store/orders')[1]['orders'], [])
+        self.assertEqual(app.request(self.other_user, '/api/store/ready', payload)[0], 404)
+        self.assertEqual(app.request(self.store_user, '/api/state')[0], 403)
+        self.assertEqual(app.request(self.store_user, '/api/store/orders')[1]['orders'][0]['prepared'], 0)
+        app.post(self.store_user, '/api/store/ready', payload)
+        app.post(self.store_user, '/api/store/ready', payload)
+        self.assertEqual(app.request(app.driver, '/api/driver/offers')[1]['offers'][0]['id'], app.oid)
+        app.action(app.driver, 'accept_offer')
+        code = app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_code']
+        self.assertNotIn('store_pickup_code', app.request(app.customer, '/api/state')[1]['orders'][0])
+        pickup = {**payload, 'action': 'picked_up'}
+        response = app.request(app.driver, '/api/order/action', pickup)
+        self.assertEqual(response[0], 400)
+        self.assertIn('كود الاستلام', response[1]['error'])
+        wrong = f'{(int(code) + 1) % 100000000:08d}'
+        self.assertEqual(app.request(self.store_user, '/api/store/verify', {**payload, 'code': wrong})[0], 400)
+        app.post(self.store_user, '/api/store/verify', {**payload, 'code': code})
+        self.assertTrue(app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_verified'])
+        response = app.request(app.driver, '/api/order/action', pickup)
+        self.assertEqual(response[0], 400)
+        self.assertIn('صورة', response[1]['error'])
+        with server.connect() as db:
+            db.execute('UPDATE orders SET driver_id=NULL WHERE id=?', (app.oid,))
+            db.execute('UPDATE orders SET driver_id=? WHERE id=?', (app.did, app.oid))
+        self.assertFalse(app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_verified'])
+        rotated = app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_code']
+        app.post(self.store_user, '/api/store/verify', {**payload, 'code': rotated})
+        app.post(app.driver, '/api/order/action',
+                 {**pickup, 'pickup_photo': 'data:image/png;base64,iVBORw0KGgo='})
+        self.assertEqual(app.request(app.driver, '/api/state')[1]['orders'][0]['status'], 'on_way')
+
+    def test_store_catalog_sync_and_customer_checkout(self):
+        app = self.app
+        catalog = '/api/store/products'
+        with server.connect() as db:
+            db.execute("DELETE FROM settings WHERE key='delivery_extra_rate'")
+            before = db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()[0]
+        app.post(self.store_user, catalog, {'action': 'add', 'name': 'Test Juice', 'price': '21.50', 'stock': '10'})
+        item = app.request(self.store_user, catalog)[1]['items'][0]
+        pid = item['id']
+        self.assertEqual(app.request(self.other_user, catalog)[1]['items'], [])
+        self.assertEqual(app.request(self.other_user, catalog, {'action': 'hide', 'id': pid})[0], 404)
+        delta = app.request(app.customer, f'/api/customer-sync?since={before}')[1]
+        self.assertIn(pid, [p['id'] for p in delta['products']])
+        admin = app.request(app.owner, '/api/state')[1]
+        self.assertIn(pid, [p['id'] for p in admin['products']])
+        created = app.post(app.customer, '/api/order', {
+            'kind': 'products', 'payment': 'cash', 'area': server.AREAS[0],
+            'address': 'Test delivery address', 'latitude': 29.86, 'longitude': 31.27,
+            'merchant_id': self.store, 'client_request_id': 'test-store-order',
+            'items': [{'product_id': pid, 'quantity': 2}],
+        })
+        oid = created['id']
+        for user in (app.customer, app.owner):
+            order = next(o for o in app.request(user, '/api/state')[1]['orders'] if o['id'] == oid)
+            self.assertTrue(order['store_preparing'])
+        order = next(o for o in app.request(self.store_user, '/api/store/orders')[1]['orders'] if o['id'] == oid)
+        self.assertEqual(order['items'][0]['name'], 'Test Juice')
+        for action in ('hide', 'publish', 'archive'):
+            app.post(self.store_user, catalog, {'action': action, 'id': pid})
+            visible = [p['id'] for p in app.request(app.customer, '/api/catalog')[1]['products']]
+            self.assertEqual(pid in visible, action == 'publish')
+        self.assertEqual(app.request(self.store_user, catalog)[1]['items'], [])
+        order = next(o for o in app.request(app.owner, '/api/state')[1]['orders'] if o['id'] == oid)
+        self.assertEqual(order['items'][0]['name'], 'Test Juice')
