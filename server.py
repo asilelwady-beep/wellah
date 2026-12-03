@@ -25,7 +25,7 @@ from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
 from concurrent.futures import Future
 from functools import lru_cache
 import chat_notifications
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_owner, redact_wallet
 from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
 
@@ -1287,18 +1287,31 @@ def customer_live_delta(db, since):
     return result
 
 
+_customer_catalog_lock = Lock()
+_customer_catalog_cache = None
+
+
 def customer_catalog_state(db, known_revision=''):
     revision=db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
     result={'customer_catalog_revision':revision,'customer_catalog_unchanged':revision==known_revision,'customer_live_revision':db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()['version']}
     if revision==known_revision:return result
+    global _customer_catalog_cache
+    key = (DB, revision)
+    with _customer_catalog_lock:
+        if _customer_catalog_cache is None or _customer_catalog_cache[0] != key:
+            _customer_catalog_cache = (key, load_customer_catalog(db))
+        result.update(_customer_catalog_cache[1])
+    return result
+
+
+def load_customer_catalog(db):
     products=rows(db,"SELECT p.* FROM products p JOIN merchants m ON m.id=p.merchant_id JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.active=1 AND p.stock>0 AND m.active=1 AND c.active=1 ORDER BY p.id DESC")
     draft=preview_catalog(db)
     ids={p['id'] for p in products}
-    result.update(products=products,draft_catalog=[p for p in draft if p['id'] not in ids],
-                  draft_catalog_ids=[p['id'] for p in draft],
-                  categories=rows(db,'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
-                  merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'))
-    return result
+    return dict(products=products,draft_catalog=[p for p in draft if p['id'] not in ids],
+                draft_catalog_ids=[p['id'] for p in draft],
+                categories=rows(db,'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
+                merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'))
 
 
 NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear'}
@@ -3610,11 +3623,34 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({"error": str(e)}, 400)
 
 
+class WallahaHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 256
+
+    def __init__(self, address, handler):
+        self._request_slots = BoundedSemaphore(8)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        self._request_slots.acquire()
+        try:
+            request.settimeout(15)
+            super().process_request(request, client_address)
+        except BaseException:
+            self._request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._request_slots.release()
+
+
 if __name__ == "__main__":
     init()
     chat_notifications.start_worker(connect)
     host=os.environ.get('WALLAHA_BIND','127.0.0.1')
     port=int(os.environ.get('WALLAHA_PORT',os.environ.get('PORT','8080')))
     print(f"Wallaha development server: http://{host}:{port}")
-    ThreadingHTTPServer((host,port), Handler).serve_forever()
+    WallahaHTTPServer((host,port), Handler).serve_forever()
 
