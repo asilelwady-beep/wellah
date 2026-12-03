@@ -2260,12 +2260,15 @@ class Handler(BaseHTTPRequestHandler):
                         stock=str(data.get('stock',''))
                         if not 1<=len(name)<=160 or not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[0-9]{1,7}',stock):
                             raise ValueError('اكتب اسم المنتج وسعرًا صحيحًا وكمية صحيحة')
+                        image=data.get('image')
+                        if 'image' in data and (not valid_image(image,800_000) or not image.startswith('data:image/jpeg;base64,')):
+                            raise ValueError('اختر صورة صالحة للمنتج')
                         if action=='add':
-                            db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id) VALUES (?,?,?,?,1,?)',
-                                       (name,shop['category'],str(price),int(stock),shop['id']))
-                        elif not db.execute('''UPDATE products SET name=?,price=?,stock=?,price_pending=0
+                            db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id,image) VALUES (?,?,?,?,1,?,?)',
+                                       (name,shop['category'],str(price),int(stock),shop['id'],image or ''))
+                        elif not db.execute('''UPDATE products SET name=?,price=?,stock=?,price_pending=0,image=COALESCE(?,image)
                             WHERE merchant_id=? AND id=? AND deleted=0''',
-                            (name,str(price),int(stock),shop['id'],int(data['id']))).rowcount:
+                            (name,str(price),int(stock),image,shop['id'],int(data['id']))).rowcount:
                             return self.respond({'error':'المنتج غير موجود في متجرك'},404)
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',

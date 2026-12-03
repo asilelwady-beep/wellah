@@ -97,7 +97,8 @@ li { margin: .25rem 0 }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
-.product-fields label:first-child { grid-column: 1 / -1 }
+.product-fields label:first-child, .product-photo-field { grid-column: 1 / -1 }
+#product-preview { display:block; width:96px; height:96px; object-fit:contain; border:1px solid var(--line); border-radius:12px; background:white; margin-bottom:.6rem }
 #products { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .7rem }
 .product-card { display: flex; flex-direction: column; margin: 0; padding: .7rem; min-width: 0; box-shadow: 0 4px 16px #7140220b }
 .product-media { display: grid; position: relative; place-items: center; min-height: 116px; aspect-ratio: 16 / 7; overflow: hidden; border-radius: 11px; background: #fff1e8 }
@@ -151,6 +152,9 @@ li { margin: .25rem 0 }
 <label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
 <label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
 </div>
+<label class="product-photo-field">صورة المنتج (اختياري)<input id="product-photo" type="file" accept="image/*"></label>
+<img id="product-preview" alt="معاينة صورة المنتج" hidden>
+<p id="product-photo-status" class="muted" role="status"></p>
 <button id="save-product">إضافة المنتج</button>
 <button type="button" class="secondary" id="cancel-edit" hidden>إلغاء</button>
 </form>
@@ -266,24 +270,62 @@ async function loadProfile(){
   setShopPhoto(data.image);
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
-photoForm.onsubmit=async event=>{
-  event.preventDefault();
-  const file=photoForm.elements.photo.files[0], button=photoForm.querySelector('button');
-  if(!file)return;
-  const url=URL.createObjectURL(file), version=sessionVersion;
-  button.disabled=true;
+async function resizePhoto(file,side){
+  const url=URL.createObjectURL(file);
   try{
     const photo=new Image();
     photo.src=url;
     await photo.decode();
-    const scale=Math.min(1,512/Math.max(photo.width,photo.height));
+    const scale=Math.min(1,side/Math.max(photo.width,photo.height));
     const canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(photo.width*scale));
     canvas.height=Math.max(1,Math.round(photo.height*scale));
     const context=canvas.getContext('2d');
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(photo,0,0,canvas.width,canvas.height);
-    const image=canvas.toDataURL('image/jpeg',.86);
+    return canvas.toDataURL('image/jpeg',.86);
+  }finally{URL.revokeObjectURL(url)}
+}
+const productPhoto=byId('product-photo'), productPreview=byId('product-preview'), productPhotoStatus=byId('product-photo-status'), saveProduct=byId('save-product');
+let currentProductImage='', newProductImage='', imageSelection=0;
+const isProductImage=image=>typeof image==='string'&&/^(?:\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(image);
+function previewProductImage(image){
+  productPreview.hidden=true;
+  if(isProductImage(image)){
+    if(productPreview.getAttribute('src')===image&&productPreview.complete&&productPreview.naturalWidth)productPreview.hidden=false;
+    else productPreview.src=image;
+  }else productPreview.removeAttribute('src');
+}
+productPreview.onload=()=>{productPreview.hidden=false};
+productPreview.onerror=()=>{productPreview.hidden=true};
+productPhoto.onchange=async()=>{
+  const selection=++imageSelection, file=productPhoto.files[0];
+  newProductImage='';
+  productPhotoStatus.textContent=file?'جاري تجهيز الصورة…':'';
+  saveProduct.disabled=Boolean(file);
+  previewProductImage(currentProductImage);
+  if(!file)return;
+  try{
+    const image=await resizePhoto(file,768);
+    if(selection!==imageSelection)return;
+    newProductImage=image;
+    previewProductImage(image);
+    productPhotoStatus.textContent='';
+  }catch{
+    if(selection!==imageSelection)return;
+    productPhotoStatus.textContent='تعذر فتح الصورة. اختار صورة تانية، أو الغِ التعديل.';
+  }finally{
+    if(selection===imageSelection)saveProduct.disabled=!newProductImage;
+  }
+};
+photoForm.onsubmit=async event=>{
+  event.preventDefault();
+  const file=photoForm.elements.photo.files[0], button=photoForm.querySelector('button');
+  if(!file)return;
+  const version=sessionVersion;
+  button.disabled=true;
+  try{
+    const image=await resizePhoto(file,512);
     if(sessionVersion!==version||signingOut)return;
     await request('store/profile',{image});
     if(sessionVersion!==version||signingOut)return;
@@ -294,7 +336,7 @@ photoForm.onsubmit=async event=>{
   }catch(error){
     if(sessionVersion===version)photoStatus.textContent=error.status?error.message:'تعذر فتح الصورة أو حفظها. جرّب صورة تانية.';
   }
-  finally{URL.revokeObjectURL(url);button.disabled=false}
+  finally{button.disabled=false}
 };
 const number=new Intl.NumberFormat('ar-EG');
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
@@ -309,6 +351,11 @@ function resetProductForm(){
   productForm.hidden=true;
   editingProduct=null;
   productForm.reset();
+  imageSelection++;
+  currentProductImage='';newProductImage='';
+  previewProductImage('');
+  productPhotoStatus.textContent='';
+  saveProduct.disabled=false;
   byId('save-product').textContent='إضافة المنتج';
   byId('cancel-edit').hidden=true;
 }
@@ -451,7 +498,7 @@ async function loadProducts(){
     media.className='product-media';
     media.setAttribute('aria-hidden','true');
     media.innerHTML='<svg class="product-placeholder" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"><path d="m8 15 16-8 16 8v18l-16 8-16-8zm0 0 16 8 16-8M24 23v18M16 11l16 8"/></svg>';
-    if(typeof product.image==='string'&&/^(?:\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(product.image)){
+    if(isProductImage(product.image)){
       const image=node('img');
       image.alt='';image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer';
       image.style.visibility='hidden';
@@ -471,7 +518,10 @@ async function loadProducts(){
     const edit=node('button','تعديل المنتج');
     visibility.className='secondary';archive.className='danger';
     edit.onclick=()=>{
+      resetProductForm();
       editingProduct=product.id;
+      currentProductImage=product.image;
+      previewProductImage(currentProductImage);
       productForm.hidden=false;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
       byId('save-product').textContent='حفظ التعديل';
@@ -509,7 +559,10 @@ byId('add-product').onclick=()=>{
 };
 productForm.onsubmit=event=>{
   event.preventDefault();
-  updateProduct(byId('save-product'),{action:editingProduct===null?'add':'edit',id:editingProduct,...Object.fromEntries(new FormData(productForm))});
+  if(saveProduct.disabled)return;
+  const data={action:editingProduct===null?'add':'edit',id:editingProduct,...Object.fromEntries(new FormData(productForm))};
+  if(newProductImage)data.image=newProductImage;
+  updateProduct(saveProduct,data);
 };
 login.onsubmit=async event=>{
   event.preventDefault();
