@@ -69,6 +69,21 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(SimpleCookie(header)[server.STORE_COOKIE_NAME]['max-age'], '0')
         self.assertEqual(request('/api/store/orders', cookie=cookie)[0], 401)
 
+    def test_profile_shows_and_updates_only_the_signed_in_store(self):
+        app = self.app
+        path = '/api/store/profile'
+        image = 'data:image/jpeg;base64,/9j/'
+        status, profile = app.request(self.store_user, path)
+        self.assertEqual(status, 200)
+        self.assertEqual((profile['name'], profile['username'], profile['image']),
+                         ('Test Store', 'teststore', ''))
+        self.assertEqual(app.request(app.customer, path)[0], 403)
+        self.assertEqual(app.request(app.customer, path, {'image': image})[0], 403)
+        self.assertEqual(app.request(self.store_user, path, {'image': 'bad'})[0], 400)
+        app.post(self.store_user, path, {'image': image, 'merchant_id': self.other_store})
+        self.assertEqual(app.request(self.store_user, path)[1]['image'], image)
+        self.assertEqual(app.request(self.other_user, path)[1]['image'], '')
+
     def test_preparation_dispatch_and_verified_pickup(self):
         app = self.app
         payload = {'id': app.oid}
