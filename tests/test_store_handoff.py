@@ -1,6 +1,7 @@
 import hashlib
 import time
 import unittest
+from http.cookies import SimpleCookie
 
 import server
 import test_trip_proximity as fixtures
@@ -34,6 +35,39 @@ class StoreHandoffTest(unittest.TestCase):
             digest = hashlib.sha256(str(uid).encode()).hexdigest()
             db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
         return uid
+
+    def test_store_cookie_persists_and_logout_revokes_it(self):
+        def request(path, data=None, cookie=''):
+            handler = object.__new__(server.Handler)
+            handler.path = path
+            handler.headers = {'Authorization': 'Bearer ' + server.STORE_COOKIE_MARKER,
+                               'Cookie': cookie}
+            handler.client_address = ('127.0.0.1', 0)
+            handler.body = lambda: data
+            result = []
+            handler.respond = lambda value, code=200: result.extend((code, value))
+            (handler.do_GET if data is None else handler.do_POST)()
+            return (*result, getattr(handler, '_session_cookie_header', ''))
+
+        credentials = {'phone': 'teststore', 'password': 'store-test-only',
+                       'expected_role': 'merchant', 'cookie_session': True}
+        status, response, header = request('/api/login', credentials)
+        self.assertEqual((status, response), (200, {'cookie_session': True, 'role': 'merchant'}))
+        session = SimpleCookie(header)[server.STORE_COOKIE_NAME]
+        self.assertTrue(session['httponly'])
+        self.assertTrue(session['secure'])
+        self.assertEqual(session['samesite'], 'Strict')
+        self.assertEqual(session['path'], '/')
+        self.assertGreater(int(session['max-age']), 86400)
+        cookie = f'{session.key}={session.value}'
+        status, response, _ = request('/api/store/orders', cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(response['wallet'], {'balance_cents': 0, 'pending_cents': 0})
+        self.assertEqual(request('/api/state', cookie=cookie)[0], 403)
+        status, _, header = request('/api/logout', {}, cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(SimpleCookie(header)[server.STORE_COOKIE_NAME]['max-age'], '0')
+        self.assertEqual(request('/api/store/orders', cookie=cookie)[0], 401)
 
     def test_preparation_dispatch_and_verified_pickup(self):
         app = self.app
@@ -75,6 +109,44 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(store_order['status'], 'on_way')
         self.assertNotIn('pickup_qr', store_order)
 
+    def test_store_wallet_follows_pickup_and_delivery_once(self):
+        app = self.app
+        route = '/api/store/orders'
+        with server.connect() as db:
+            db.execute('UPDATE orders SET total=60,delivery_fee=20 WHERE id=?', (app.oid,))
+            db.execute("""INSERT INTO order_items(order_id,name,quantity,unit_price)
+                VALUES (?, 'Wallet item',2,25)""", (app.oid,))
+        self.assertEqual(app.request(self.store_user, route)[1]['wallet'],
+                         {'balance_cents': 0, 'pending_cents': 0})
+        app.post(self.store_user, '/api/store/ready', {'id': app.oid})
+        app.action(app.driver, 'accept_offer')
+        qr = app.request(self.store_user, route)[1]['orders'][0]['pickup_qr']
+        photo = 'data:image/png;base64,iVBORw0KGgo='
+        scan = {'id': app.oid, 'action': 'store_qr_pickup', 'qr': qr, 'pickup_photo': photo}
+        for _ in range(2):
+            app.post(app.driver, '/api/order/action', scan)
+        data = app.request(self.store_user, route)[1]
+        self.assertEqual(data['wallet'], {'balance_cents': 0, 'pending_cents': 5000})
+        picked_up_at = data['orders'][0]['picked_up_at']
+        self.assertTrue(picked_up_at)
+        self.assertIsNone(data['orders'][0]['delivered_at'])
+        delivery = {'id': app.oid, 'action': 'delivered', 'delivery_photo': photo, 'cash_collected': True}
+        app.post(app.driver, '/api/order/action', delivery)
+        app.request(app.driver, '/api/order/action', delivery)
+        data = app.request(self.store_user, route)[1]
+        self.assertEqual(data['wallet'], {'balance_cents': 5000, 'pending_cents': 0})
+        order = data['orders'][0]
+        self.assertEqual(order['status'], 'delivered')
+        self.assertEqual(order['driver_name'], 'Test Driver')
+        self.assertEqual(order['picked_up_at'], picked_up_at)
+        self.assertTrue(order['delivered_at'])
+        self.assertEqual(order['delivery_fee'], 20)
+        self.assertEqual(order['total'], 60)
+        self.assertNotIn('pickup_qr', order)
+        other = app.request(self.other_user, route)[1]
+        self.assertEqual(other['orders'], [])
+        self.assertEqual(other['wallet'], {'balance_cents': 0, 'pending_cents': 0})
+
     def test_store_catalog_sync_and_customer_checkout(self):
         app = self.app
         catalog = '/api/store/products'
@@ -102,6 +174,12 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertTrue(order['store_preparing'])
         order = next(o for o in app.request(self.store_user, '/api/store/orders')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
+        edit = {'action': 'edit', 'id': pid, 'name': 'Orange Juice', 'price': '25.75', 'stock': '9'}
+        self.assertEqual(app.request(self.other_user, catalog, edit)[0], 404)
+        self.assertEqual(app.request(self.store_user, catalog, dict(edit, stock='-1'))[0], 400)
+        app.post(self.store_user, catalog, edit)
+        edited = next(p for p in app.request(app.customer, '/api/catalog')[1]['products'] if p['id'] == pid)
+        self.assertEqual((edited['name'], edited['price'], edited['stock']), ('Orange Juice', 25.75, 9))
         for action in ('hide', 'publish', 'archive'):
             app.post(self.store_user, catalog, {'action': action, 'id': pid})
             visible = [p['id'] for p in app.request(app.customer, '/api/catalog')[1]['products']]
