@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     private static final String HOST = "wellah-production.up.railway.app";
     private static boolean isAppHost(String host) {
-        return HOST.equals(host) || "walla3ha.com".equals(host);
+        return HOST.equals(host) || "walla3ha.com".equals(host)
+                || ("store".equals(BuildConfig.FLAVOR) && Uri.parse(BuildConfig.HOME_URL).getHost().equals(host));
     }
     private static final int LOCATION_REQUEST = 41;
     private static final int FILE_REQUEST = 42;

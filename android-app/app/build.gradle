@@ -26,9 +26,9 @@ android {
         }
         store {
             dimension 'role'
-            applicationId 'com.wallah.store'
+            applicationId 'com.wallah.store.demo'
             resValue 'string', 'app_name', 'ولعه للمتاجر'
-            buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/store"'
+            buildConfigField 'String', 'HOME_URL', '"https://walla3ha-store-demo-production.up.railway.app/store"'
         }
         driver {
             dimension 'role'
