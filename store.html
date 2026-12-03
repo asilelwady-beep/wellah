@@ -16,10 +16,20 @@ button{color:white;background:#36503a;border-color:#36503a;cursor:pointer}
 .wallet{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem}.wallet p{margin:.2rem 0}.wallet strong{display:block;font-size:1.4rem} summary{cursor:pointer;padding:.7rem 0}.muted{color:#565d50}.actions{flex-wrap:wrap}
 button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 .code{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}.code label{margin:0}.code input{width:9rem}
+[hidden]{display:none!important}
+#profile-toggle{width:100%;margin-bottom:.7rem;display:flex;align-items:center;text-align:start;gap:.75rem;background:#fff;color:#22251e;border-color:#dedfd3;padding:.7rem;border-radius:14px}
+#profile-toggle .caption{display:block;color:#565d50;font-size:.85rem;margin-top:.2rem}
+.profile-avatar{position:relative;display:grid;place-items:center;width:3rem;height:3rem;flex:none;overflow:hidden;border-radius:50%;background:#e0eadb;color:#36503a;font-weight:700}
+.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.profile-arrow{margin-inline-start:auto;color:#36503a}.profile-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}
+.profile-nav button{background:#ecf2e9;color:#2a432f;border-color:#c8d8c5;font-size:.9rem}
+#profile-settings{background:white;border:1px solid #dedfd3;border-radius:14px;padding:0 1rem 1rem;margin-bottom:.75rem}
+#profile-settings:not([open]){padding-bottom:0}
+#shop-info{margin-top:0;overflow-wrap:anywhere}#photo-form input{max-width:100%;box-sizing:border-box}
 </style>
 </head>
 <body>
-<header><h1>ولعه للمتاجر</h1><button id="logout" hidden>تسجيل خروج</button></header>
+<header><h1>ولعه للمتاجر</h1></header>
 <p id="message" role="status">جاري فتح حساب المتجر…</p>
 <form id="login" hidden>
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
@@ -27,8 +37,18 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 <button>دخول</button>
 </form>
 <main id="dashboard" hidden>
-<div class="actions"><h2 id="shop"></h2><button id="refresh">تحديث</button></div>
-<div class="actions"><button id="sound">تفعيل صوت الطلبات</button></div>
+<button id="profile-toggle" aria-controls="profile" aria-expanded="true">
+<span class="profile-avatar" aria-hidden="true"><span id="shop-initial"></span><img id="shop-photo" alt="" hidden></span>
+<span><strong id="shop"></strong><span class="caption">ملف المحل</span></span><span class="profile-arrow" aria-hidden="true">⌄</span>
+</button>
+<section id="profile" aria-label="ملف المحل">
+<nav class="profile-nav" aria-label="أقسام ملف المحل">
+<button type="button" data-section="wallet-title">المحفظة</button>
+<button type="button" data-section="orders-title">الطلبات الجارية</button>
+<button type="button" data-section="history">الطلبات السابقة</button>
+<button type="button" data-section="catalog">المنتجات</button>
+<button type="button" data-section="profile-settings">إعدادات الحساب</button>
+</nav>
 <article aria-labelledby="wallet-title">
 <h2 id="wallet-title">محفظة المتجر</h2>
 <div class="wallet">
@@ -37,7 +57,18 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 </div>
 <p class="muted">الرصيد يعرض قيمة المنتجات في الطلبات المسلّمة للعميل. رسوم الشحن تظهر في تفاصيل كل طلب.</p>
 </article>
-<h2>طلبات المتجر</h2>
+<details id="profile-settings">
+<summary>إعدادات الحساب</summary>
+<p id="shop-info" class="muted"></p>
+<form id="photo-form">
+<label>صورة المحل<input name="photo" type="file" accept="image/*" required></label>
+<button>حفظ الصورة</button>
+<p id="photo-status" role="status"></p>
+</form>
+<div class="actions"><button id="sound">تفعيل صوت الطلبات</button><button id="logout">تسجيل خروج</button></div>
+</details>
+</section>
+<div class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh">تحديث</button></div>
 <section id="orders" aria-label="طلبات المتجر"></section>
 <details id="history">
 <summary>الطلبات السابقة <span id="history-count"></span></summary>
@@ -87,6 +118,71 @@ let sessionState='checking', sessionVersion=0, loading=false, snapshot='', signi
 const message=value=>{byId('message').textContent=value};
 const catalog=byId('catalog'), products=byId('products'), productForm=byId('product-form');
 const pastOrders=byId('past-orders');
+const profile=byId('profile'), profileToggle=byId('profile-toggle'), shopPhoto=byId('shop-photo');
+const photoForm=byId('photo-form'), photoStatus=byId('photo-status');
+let profileRevision=0;
+function showProfile(open){
+  profile.hidden=!open;
+  profileToggle.setAttribute('aria-expanded',String(open));
+}
+profileToggle.onclick=()=>showProfile(profile.hidden);
+for(const button of profile.querySelectorAll('[data-section]')){
+  button.onclick=()=>{
+    const section=byId(button.dataset.section);
+    if(section instanceof HTMLDetailsElement)section.open=true;
+    section.scrollIntoView({block:'start'});
+    const focusTarget=section.querySelector('summary')||section;
+    if(!focusTarget.hasAttribute('tabindex')&&focusTarget===section)focusTarget.tabIndex=-1;
+    focusTarget.focus({preventScroll:true});
+  };
+}
+function setShopPhoto(image){
+  if(image&&/^data:image\/(jpeg|png|webp);base64,/.test(image)){
+    if(shopPhoto.getAttribute('src')!==image){shopPhoto.hidden=true;shopPhoto.src=image}
+  }else{
+    shopPhoto.hidden=true;
+    shopPhoto.removeAttribute('src');
+  }
+}
+shopPhoto.onload=()=>{shopPhoto.hidden=false};
+shopPhoto.onerror=()=>{shopPhoto.hidden=true};
+async function loadProfile(){
+  const version=sessionVersion, revision=++profileRevision;
+  const data=await request('store/profile');
+  if(sessionVersion!==version||revision!==profileRevision||signingOut)return;
+  setShopPhoto(data.image);
+  byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
+}
+photoForm.onsubmit=async event=>{
+  event.preventDefault();
+  const file=photoForm.elements.photo.files[0], button=photoForm.querySelector('button');
+  if(!file)return;
+  const url=URL.createObjectURL(file), version=sessionVersion;
+  button.disabled=true;
+  try{
+    const photo=new Image();
+    photo.src=url;
+    await photo.decode();
+    const scale=Math.min(1,512/Math.max(photo.width,photo.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(photo.width*scale));
+    canvas.height=Math.max(1,Math.round(photo.height*scale));
+    const context=canvas.getContext('2d');
+    context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(photo,0,0,canvas.width,canvas.height);
+    const image=canvas.toDataURL('image/jpeg',.86);
+    if(sessionVersion!==version||signingOut)return;
+    await request('store/profile',{image});
+    if(sessionVersion!==version||signingOut)return;
+    profileRevision++;
+    setShopPhoto(image);
+    photoForm.reset();
+    photoStatus.textContent='تم حفظ صورة المحل.';
+  }catch(error){
+    if(sessionVersion===version)photoStatus.textContent=error.status?error.message:'تعذر فتح الصورة أو حفظها. جرّب صورة تانية.';
+  }
+  finally{URL.revokeObjectURL(url);button.disabled=false}
+};
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
 const dateTime=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const finalStatuses=new Set(['delivered','cancelled','returned']);
@@ -144,7 +240,7 @@ async function request(path,data){
 function clearSession(){
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
-  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;byId('logout').hidden=true;
+  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;showProfile(true);byId('profile-settings').open=false;byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -155,6 +251,7 @@ function render(data,force){
   const next=JSON.stringify(data);
   if(next===snapshot||(!force&&orders.contains(document.activeElement)))return;
   snapshot=next;byId('shop').textContent=data.shop;
+  byId('shop-initial').textContent=Array.from(data.shop.trim()).slice(0,1).join('');
   byId('balance').textContent=money.format(data.wallet.balance_cents/100);
   byId('pending').textContent=money.format(data.wallet.pending_cents/100);
   const current=[], past=[];
@@ -204,9 +301,11 @@ async function refresh(force=false){
     if(!heardOrders)heardOrders=new Set();
     for(const id of ids)heardOrders.add(id);
     render(data,force);
-    if(sessionState==='checking')message('');
+    const opening=sessionState==='checking';
+    if(opening)message('');
     sessionState='signed-in';
-    login.hidden=true;dashboard.hidden=false;byId('logout').hidden=false;
+    login.hidden=true;dashboard.hidden=false;
+    if(opening)loadProfile().catch(error=>message(error.message));
   }catch(error){
     if(sessionVersion!==session||signingOut)return;
     if(error.status===401||error.status===403){
@@ -280,7 +379,10 @@ login.onsubmit=async event=>{
   }catch(error){message(error.message)}
   finally{button.disabled=false}
 };
-byId('refresh').onclick=()=>refresh(true);
+byId('refresh').onclick=()=>{
+  refresh(true);
+  loadProfile().catch(error=>message(error.message));
+};
 byId('logout').onclick=async()=>{
   if(signingOut||!confirm('تسجيل خروج من الحساب؟ هتحتاج تدخل اسم المستخدم وكلمة المرور في المرة الجاية.'))return;
   signingOut=true;

@@ -1678,13 +1678,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ('/api/store/orders','/api/store/products'):
+        if path in ('/api/store/orders','/api/store/products','/api/store/profile'):
             with connect() as db:
                 user=self.user(db)
                 if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
                 if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
                 shop=merchant_shop(db,user['id'])
                 if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                if path.endswith('/profile'):
+                    details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
+                    return self.respond({**dict(details),'username':user['username']})
                 if path.endswith('/products'):
                     return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active FROM products
                         WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
@@ -2129,7 +2132,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -2226,6 +2229,17 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('DELETE FROM sessions WHERE user_id=?',(existing['user_id'],))
                     else:
                         create_store_account(db,mid,shop['name'],username,password)
+                    db.commit()
+                    return self.respond({'ok':True})
+                if path=='/api/store/profile':
+                    if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
+                    image=data.get('image')
+                    if not valid_image(image,800_000) or not image.startswith('data:image/jpeg;base64,'):
+                        raise ValueError('اختر صورة صالحة للمحل')
+                    db.execute('BEGIN IMMEDIATE')
+                    shop=merchant_shop(db,user['id'])
+                    if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                    db.execute('UPDATE merchants SET image=? WHERE id=?',(image,shop['id']))
                     db.commit()
                     return self.respond({'ok':True})
                 if path=='/api/store/products':
