@@ -94,6 +94,10 @@ li { margin: .25rem 0 }
 #photo-form input { max-width: 100% }
 #order-heading { margin: .3rem 0 .7rem }
 #orders article p, #past-orders article p { margin-block: .24rem }
+.order-items { list-style: none; padding: 0 }
+.order-item { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding-block: .4rem; border-block-start: 1px solid var(--line) }
+.order-item-photo { width: 3.5rem; height: 3.5rem; flex: none; object-fit: contain; border-radius: .5rem; background: white }
+.order-item-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
@@ -170,7 +174,7 @@ li { margin: .25rem 0 }
 <p>رصيد الطلبات المسلّمة<strong id="balance"></strong></p>
 <p>مستلم من المحل وفي انتظار التسليم<strong id="pending"></strong></p>
 </div>
-<p class="muted">الرصيد يعرض قيمة المنتجات في الطلبات المسلّمة للعميل. رسوم الشحن تظهر في تفاصيل كل طلب.</p>
+<p class="muted">الرصيد يعرض قيمة المنتجات في الطلبات المسلّمة للعميل.</p>
 </article>
 </section>
 <section id="account-screen" hidden>
@@ -419,21 +423,34 @@ function render(data,force){
   const current=[], past=[];
   for(const order of data.orders){
     const card=node('article'), items=node('ul');
+    items.className='order-items';
     const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
     const status=node('p',stage||'جاري متابعة الطلب');
     status.className='order-status';
     card.append(node('h2','طلب #'+order.id),status,
-      node('p','قيمة المنتجات '+money.format(order.products_cents/100)+' · الشحن '+money.format(order.delivery_fee)),
-      node('p','الإجمالي على العميل '+money.format(order.total)),
+      node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
       node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
       node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
       node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
     for(const item of order.items){
       const amount=item.requested_amount?item.requested_amount+' جنيه':item.quantity+' '+item.unit;
-      const line=node('li',item.name+' · '+amount);
+      const line=node('li'), label=node('span',item.name+' · '+amount);
+      line.className='order-item';
+      label.className='order-item-label';
+      if(isProductImage(item.image)){
+        const photo=node('img');
+        photo.className='order-item-photo';
+        photo.alt='';
+        photo.loading='lazy';
+        photo.decoding='async';
+        photo.onerror=()=>photo.remove();
+        photo.src=item.image;
+        line.append(photo);
+      }
+      line.append(label);
       if(order.can_report_unavailable){
         const missing=node('button','غير متوفر');
-        missing.className='secondary';missing.style.marginInlineStart='.45rem';
+        missing.className='secondary';
         missing.setAttribute('aria-label',item.name+' غير متوفر');
         missing.onclick=()=>{
           if(confirm('إبلاغ العميل إن '+item.name+' غير متوفر؟'))mutate(missing,'store/unavailable',{id:order.id,item_id:item.item_id});
