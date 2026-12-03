@@ -27,7 +27,7 @@ from functools import lru_cache
 import chat_notifications
 from threading import Lock
 from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_owner, redact_wallet
-from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
+from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer, normalize_recovery_answer, registration_verification_channel
 
 ROOT = Path(__file__).parent
 APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js'))).hexdigest()[:16]
@@ -2027,6 +2027,13 @@ class Handler(BaseHTTPRequestHandler):
                     if data.get('password') != data.get('confirm_password'):
                         raise ValueError('كلمتا المرور غير متطابقتين')
                     phone=registration_mobile(data.get('phone',''))
+                    if registration_verification_channel():
+                        if not str(data.get('name', '')).strip():
+                            raise ValueError('اكتب الاسم قبل إنشاء الحساب')
+                        if len(str(data.get('password', ''))) < 10:
+                            raise ValueError('كلمة المرور لازم تكون 10 أحرف على الأقل')
+                        normalize_recovery_answer(data.get('recovery_answer'))
+                        return feature_post(self, db, '/api/auth/send-code', {'phone': phone, 'purpose': 'register'}, actor, create_user, AREAS, now)
                     uid=create_user(db,str(data.get('name','')),phone,'customer',str(data.get('password','')))
                     set_recovery_answer(db,uid,data.get('recovery_answer'))
                     return self.respond({'ok':True,'id':uid})

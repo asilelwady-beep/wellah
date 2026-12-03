@@ -6,7 +6,7 @@ const html = fs.readFileSync('index.html','utf8');
 const field = html.match(/<input id="reg-phone"[^>]*>/)[0];
 assert.match(field, /inputmode="tel"/);
 assert.match(field, /placeholder="012XXXXXXXX"/);
-assert.match(field, /oninput="normalizeRegistrationPhoneInput\(this\)"/);
+assert.match(field, /oninput="normalizeRegistrationPhoneInput\(this\);resetRegistrationChallenge\(\)"/);
 assert.doesNotMatch(field, /maxlength="11"/);
 
 const js = fs.readFileSync('features.js','utf8');

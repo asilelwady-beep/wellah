@@ -10,10 +10,76 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from urllib.parse import parse_qs
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import server
 import account_support as features
+
+
+class PhoneRegistrationTests(unittest.TestCase):
+    def test_customer_registration_requires_matching_whatsapp_code(self):
+        self.check_phone_registration('whatsapp')
+
+    def test_customer_registration_requires_matching_sms_code(self):
+        self.check_phone_registration('sms')
+
+    def check_phone_registration(self, channel):
+        sms = channel == 'sms'
+        with tempfile.TemporaryDirectory() as folder, patch.object(server, 'DB', Path(folder) / 'otp.sqlite3'), patch.dict(os.environ, {
+            'WALLAHA_ADMIN_PASSWORD': 'whatsapp-test-admin-password',
+            'WALLAHA_SMS_REGISTRATION': str(int(sms)),
+            'TWILIO_ACCOUNT_SID': 'AC' + '0' * 32,
+            'TWILIO_AUTH_TOKEN': 'twilio-test-secret',
+            'TWILIO_MESSAGING_SERVICE_SID': 'MG' + '0' * 32,
+            'WALLAHA_WHATSAPP_REGISTRATION': str(int(not sms)),
+            'WALLAHA_WHATSAPP_PHONE_ID': '12345',
+            'WALLAHA_WHATSAPP_TOKEN': 'test-secret',
+            'WALLAHA_WHATSAPP_TEMPLATE': 'signup_code',
+            'WALLAHA_WHATSAPP_GRAPH_VERSION': 'v25.0',
+        }):
+            server.init()
+            with server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
+                client = type('Client', (AccountSupportTests,), {'base': f'http://127.0.0.1:{http.server_port}'})
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    data = {
+                        'name': 'عميل واتساب', 'phone': '+201200000337',
+                        'password': 'long-test-password', 'confirm_password': 'long-test-password',
+                        'recovery_answer': 'إجابة تجريبية',
+                    }
+                    provider_response = b'{"sid":"SMtest","status":"queued"}' if sms else b'{"messages":[{"id":"wamid.test"}]}'
+                    with patch.object(features, 'urlopen', return_value=io.BytesIO(provider_response)) as send:
+                        status, result = client.post('register', data)
+                    self.assertEqual(status, 200)
+                    self.assertNotIn('id', result)
+                    request = send.call_args.args[0]
+                    if sms:
+                        self.assertIn('SMS', result['message'])
+                        self.assertEqual(request.host, 'api.twilio.com')
+                        message = parse_qs(request.data.decode())
+                        self.assertEqual(message['To'], ['+201200000337'])
+                        otp = message['Body'][0].split(': ')[1].split('.')[0]
+                    else:
+                        message = json.loads(request.data)
+                        self.assertEqual(message['to'], '201200000337')
+                        self.assertEqual(message['template']['language']['code'], 'ar')
+                        otp = message['template']['components'][0]['parameters'][0]['text']
+                    with server.connect() as db:
+                        self.assertIsNone(db.execute('SELECT id FROM users WHERE phone=?', ('01200000337',)).fetchone())
+                    verified = dict(data, challenge_id=result['challenge_id'], code=otp)
+                    self.assertEqual(client.post('register', dict(verified, code='bad'))[0], 400)
+                    self.assertEqual(client.post('register', dict(verified, phone='01200000338'))[0], 400)
+                    self.assertEqual(client.post('register', verified)[0], 200)
+                    self.assertEqual(client.post('register', verified)[0], 400)
+                    with server.connect() as db:
+                        customer = db.execute('SELECT verified_phone,recovery_hash FROM users WHERE phone=?', ('01200000337',)).fetchone()
+                        self.assertEqual(customer['verified_phone'], '01200000337')
+                        self.assertTrue(customer['recovery_hash'])
+                finally:
+                    http.shutdown()
+                    thread.join()
 
 
 class AccountSupportTests(unittest.TestCase):

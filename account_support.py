@@ -213,6 +213,57 @@ def send_sms_code(phone, code):
         raise ValueError('تعذر إرسال رمز التأكيد للموبايل؛ حاول لاحقًا') from None
 
 
+def registration_verification_channel():
+    if os.environ.get('WALLAHA_SMS_REGISTRATION') == '1':
+        return 'sms'
+    if os.environ.get('WALLAHA_WHATSAPP_REGISTRATION') == '1':
+        return 'whatsapp'
+    return None
+
+
+def send_whatsapp_code(phone, code):
+    sender = os.environ.get('WALLAHA_WHATSAPP_PHONE_ID', '')
+    token = os.environ.get('WALLAHA_WHATSAPP_TOKEN', '')
+    template = os.environ.get('WALLAHA_WHATSAPP_TEMPLATE', '')
+    version = os.environ.get('WALLAHA_WHATSAPP_GRAPH_VERSION', '')
+    if not (re.fullmatch(r'[0-9]+', sender) and token and template and re.fullmatch(r'v[0-9]+\.[0-9]+', version)):
+        raise ValueError('خدمة التحقق عبر واتساب غير متاحة حاليًا؛ تواصل مع الدعم')
+    parameter = {'type': 'text', 'text': code}
+    payload = {
+        'messaging_product': 'whatsapp',
+        'to': '20' + phone[1:],
+        'type': 'template',
+        'template': {
+            'name': template,
+            'language': {'code': 'ar'},
+            'components': [
+                {'type': 'body', 'parameters': [parameter]},
+                {'type': 'button', 'sub_type': 'url', 'index': '0', 'parameters': [parameter]},
+            ],
+        },
+    }
+    request = Request(
+        f'https://graph.facebook.com/{version}/{sender}/messages',
+        data=json.dumps(payload).encode(),
+        headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            result = json.load(response)
+        if not result.get('messages', [{}])[0].get('id'):
+            raise ValueError()
+    except (OSError, ValueError, AttributeError, IndexError, TypeError):
+        raise ValueError('تعذر إرسال رمز واتساب؛ حاول مجددًا بعد دقيقة') from None
+
+
+def account_code_digest(ident, code, destination):
+    message = (ident + ':' + code).encode()
+    if destination.startswith('whatsapp:'):
+        secret = os.environ.get('WALLAHA_WHATSAPP_TOKEN', '').encode()
+        return hmac.new(secret, message, hashlib.sha256).hexdigest()
+    return hashlib.sha256(message).hexdigest()
+
+
 def limit(db, scope, actor, seconds, maximum):
     bucket = int(time.time()) // seconds
     db.execute('INSERT INTO feature_limits VALUES (?,?,?,1) ON CONFLICT(scope,actor,bucket) DO UPDATE SET count=count+1', (scope, actor, bucket))
@@ -229,7 +280,7 @@ def checked_code(db, data, purpose):
         raise ValueError('رمز التأكيد منتهي أو غير صالح؛ اطلب رمزًا جديدًا')
     db.execute('UPDATE account_codes SET attempts=attempts+1 WHERE id=?', (ident,))
     db.commit()
-    candidate = hashlib.sha256((ident + ':' + str(data.get('code', ''))).encode()).hexdigest()
+    candidate = account_code_digest(ident, str(data.get('code', '')), row['email'])
     if not hmac.compare_digest(row['code_hash'], candidate):
         raise ValueError('رمز التأكيد غير صحيح')
     return row
@@ -244,17 +295,26 @@ def complete_registration(db, data, create_user):
     db.execute('BEGIN IMMEDIATE')
     if db.execute('SELECT used FROM account_codes WHERE id=?', (code['id'],)).fetchone()['used']:
         raise ValueError('رمز التأكيد مستخدم بالفعل')
-    mobile=code['email'].startswith('sms:')
+    channel, _, verified_phone = code['email'].partition(':')
+    mobile = channel in ('sms', 'whatsapp')
+    required_channel = registration_verification_channel()
+    if required_channel and channel != required_channel:
+        raise ValueError('أكد رقم موبايلك برمز التحقق لإنشاء الحساب')
+    save_recovery_answer = bool(required_channel or channel == 'whatsapp')
+    if save_recovery_answer:
+        normalize_recovery_answer(data.get('recovery_answer'))
     # Every customer account stores an Egyptian national mobile number, including
     # registrations verified by email. Do not let the email path bypass the
     # phone validation used by SMS registration.
     phone=registration_mobile(data.get('phone',''))
-    if mobile and phone != code['email'][4:]: raise ValueError('رقم الموبايل لا يطابق الرقم الذي تم تأكيده')
+    if mobile and phone != verified_phone: raise ValueError('رقم الموبايل لا يطابق الرقم الذي تم تأكيده')
     data=dict(data,phone=phone)
     if not mobile and str(data.get('email', '')).strip().lower() != code['email']:
         raise ValueError('البريد لا يطابق البريد الذي تم تأكيده')
     uid = create_user(db, str(data.get('name', '')), str(data.get('phone', '')), 'customer', str(data.get('password', '')))
-    if mobile: db.execute('UPDATE users SET verified_phone=? WHERE id=?',(code['email'][4:],uid))
+    if save_recovery_answer:
+        set_recovery_answer(db, uid, data.get('recovery_answer'))
+    if mobile: db.execute('UPDATE users SET verified_phone=? WHERE id=?',(verified_phone,uid))
     else: db.execute('UPDATE users SET email=? WHERE id=?', (code['email'], uid))
     db.execute('UPDATE account_codes SET used=1 WHERE id=?', (code['id'],))
     return uid
@@ -414,8 +474,12 @@ def feature_post(handler, db, path, data, user, create_user, areas, now):
     if path == '/api/auth/send-code':
         mobile=bool(data.get('phone'))
         phone=normalized_mobile(data['phone']) if mobile else ''
-        email='sms:'+phone if mobile else str(data.get('email','')).strip().lower()
         purpose = str(data.get('purpose', 'register'))
+        required_channel = registration_verification_channel() if purpose == 'register' else None
+        if required_channel and not mobile:
+            raise ValueError('اكتب رقم موبايلك لإرسال رمز التحقق')
+        channel = required_channel or 'sms'
+        email = f'{channel}:{phone}' if mobile else str(data.get('email', '')).strip().lower()
         if purpose not in ('register', 'reset', 'link'):
             raise ValueError('طلب غير صالح')
         if purpose=='link' and user and user['role']=='driver':
@@ -425,7 +489,9 @@ def feature_post(handler, db, path, data, user, create_user, areas, now):
             raise ValueError('أدخل بريدًا إلكترونيًا صحيحًا')
         limit(db, 'otp-ip', handler.client_address[0], 600, 10)
         limit(db, 'otp-email', email, 60, 1)
-        if not (sms_ready() if mobile else mail_ready()):
+        if required_channel:
+            limit(db, 'registration-otp-phone', phone, 3600, 5)
+        if channel != 'whatsapp' and not (sms_ready() if mobile else mail_ready()):
             raise ValueError('خدمة إرسال رمز التأكيد لم تُربط بعد؛ تواصل مع الدعم')
         if purpose == 'link' and not user:
             handler.respond({'error':'سجل الدخول أولًا'},401)
@@ -442,10 +508,22 @@ def feature_post(handler, db, path, data, user, create_user, areas, now):
             handler.respond({'ok': True, 'challenge_id': ident, 'message': ('إذا كان رقم الموبايل مسجلًا فسيصلك رمز التأكيد' if mobile else 'إذا كان البريد مسجلًا فسيصلك رمز التأكيد')})
             return True
         code = f'{secrets.randbelow(1000000):06d}'
-        send_sms_code(phone,code) if mobile else send_code(email, code)
+        if required_channel and (account or db.execute('SELECT 1 FROM users WHERE phone=?', (phone,)).fetchone()):
+            raise ValueError('رقم الهاتف مسجّل بالفعل')
+        if channel == 'whatsapp':
+            send_whatsapp_code(phone, code)
+        elif mobile:
+            send_sms_code(phone, code)
+        else:
+            send_code(email, code)
         ts = int(time.time())
         db.execute('UPDATE account_codes SET used=1 WHERE email=? AND purpose=? AND used=0', (email, purpose))
-        db.execute('INSERT INTO account_codes(id,purpose,email,user_id,code_hash,expires,created,remote) VALUES (?,?,?,?,?,?,?,?)', (ident, purpose, email, user['id'] if purpose == 'link' else account['id'] if account else None, hashlib.sha256((ident + ':' + code).encode()).hexdigest(), ts + 600, ts, handler.client_address[0]))
+        db.execute('INSERT INTO account_codes(id,purpose,email,user_id,code_hash,expires,created,remote) VALUES (?,?,?,?,?,?,?,?)', (ident, purpose, email, user['id'] if purpose == 'link' else account['id'] if account else None, account_code_digest(ident, code, email), ts + 600, ts, handler.client_address[0]))
+        if required_channel:
+            db.commit()
+            destination = 'على واتساب' if channel == 'whatsapp' else 'برسالة SMS'
+            handler.respond({'ok': True, 'challenge_id': ident, 'message': f'طلبنا إرسال رمز التحقق {destination}. الرمز صالح لمدة 10 دقائق.'})
+            return True
         handler.respond({'ok': True, 'challenge_id': ident, 'message': ('إذا كان رقم الموبايل مسجلًا فسيصلك رمز التأكيد' if mobile else 'إذا كان البريد مسجلًا فسيصلك رمز التأكيد') if purpose == 'reset' else ('تم طلب إرسال رمز التأكيد برسالة SMS إلى موبايلك' if mobile else 'تم إرسال رمز التأكيد إلى بريدك')})
         return True
     if path == '/api/auth/link-email':
