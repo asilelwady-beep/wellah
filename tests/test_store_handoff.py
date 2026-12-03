@@ -49,28 +49,31 @@ class StoreHandoffTest(unittest.TestCase):
         app.post(self.store_user, '/api/store/ready', payload)
         self.assertEqual(app.request(app.driver, '/api/driver/offers')[1]['offers'][0]['id'], app.oid)
         app.action(app.driver, 'accept_offer')
-        code = app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_code']
-        self.assertNotIn('store_pickup_code', app.request(app.customer, '/api/state')[1]['orders'][0])
+        store_order = app.request(self.store_user, '/api/store/orders')[1]['orders'][0]
+        qr = store_order['pickup_qr']
+        self.assertTrue(app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_requires_qr'])
+        for user in (app.customer, app.driver, app.owner):
+            self.assertNotIn(qr, str(app.request(user, '/api/state')[1]))
         pickup = {**payload, 'action': 'picked_up'}
-        response = app.request(app.driver, '/api/order/action', pickup)
-        self.assertEqual(response[0], 400)
-        self.assertIn('كود الاستلام', response[1]['error'])
-        wrong = f'{(int(code) + 1) % 100000000:08d}'
-        self.assertEqual(app.request(self.store_user, '/api/store/verify', {**payload, 'code': wrong})[0], 400)
-        app.post(self.store_user, '/api/store/verify', {**payload, 'code': code})
-        self.assertTrue(app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_verified'])
-        response = app.request(app.driver, '/api/order/action', pickup)
-        self.assertEqual(response[0], 400)
-        self.assertIn('صورة', response[1]['error'])
+        self.assertEqual(app.request(app.driver, '/api/order/action', pickup)[0], 400)
+        scan = {**payload, 'action': 'store_qr_pickup', 'qr': qr,
+                'pickup_photo': 'data:image/png;base64,iVBORw0KGgo='}
+        self.assertEqual(app.request(app.customer, '/api/order/action', scan)[0], 403)
+        self.assertEqual(app.request(app.driver, '/api/order/action', {**scan, 'id': app.oid + 1})[0], 400)
         with server.connect() as db:
             db.execute('UPDATE orders SET driver_id=NULL WHERE id=?', (app.oid,))
             db.execute('UPDATE orders SET driver_id=? WHERE id=?', (app.did, app.oid))
-        self.assertFalse(app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_verified'])
-        rotated = app.request(app.driver, '/api/state')[1]['orders'][0]['store_pickup_code']
-        app.post(self.store_user, '/api/store/verify', {**payload, 'code': rotated})
-        app.post(app.driver, '/api/order/action',
-                 {**pickup, 'pickup_photo': 'data:image/png;base64,iVBORw0KGgo='})
-        self.assertEqual(app.request(app.driver, '/api/state')[1]['orders'][0]['status'], 'on_way')
+        self.assertEqual(app.request(app.driver, '/api/order/action', scan)[0], 400)
+        scan['qr'] = app.request(self.store_user, '/api/store/orders')[1]['orders'][0]['pickup_qr']
+        app.post(app.driver, '/api/order/action', scan)
+        app.post(app.driver, '/api/order/action', scan)
+        for user in (app.customer, app.driver, app.owner):
+            order = app.request(user, '/api/state')[1]['orders'][0]
+            self.assertEqual(order['status'], 'on_way')
+            self.assertEqual(sum('بمسح QR' in event['action'] for event in order['events']), 1)
+        store_order = app.request(self.store_user, '/api/store/orders')[1]['orders'][0]
+        self.assertEqual(store_order['status'], 'on_way')
+        self.assertNotIn('pickup_qr', store_order)
 
     def test_store_catalog_sync_and_customer_checkout(self):
         app = self.app
