@@ -73,14 +73,26 @@ li { margin: .25rem 0 }
   color: var(--orange-dark); font-weight: 800; font-size: 1.3rem;
 }
 .profile-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
-.profile-arrow { margin-inline-start: auto; color: var(--orange); font-size: 1.3rem }
-#profile-toggle[aria-expanded="true"] .profile-arrow { transform: rotate(180deg) }
-.profile-nav { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem }
-.profile-nav button, .secondary { background: var(--orange-light); color: var(--orange-dark); border-color: #f1d7c5; font-size: .89rem }
-.profile-nav button:hover, .secondary:hover { background: #ffdfcb }
+.profile-arrow { margin-inline-start: auto; color: var(--orange); font-size: 1.65rem }
+.secondary { background: var(--orange-light); color: var(--orange-dark); border-color: #f1d7c5; font-size: .89rem }
+.secondary:hover { background: #ffdfcb }
+.panel { background: white; border: 1px solid var(--line); border-radius: 18px; padding: 1rem }
+.section-heading { margin-bottom: .7rem }
+.search-label { margin-bottom: 1rem }
+.empty { color: var(--muted); padding: .65rem 0; grid-column: 1 / -1 }
+#dashboard { padding-bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)) }
+.bottom-nav {
+  position: fixed; z-index: 3; inset-inline: 0; bottom: 0; margin-inline: auto;
+  max-width: 67rem; display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: .3rem; padding: .45rem .55rem calc(.45rem + env(safe-area-inset-bottom, 0px));
+  background: #fffdfb; border-top: 1px solid var(--line); box-shadow: 0 -5px 24px #43250f12;
+}
+.nav-button { display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 52px; padding: .26rem .12rem; background: transparent; color: var(--muted); font-size: .78rem }
+.nav-button[aria-current="page"], .nav-button:hover { background: var(--orange-light); color: var(--orange-dark) }
+.nav-button svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
 #shop-info { margin-top: .35rem; overflow-wrap: anywhere }
 #photo-form input { max-width: 100% }
-#order-heading { margin: 1.1rem 0 .65rem }
+#order-heading { margin: .3rem 0 .7rem }
 #orders article p, #past-orders article p { margin-block: .24rem }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
@@ -117,18 +129,37 @@ li { margin: .25rem 0 }
 <button>دخول</button>
 </form>
 <main id="dashboard" hidden>
-<button id="profile-toggle" aria-controls="profile" aria-expanded="true">
+<button id="profile-toggle" aria-controls="account-screen">
 <span class="profile-avatar" aria-hidden="true"><span id="shop-initial"></span><img id="shop-photo" alt="" hidden></span>
-<span><strong id="shop"></strong><span class="caption">ملف المحل</span></span><span class="profile-arrow" aria-hidden="true">⌄</span>
+<span><strong id="shop"></strong><span class="caption">ملف المحل</span></span><span class="profile-arrow" aria-hidden="true">‹</span>
 </button>
-<section id="profile" aria-label="ملف المحل">
-<nav class="profile-nav" aria-label="أقسام ملف المحل">
-<button type="button" data-section="wallet-title">المحفظة</button>
-<button type="button" data-section="orders-title">الطلبات الجارية</button>
-<button type="button" data-section="history">الطلبات السابقة</button>
-<button type="button" data-section="catalog">المنتجات</button>
-<button type="button" data-section="profile-settings">إعدادات الحساب</button>
-</nav>
+<section id="orders-screen" aria-labelledby="orders-title">
+<div id="order-heading" class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh" class="secondary">تحديث</button></div>
+<section id="orders" aria-label="طلبات المتجر"></section>
+<details id="history">
+<summary>الطلبات السابقة <span id="history-count"></span></summary>
+<section id="past-orders" aria-label="الطلبات السابقة"></section>
+</details>
+</section>
+<section id="products-screen" hidden>
+<section class="panel" aria-labelledby="products-title">
+<div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button></div>
+<label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
+<form id="product-form" hidden>
+<div class="product-fields">
+<label>اسم المنتج<input name="name" required maxlength="160"></label>
+<label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
+<label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+</div>
+<button id="save-product">إضافة المنتج</button>
+<button type="button" class="secondary" id="cancel-edit" hidden>إلغاء</button>
+</form>
+<p id="product-status" role="status"></p>
+<section id="products" aria-label="منتجات المتجر"></section>
+<p id="no-product-matches" class="empty" hidden>مفيش منتجات مطابقة للبحث.</p>
+</section>
+</section>
+<section id="wallet-screen" hidden>
 <article class="wallet-card" aria-labelledby="wallet-title">
 <h2 id="wallet-title">محفظة المتجر</h2>
 <div class="wallet">
@@ -137,8 +168,10 @@ li { margin: .25rem 0 }
 </div>
 <p class="muted">الرصيد يعرض قيمة المنتجات في الطلبات المسلّمة للعميل. رسوم الشحن تظهر في تفاصيل كل طلب.</p>
 </article>
-<details id="profile-settings">
-<summary>إعدادات الحساب</summary>
+</section>
+<section id="account-screen" hidden>
+<section class="panel" aria-labelledby="account-title">
+<h2 id="account-title">إعدادات الحساب</h2>
 <p id="shop-info" class="muted"></p>
 <form id="photo-form">
 <label>صورة المحل<input name="photo" type="file" accept="image/*" required></label>
@@ -146,28 +179,14 @@ li { margin: .25rem 0 }
 <p id="photo-status" role="status"></p>
 </form>
 <div class="actions"><button id="sound">تفعيل صوت الطلبات</button><button id="logout">تسجيل خروج</button></div>
-</details>
 </section>
-<div id="order-heading" class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh" class="secondary">تحديث</button></div>
-<section id="orders" aria-label="طلبات المتجر"></section>
-<details id="history">
-<summary>الطلبات السابقة <span id="history-count"></span></summary>
-<section id="past-orders" aria-label="الطلبات السابقة"></section>
-</details>
-<details id="catalog">
-<summary>إعدادات المتجر وإدارة المنتجات</summary>
-<form id="product-form">
-<div class="product-fields">
-<label>اسم المنتج<input name="name" required maxlength="160"></label>
-<label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
-<label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
-</div>
-<button id="save-product">إضافة المنتج</button>
-<button type="button" class="secondary" id="cancel-edit" hidden>إلغاء التعديل</button>
-</form>
-<p id="product-status" role="status"></p>
-<section id="products" aria-label="منتجات المتجر"></section>
-</details>
+</section>
+<nav class="bottom-nav" aria-label="أقسام المتجر">
+<button type="button" class="nav-button" data-screen="orders" aria-controls="orders-screen" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>الطلبات</span></button>
+<button type="button" class="nav-button" data-screen="products" aria-controls="products-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-4 8 4v8l-8 4-8-4zm0 0 8 4 8-4m-8 4v8"/></svg><span>المنتجات</span></button>
+<button type="button" class="nav-button" data-screen="wallet" aria-controls="wallet-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15v12H4zm0 0 12-3v3m4 5h-5v3h5"/></svg><span>المحفظة</span></button>
+<button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
+</nav>
 </main>
 <script src="/vendor/qrcode.js"></script>
 <script>
@@ -199,26 +218,37 @@ async function rememberSession(value){
 }
 let sessionState='checking', sessionVersion=0, loading=false, snapshot='', signingOut=false;
 const message=value=>{byId('message').textContent=value};
-const catalog=byId('catalog'), products=byId('products'), productForm=byId('product-form');
+const products=byId('products'), productForm=byId('product-form');
 const pastOrders=byId('past-orders');
-const profile=byId('profile'), profileToggle=byId('profile-toggle'), shopPhoto=byId('shop-photo');
+const profileToggle=byId('profile-toggle'), shopPhoto=byId('shop-photo');
 const photoForm=byId('photo-form'), photoStatus=byId('photo-status');
 let profileRevision=0;
-function showProfile(open){
-  profile.hidden=!open;
-  profileToggle.setAttribute('aria-expanded',String(open));
+const navButtons=[...dashboard.querySelectorAll('[data-screen]')];
+const productSearch=byId('product-search');
+function showScreen(screen, navigate=true){
+  for(const button of navButtons){
+    const active=button.dataset.screen===screen;
+    byId(button.getAttribute('aria-controls')).hidden=!active;
+    if(active)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if(navigate)window.scrollTo(0,0);
+  if(screen==='products'&&navigate)loadProducts().catch(error=>{byId('product-status').textContent=error.message});
 }
-profileToggle.onclick=()=>showProfile(profile.hidden);
-for(const button of profile.querySelectorAll('[data-section]')){
-  button.onclick=()=>{
-    const section=byId(button.dataset.section);
-    if(section instanceof HTMLDetailsElement)section.open=true;
-    section.scrollIntoView({block:'start'});
-    const focusTarget=section.querySelector('summary')||section;
-    if(!focusTarget.hasAttribute('tabindex')&&focusTarget===section)focusTarget.tabIndex=-1;
-    focusTarget.focus({preventScroll:true});
-  };
+for(const button of navButtons)button.onclick=()=>showScreen(button.dataset.screen);
+profileToggle.onclick=()=>showScreen('account');
+function filterProducts(){
+  const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
+  let matches=0;
+  for(const card of products.querySelectorAll('.product-card')){
+    card.hidden=!card.querySelector('h3').textContent.toLocaleLowerCase('ar-EG').includes(query);
+    if(!card.hidden)matches++;
+  }
+  byId('no-product-matches').hidden=!query||matches>0;
+  const empty=products.querySelector('.empty');
+  if(empty)empty.hidden=Boolean(query);
 }
+productSearch.addEventListener('input',filterProducts);
 function setShopPhoto(image){
   if(image&&/^data:image\/(jpeg|png|webp);base64,/.test(image)){
     if(shopPhoto.getAttribute('src')!==image){shopPhoto.hidden=true;shopPhoto.src=image}
@@ -276,6 +306,7 @@ const statusLabels={new:'طلب جديد للتجهيز',awaiting_driver:'بان
   cancelled:'ملغي',returning:'تعذر التسليم · جاري الإرجاع',returned:'تم الإرجاع',delivery_failed:'تعذر التسليم'};
 let heardOrders=null, storeAudio=null, editingProduct=null;
 function resetProductForm(){
+  productForm.hidden=true;
   editingProduct=null;
   productForm.reset();
   byId('save-product').textContent='إضافة المنتج';
@@ -324,7 +355,7 @@ async function request(path,data){
 function clearSession(){
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
-  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;showProfile(true);byId('profile-settings').open=false;byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
+  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -441,6 +472,7 @@ async function loadProducts(){
     visibility.className='secondary';archive.className='danger';
     edit.onclick=()=>{
       editingProduct=product.id;
+      productForm.hidden=false;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
       byId('save-product').textContent='حفظ التعديل';
       byId('cancel-edit').hidden=false;
@@ -453,19 +485,28 @@ async function loadProducts(){
     actions.append(edit,visibility,archive);card.append(actions);
     return card;
   });
-  products.replaceChildren(...(cards.length?cards:[node('p','مفيش منتجات في المتجر حالياً.')]));
+  const empty=node('p','مفيش منتجات في المتجر حالياً.');
+  empty.className='empty';
+  products.replaceChildren(...(cards.length?cards:[empty]));
+  filterProducts();
 }
 async function updateProduct(button,data){
   button.disabled=true;
   try{
     await request('store/products',data);
+    if(data.action==='add')productSearch.value='';
     if(data.action==='add'||data.action==='edit'||(data.action==='archive'&&data.id===editingProduct))resetProductForm();
     await loadProducts();
     byId('product-status').textContent='تم حفظ التغيير.';
   }catch(error){byId('product-status').textContent=error.message}
   finally{button.disabled=false}
 }
-catalog.ontoggle=()=>{if(catalog.open)loadProducts().catch(error=>message(error.message))};
+byId('add-product').onclick=()=>{
+  resetProductForm();
+  productForm.hidden=false;
+  byId('cancel-edit').hidden=false;
+  productForm.elements.namedItem('name').focus();
+};
 productForm.onsubmit=event=>{
   event.preventDefault();
   updateProduct(byId('save-product'),{action:editingProduct===null?'add':'edit',id:editingProduct,...Object.fromEntries(new FormData(productForm))});
