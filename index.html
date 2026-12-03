@@ -1619,13 +1619,16 @@ let driverOfferReminder=null;
 function activeDriverOffers(){
   return state&&token&&tab==='driver'?offeredNow():[];
 }
+function nativeDriverHandlesOfferSound(){
+  return window.WallahaNative?.handlesRepeatingOrderAlerts?.()===true;
+}
 function repeatDriverOfferSound(){
   if(!activeDriverOffers().length){
     clearInterval(driverOfferReminder);
     driverOfferReminder=null;
     return;
   }
-  if(backgroundTrackingToken&&window.WallahaNative?.handlesRepeatingOrderAlerts?.())return;
+  if(nativeDriverHandlesOfferSound())return;
   if(window.WallahaNative&&document.visibilityState!=='visible')return;
   playDriverAlarm();
 }
@@ -1638,7 +1641,8 @@ function checkDriverOffers(){
   }
   const active=activeDriverOffers();
   const fresh=active.filter(o=>!heardDriverOffers.has(o.id+':'+o.offer_until));
-  const sounded=fresh.length&&!backgroundTrackingToken&&playDriverAlarm();
+  const sounded=fresh.length&&!nativeDriverHandlesOfferSound()&&
+    (!window.WallahaNative||document.visibilityState==='visible')&&playDriverAlarm();
   for(const o of fresh){
     heardDriverOffers.add(o.id+':'+o.offer_until);
     notifyNewOrder(o.id,'driver',sounded||localStorage.getItem('wallaha_sound_muted')==='1');
