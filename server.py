@@ -35,6 +35,13 @@ DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
 ADMIN_COOKIE_NAME = "__Host-wallah-admin"
 ADMIN_COOKIE_MARKER = "wallaha-admin-cookie"
+STORE_COOKIE_NAME = "__Host-wallah-store"
+STORE_COOKIE_MARKER = "wallaha-store-cookie"
+STORE_SESSION_SECONDS = 365 * 86400
+SESSION_COOKIES = {
+    ADMIN_COOKIE_MARKER: (ADMIN_COOKIE_NAME, 'admin'),
+    STORE_COOKIE_MARKER: (STORE_COOKIE_NAME, 'merchant'),
+}
 
 CAIRO = ZoneInfo('Africa/Cairo')
 GEOCODE_LOCK = Lock()
@@ -1576,15 +1583,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
         self.send_header('Strict-Transport-Security', 'max-age=31536000')
         self.send_header('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)')
-        if getattr(self, '_admin_cookie_header', None):
-            self.send_header('Set-Cookie', self._admin_cookie_header)
+        if getattr(self, '_session_cookie_header', None):
+            self.send_header('Set-Cookie', self._session_cookie_header)
         super().end_headers()
 
-    def admin_cookie_token(self):
-        if self.headers.get('Authorization') != 'Bearer ' + ADMIN_COOKIE_MARKER:
-            return None
+    def session_cookie_token(self, name):
         try:
-            cookie = SimpleCookie(self.headers.get('Cookie', '')).get(ADMIN_COOKIE_NAME)
+            cookie = SimpleCookie(self.headers.get('Cookie', '')).get(name)
         except CookieError:
             return None
         return cookie.value if cookie and re.fullmatch(r'[A-Za-z0-9_-]{43}', cookie.value) else None
@@ -1594,20 +1599,21 @@ class Handler(BaseHTTPRequestHandler):
         if not authorization.startswith('Bearer '):
             return None
         raw = authorization[7:]
-        if raw == ADMIN_COOKIE_MARKER:
-            raw = self.admin_cookie_token()
+        if raw in SESSION_COOKIES:
+            name, _ = SESSION_COOKIES[raw]
+            raw = self.session_cookie_token(name)
         return hashlib.sha256(raw.encode()).hexdigest() if raw else None
 
-    def set_admin_cookie(self, token, max_age):
+    def set_session_cookie(self, name, token, max_age):
         cookie = SimpleCookie()
-        cookie[ADMIN_COOKIE_NAME] = token
-        settings = cookie[ADMIN_COOKIE_NAME]
+        cookie[name] = token
+        settings = cookie[name]
         settings['path'] = '/'
         settings['secure'] = True
         settings['httponly'] = True
         settings['samesite'] = 'Strict'
         settings['max-age'] = max(0, max_age)
-        self._admin_cookie_header = settings.OutputString()
+        self._session_cookie_header = settings.OutputString()
 
     def user(self, db):
         digest = self.session_digest()
@@ -1627,7 +1633,8 @@ class Handler(BaseHTTPRequestHandler):
             WHERE s.token_hash=? AND (s.expires>? OR (u.role IN ('customer','driver') AND s.expires=0)) AND u.disabled=0""", (digest, int(time.time()))).fetchone()
         # The owner requested exclusive access to the admin dashboard. Existing staff
         # sessions remain stored but cannot read data or call any protected endpoint.
-        if user and self.headers.get('Authorization') == 'Bearer ' + ADMIN_COOKIE_MARKER and user['role'] != 'admin':
+        cookie_session = SESSION_COOKIES.get(self.headers.get('Authorization', '').removeprefix('Bearer '))
+        if user and cookie_session and user['role'] != cookie_session[1]:
             return None
         if user and user['role'] == 'admin' and user['staff_permissions'] is not None:
             return None
@@ -1681,22 +1688,44 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith('/products'):
                     return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active FROM products
                         WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
-                orders=rows(db,'''SELECT o.id,o.status,d.name AS driver_name,
-                    h.order_id IS NOT NULL AS prepared,
-                    h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret
+                db.execute('BEGIN')
+                orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,
+                    d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
+                    h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
+                    (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
+                        'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم',
+                        'استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم'
+                    )) AS picked_up_at,
+                    (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action=
+                        'تم التسليم وأرفق الطيار صورة المكان') AS delivered_at
                     FROM orders o LEFT JOIN merchant_handoffs h ON h.order_id=o.id
-                    LEFT JOIN drivers d ON d.id=o.driver_id AND o.status IN ('assigned','ready','on_way')
-                    WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere AND o.payment_status='confirmed'
-                    AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)
-                    AND (o.status IN ('new','awaiting_driver') OR
-                    (h.order_id IS NOT NULL AND o.status IN ('offered','assigned','ready','on_way')))
+                    LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
+                    WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                    AND (o.status IN ('delivered','cancelled','returning','returned','delivery_failed') OR
+                        (o.payment_status='confirmed' AND o.medicine_review=0 AND
+                         (NOT o.prescription_only OR o.quote_accepted) AND
+                         o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))
                     ORDER BY o.id DESC''',(shop['id'],))
+                wallet={'balance_cents':0,'pending_cents':0}
                 for order in orders:
                     secret=order.pop('handoff_secret')
-                    if secret and order['status']!='on_way':
+                    if secret and not order['verified'] and order['status'] in ('awaiting_driver','offered','assigned','ready'):
                         order['pickup_qr']=store_pickup_qr(order['id'],secret)
-                    order['items']=rows(db,'SELECT name,quantity,unit,requested_amount FROM order_items WHERE order_id=? ORDER BY rowid',(order['id'],))
-                return self.respond({'shop':shop['name'],'orders':orders})
+                    order['can_prepare']=not order['prepared'] and order['status'] in ('new','awaiting_driver')
+                    items=rows(db,'''SELECT name,quantity,unit,requested_amount,unit_price
+                        FROM order_items WHERE order_id=? ORDER BY rowid''',(order['id'],))
+                    order['items']=items
+                    if items:
+                        value=sum(Decimal(str(item['requested_amount'])) if item['requested_amount'] is not None
+                                  else Decimal(str(item['unit_price']))*Decimal(str(item['quantity'])) for item in items)
+                    else:
+                        value=Decimal(str(order['total']))-Decimal(str(order['delivery_fee']))
+                    order['products_cents']=max(0,int((value*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP)))
+                    if order['status']=='delivered':
+                        wallet['balance_cents']+=order['products_cents']
+                    elif order['status'] in ('picked_up','on_way'):
+                        wallet['pending_cents']+=order['products_cents']
+                return self.respond({'shop':shop['name'],'orders':orders,'wallet':wallet})
         if path == '/health':
             try:
                 with connect() as db:
@@ -2155,12 +2184,22 @@ class Handler(BaseHTTPRequestHandler):
                         session_end=datetime.combine(local_now.date()+timedelta(days=1),datetime.min.time(),tzinfo=CAIRO)
                         expires=int(session_end.timestamp())
                     elif u['role']=='merchant':
-                        expires=int(time.time())+86400
+                        store_cookie = expected_role=='merchant' and data.get('cookie_session') is True
+                        if store_cookie and not merchant_shop(db,u['id']):
+                            return self.respond({'error':'حساب المتجر غير نشط'},403)
+                        expires=int(time.time())+(STORE_SESSION_SECONDS if store_cookie else 86400)
                     else:
                         expires=0  # Customer and driver sessions end only on explicit logout.
                     db.execute('INSERT INTO sessions VALUES (?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],expires))
                     if u['role']=='admin' and path=='/api/admin/login' and data.get('cookie_session') is True:
-                        self.set_admin_cookie(token,expires-int(time.time()))
+                        self.set_session_cookie(ADMIN_COOKIE_NAME,token,expires-int(time.time()))
+                        db.commit()
+                        return self.respond({'cookie_session':True,'role':u['role']})
+                    if u['role']=='merchant' and store_cookie:
+                        previous_digest = self.session_digest()
+                        if actor and actor['role']=='merchant' and previous_digest:
+                            db.execute('DELETE FROM sessions WHERE token_hash=?',(previous_digest,))
+                        self.set_session_cookie(STORE_COOKIE_NAME,token,STORE_SESSION_SECONDS)
                         db.commit()
                         return self.respond({'cookie_session':True,'role':u['role']})
                     return self.respond({'token':token,'role':u['role']})
@@ -2197,14 +2236,20 @@ class Handler(BaseHTTPRequestHandler):
                         'SELECT 1 FROM categories WHERE name=? AND active=1 AND deleted=0',(shop['category'],)
                     ).fetchone():
                         raise ValueError('قسم المتجر غير متاح حاليًا')
-                    if action=='add':
-                        name=str(data.get('name','')).strip()
+                    if action in ('add','edit'):
+                        raw_name=data.get('name')
+                        name=raw_name.strip() if isinstance(raw_name,str) else ''
                         price=Decimal(str(data.get('price','')))
                         stock=str(data.get('stock',''))
                         if not 1<=len(name)<=160 or not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[0-9]{1,7}',stock):
                             raise ValueError('اكتب اسم المنتج وسعرًا صحيحًا وكمية صحيحة')
-                        db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id) VALUES (?,?,?,?,1,?)',
-                                   (name,shop['category'],str(price),int(stock),shop['id']))
+                        if action=='add':
+                            db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id) VALUES (?,?,?,?,1,?)',
+                                       (name,shop['category'],str(price),int(stock),shop['id']))
+                        elif not db.execute('''UPDATE products SET name=?,price=?,stock=?,price_pending=0
+                            WHERE merchant_id=? AND id=? AND deleted=0''',
+                            (name,str(price),int(stock),shop['id'],int(data['id']))).rowcount:
+                            return self.respond({'error':'المنتج غير موجود في متجرك'},404)
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
                                            (shop['id'],int(data['id']))).fetchone()
@@ -2488,8 +2533,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == '/api/logout':
                     db.execute('DELETE FROM wallet_unlocks WHERE session_hash=?',(self.session_digest(),))
                     db.execute('DELETE FROM sessions WHERE token_hash=?',(self.session_digest(),))
-                    if self.headers.get('Authorization') == 'Bearer ' + ADMIN_COOKIE_MARKER:
-                        self.set_admin_cookie('',0)
+                    cookie_session = SESSION_COOKIES.get(self.headers.get('Authorization', '').removeprefix('Bearer '))
+                    if cookie_session:
+                        self.set_session_cookie(cookie_session[0],'',0)
                     db.commit()
                     return self.respond({'ok':True})
                 if path == '/api/driver/photo':
