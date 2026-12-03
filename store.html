@@ -40,6 +40,7 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 <section id="products" aria-label="منتجات المتجر"></section>
 </details>
 </main>
+<script src="/vendor/qrcode.js"></script>
 <script>
 const byId=id=>document.getElementById(id);
 const login=byId('login'), dashboard=byId('dashboard'), orders=byId('orders');
@@ -109,15 +110,15 @@ function render(data,force){
       const ready=node('button','تم التجهيز');
       ready.onclick=()=>mutate(ready,'store/ready',{id:order.id});
       card.append(ready);
-    }else if(order.driver_name&&!order.verified&&order.status!=='on_way'){
-      const form=node('form'), label=node('label','كود الاستلام من الطيار'), input=node('input');
-      form.className='code';input.dir='ltr';input.inputMode='numeric';input.pattern='[0-9]{8}';input.maxLength=8;input.required=true;
-      const verify=node('button','تأكيد الاستلام');
-      label.append(input);form.append(label,verify);card.append(form);
-      form.onsubmit=event=>{
-        event.preventDefault();
-        mutate(verify,'store/verify',{id:order.id,code:input.value});
-      };
+    }else if(order.pickup_qr){
+      const qr=qrcode(0,'M');
+      qr.addData(order.pickup_qr);
+      qr.make();
+      const img=node('img');
+      img.src=qr.createDataURL(6,24);
+      img.alt='رمز استلام طلب '+order.id;
+      img.style.cssText='display:block;max-width:100%;height:auto;background:white';
+      card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
     }
     return card;
   });
