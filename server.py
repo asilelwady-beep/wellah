@@ -368,6 +368,8 @@ def init():
             merchant_id INTEGER NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
             title TEXT NOT NULL, detail TEXT NOT NULL, updated_at TEXT NOT NULL
         )""")
+        if 'image' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
+            db.execute("ALTER TABLE merchant_offers ADD COLUMN image TEXT NOT NULL DEFAULT ''")
         init_customer_live_sync(db)
 
         if 'featured' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
@@ -1409,7 +1411,7 @@ def create_approved_offer_packs(db):
 
 def published_banner_offers(db):
     result = []
-    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, 1 AS visible, 1 AS merchant_published
+    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, image, 1 AS visible, 1 AS merchant_published
         FROM merchant_offers ORDER BY updated_at DESC, rowid DESC""")
     for item in merchant_offers + banner_settings(db)['offers']:
         if not item['visible']:
@@ -1441,18 +1443,24 @@ def published_banner_offers(db):
     return result
 
 
-def upload_banner_image(handler, db, data):
-    image = data.get('image')
+def banner_jpeg(image):
     if not valid_image(image, 1_500_000) or not image.startswith('data:image/jpeg;base64,'):
         raise ValueError('اختر صورة صالحة للعرض')
     raw = base64.b64decode(image.split(',',1)[1], validate=True)
     if not raw.startswith(bytes.fromhex('ffd8ff')) or not raw.endswith(bytes.fromhex('ffd9')):
         raise ValueError('تعذّر قراءة صورة العرض')
+    return raw
+
+
+def upload_banner_image(handler, db, data):
+    raw = banner_jpeg(data.get('image'))
     db.execute('BEGIN IMMEDIATE')
     # Remove old drafts only. Published and hidden offers both keep their images.
     db.execute("""DELETE FROM banner_images WHERE updated<? AND NOT EXISTS(
         SELECT 1 FROM banner_settings, json_each(offers) AS item
-        WHERE json_extract(item.value,'$.image')='/banner-image/'||digest||'.jpg')""",
+        WHERE json_extract(item.value,'$.image')='/banner-image/'||digest||'.jpg')
+        AND NOT EXISTS(SELECT 1 FROM merchant_offers WHERE image='/banner-image/'||digest||'.jpg')
+        AND NOT EXISTS(SELECT 1 FROM products WHERE image='/banner-image/'||digest||'.jpg')""",
         (int(time.time())-30*86400,))
     url = store_banner_image(db, raw)
     db.commit()
@@ -1751,7 +1759,7 @@ class Handler(BaseHTTPRequestHandler):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
                 if path.endswith('/offers'):
-                    return self.respond({'items':rows(db,"""SELECT o.product_id,o.title,o.detail,p.name AS product_name
+                    return self.respond({'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
                         FROM merchant_offers o JOIN products p ON p.id=o.product_id
                         WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
                 if path.endswith('/products'):
@@ -2330,25 +2338,42 @@ class Handler(BaseHTTPRequestHandler):
                     shop=merchant_shop(db,user['id'])
                     if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
                     pid=data.get('product_id')
-                    if type(pid) is not int or not 0<pid<2**63:
-                        raise ValueError('اختر منتجًا من المحل')
                     action=data.get('action')
+                    if action!='create' and (type(pid) is not int or not 0<pid<2**63):
+                        raise ValueError('اختر منتجًا من المحل')
                     if action=='remove':
                         db.execute('DELETE FROM merchant_offers WHERE merchant_id=? AND product_id=?',(shop['id'],pid))
-                    elif action=='save':
+                    elif action in ('save','create'):
                         title,detail=data.get('title'),data.get('detail','')
                         if not isinstance(title,str) or not 1<=len(title.strip())<=80 or not isinstance(detail,str) or len(detail.strip())>180:
                             raise ValueError('اكتب عنوانًا حتى ٨٠ حرفًا ووصفًا حتى ١٨٠ حرفًا')
-                        product=db.execute("""SELECT p.category FROM products p JOIN categories c ON c.name=p.category
-                            WHERE p.id=? AND p.merchant_id=? AND NOT p.deleted AND p.active AND p.stock>0
-                            AND p.price>0 AND NOT p.price_pending AND NOT p.requires_prescription
-                            AND c.active AND NOT c.deleted""",(pid,shop['id'])).fetchone()
-                        if not product or product['category'] in HEALTH_CATEGORIES or shop['category'] in HEALTH_CATEGORIES:
-                            raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
-                        db.execute("""INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at)
-                            VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET
-                            merchant_id=excluded.merchant_id,title=excluded.title,detail=excluded.detail,updated_at=excluded.updated_at""",
-                            (pid,shop['id'],title.strip(),detail.strip(),now()))
+                        if shop['category'] in HEALTH_CATEGORIES:
+                            raise ValueError(HEALTH_DISABLED_MESSAGE)
+                        image = store_banner_image(db,banner_jpeg(data['image'])) if 'image' in data else None
+                        if action=='create':
+                            price=Decimal(str(data.get('price','')))
+                            stock=str(data.get('stock',''))
+                            if not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[1-9][0-9]{0,6}',stock):
+                                raise ValueError('اكتب سعر العرض وعدد الباقات المتاحة')
+                            if not image:
+                                raise ValueError('اختار صورة للباقة')
+                            if not db.execute('SELECT 1 FROM categories WHERE name=? AND active AND NOT deleted',(shop['category'],)).fetchone():
+                                raise ValueError('قسم المتجر غير متاح حاليًا')
+                            pid=db.execute('''INSERT INTO products(name,category,price,stock,active,merchant_id,image)
+                                VALUES (?,?,?,?,1,?,?)''',(title.strip(),shop['category'],str(price),int(stock),shop['id'],image)).lastrowid
+                        else:
+                            product=db.execute("""SELECT p.category FROM products p JOIN categories c ON c.name=p.category
+                                WHERE p.id=? AND p.merchant_id=? AND NOT p.deleted AND p.active AND p.stock>0
+                                AND p.price>0 AND NOT p.price_pending AND NOT p.requires_prescription
+                                AND c.active AND NOT c.deleted""",(pid,shop['id'])).fetchone()
+                            if not product or product['category'] in HEALTH_CATEGORIES:
+                                raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
+                        db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image)
+                            VALUES(?,?,?,?,?,COALESCE(?,'')) ON CONFLICT(product_id) DO UPDATE SET
+                            merchant_id=excluded.merchant_id,title=excluded.title,detail=excluded.detail,updated_at=excluded.updated_at,
+                            image=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id
+                                THEN COALESCE(?,merchant_offers.image) ELSE excluded.image END''',
+                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,image))
                     else:
                         raise ValueError('إجراء العرض غير معروف')
                     db.commit()
