@@ -99,6 +99,13 @@ li { margin: .25rem 0 }
 .order-item-photo { width: 3.5rem; height: 3.5rem; flex: none; object-fit: contain; border-radius: .5rem; background: white }
 .order-item-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
+#store-offers { margin-block: 0 1rem }
+#offer-form { margin-block: .8rem }
+#offer-form select, #offer-form textarea { display: block; width: 100%; font: inherit; color: inherit; padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; background: white; }
+#offer-form textarea { resize: vertical; }
+#offer-list { display: grid; gap: .55rem; margin-block: .65rem }
+.offer-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere }
+.offer-entry p { margin-block: .25rem; }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
 .product-fields label:first-child, .product-photo-field { grid-column: 1 / -1 }
@@ -165,6 +172,18 @@ li { margin: .25rem 0 }
 </details>
 </section>
 <section id="products-screen" hidden>
+<details class="panel" id="store-offers">
+<summary>عروض المحل</summary>
+<form id="offer-form">
+<label>المنتج<select name="product_id" required><option value="">اختر منتجًا متوفرًا</option></select></label>
+<label>عنوان العرض<input name="title" required maxlength="80"></label>
+<label>وصف العرض (اختياري)<textarea name="detail" maxlength="180" rows="2"></textarea></label>
+<p class="muted">العرض بيظهر بصورة المنتج وسعره الحالي في بانر تطبيق العميل وفي صفحة محلك.</p>
+<button id="offer-save">نشر العرض</button>
+</form>
+<p id="offer-status" role="status"></p>
+<div id="offer-list"></div>
+</details>
 <section class="panel" aria-labelledby="products-title">
 <div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button></div>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
@@ -274,6 +293,66 @@ const photoForm=byId('photo-form'), photoStatus=byId('photo-status');
 let profileRevision=0;
 const navButtons=[...dashboard.querySelectorAll('[data-screen]')];
 const productSearch=byId('product-search');
+const offerPanel=byId('store-offers'), offerForm=byId('offer-form'), offerList=byId('offer-list');
+const offerSelect=offerForm.elements.product_id, offerStatus=byId('offer-status'), offerSave=byId('offer-save');
+let storeOffers=[];
+offerSelect.onchange=()=>{
+  const offer=storeOffers.find(item=>item.product_id===Number(offerSelect.value));
+  offerForm.elements.title.value=offer?.title||'';
+  offerForm.elements.detail.value=offer?.detail||'';
+  offerSave.textContent=offer?'حفظ تعديل العرض':'نشر العرض';
+};
+offerForm.onsubmit=async event=>{
+  event.preventDefault();
+  const session=sessionVersion;
+  offerSave.disabled=true;
+  offerStatus.textContent='';
+  try{
+    await request('store/offers',{action:'save',product_id:Number(offerSelect.value),
+      title:offerForm.elements.title.value,detail:offerForm.elements.detail.value});
+    if(session!==sessionVersion)return;
+    offerForm.reset();
+    offerSelect.onchange();
+    offerStatus.textContent='العرض اتنشر.';
+    await loadOffers();
+  }catch(error){
+    if(session===sessionVersion)offerStatus.textContent=error.message;
+  }finally{
+    if(session===sessionVersion)offerSave.disabled=false;
+  }
+};
+async function loadOffers(){
+  const session=sessionVersion;
+  const response=await request('store/offers');
+  if(session!==sessionVersion||sessionState!=='signed-in')return;
+  storeOffers=response.items;
+  offerList.replaceChildren(...storeOffers.map(offer=>{
+    const row=node('div'), meta=node('div'), remove=node('button','إيقاف العرض');
+    row.className='offer-entry';
+    meta.append(node('strong',offer.title),node('p',offer.product_name));
+    remove.type='button';
+    remove.className='secondary';
+    remove.onclick=async()=>{
+      if(!confirm('توقّف عرض «'+offer.title+'»؟'))return;
+      remove.disabled=true;
+      try{
+        await request('store/offers',{action:'remove',product_id:offer.product_id});
+        if(session!==sessionVersion)return;
+        if(Number(offerSelect.value)===offer.product_id){offerForm.reset();offerSelect.onchange()}
+        offerStatus.textContent='العرض اتوقف.';
+        await loadOffers();
+      }catch(error){
+        if(session===sessionVersion)offerStatus.textContent=error.message;
+      }finally{remove.disabled=false}
+    };
+    row.append(meta,remove);
+    return row;
+  }));
+}
+offerPanel.ontoggle=()=>{
+  if(offerPanel.open)loadOffers().catch(error=>{if(sessionState==='signed-in')offerStatus.textContent=error.message});
+};
+
 function showScreen(screen, navigate=true){
   for(const button of navButtons){
     const active=button.dataset.screen===screen;
@@ -446,6 +525,7 @@ async function request(path,data){
 }
 function clearSession(){
   if(stockDialog.open)stockDialog.close();
+  offerPanel.open=false;storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
   heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
@@ -558,6 +638,10 @@ async function loadProducts(){
   const session=sessionVersion;
   const data=await request('store/products');
   if(sessionState!=='signed-in'||session!==sessionVersion)return;
+  const previous=offerSelect.value;
+  offerSelect.replaceChildren(new Option('اختر منتجًا متوفرًا',''),...data.items.filter(product=>
+    product.active&&Number(product.stock)>0&&Number(product.price)>0).map(product=>new Option(product.name,product.id)));
+  if(previous&&Array.from(offerSelect.options).some(option=>option.value===previous))offerSelect.value=previous;
   const cards=data.items.map(product=>{
     const card=node('article'), actions=node('div');
     card.className='product-card';
