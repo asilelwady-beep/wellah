@@ -7,7 +7,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.media.AudioAttributes;
-import android.media.RingtoneManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -36,7 +35,7 @@ public class DriverLocationService extends Service {
     public static final String EXTRA_TOKEN = "driver_token";
     public static final String EXTRA_BASE_URL = "api_base_url";
     private static final String CHANNEL_ID = "wallaha_driver_location";
-    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v5_";
+    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v6_";
     private static volatile boolean running;
 
     static boolean isRunning() { return running; }
@@ -53,6 +52,7 @@ public class DriverLocationService extends Service {
     private volatile String token;
     private volatile String baseUrl;
     private long lastSentAt;
+    private String activeOfferTone;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -121,6 +121,17 @@ public class DriverLocationService extends Service {
         }
     }
 
+    private static int toneResource(String tone) {
+        switch (tone) {
+            case "soft": return R.raw.tone_soft;
+            case "bell": return R.raw.tone_bell;
+            case "rising": return R.raw.tone_rising;
+            case "pulse": return R.raw.tone_pulse;
+            case "bright": return R.raw.tone_bright;
+            default: return R.raw.tone_clear;
+        }
+    }
+
     private void pollAssignedOrders() {
         String auth = token, base = baseUrl;
         if (auth == null || !isValidBase(base)) return;
@@ -177,7 +188,11 @@ public class DriverLocationService extends Service {
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pending = launch == null ? null : PendingIntent.getActivity(this, (int) (orderId & 0x7fffffff), launch,
             PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0));
-        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/tone_" + tone);
+        if (activeOfferTone != null && !activeOfferTone.equals(tone)) {
+            manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
+        }
+        String soundName = getResources().getResourceEntryName(toneResource(tone));
+        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/" + soundName);
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(this, orderChannel(manager, tone, sound)) : new Notification.Builder(this);
         builder.setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -193,10 +208,14 @@ public class DriverLocationService extends Service {
         } else {
             builder.setSound(sound).setVibrate(new long[]{0, 180, 120, 180});
         }
-        if (running) manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
+        if (running) {
+            manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
+            activeOfferTone = tone;
+        }
     }
 
     private void clearOfferNotification() {
+        activeOfferTone = null;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
     }
