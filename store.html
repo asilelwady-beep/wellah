@@ -122,6 +122,24 @@ li { margin: .25rem 0 }
   .product-fields { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)) }
   .product-fields label:first-child { grid-column: auto }
 }
+.stock-dialog {
+  width: min(27rem, calc(100% - 2rem)); max-height: calc(100% - 2rem);
+  padding: 1.25rem; border: 1px solid var(--line); border-radius: 22px;
+  background: var(--white); color: var(--ink); box-shadow: 0 18px 55px #40201238;
+}
+.stock-dialog::backdrop { background: #2d1b15a6 }
+.stock-dialog-symbol {
+  display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: .65rem;
+  border-radius: 13px; background: var(--orange-light); color: var(--orange-dark);
+  font-size: 1.3rem; font-weight: 800;
+}
+.stock-dialog p { margin-top: .55rem; color: var(--muted) }
+.stock-dialog .stock-item {
+  padding: .7rem .85rem; border-radius: 12px; background: var(--orange-light);
+  color: var(--ink); font-weight: 700; overflow-wrap: anywhere;
+}
+.stock-dialog .actions { display: flex; gap: .55rem; margin-top: 1rem }
+.stock-dialog .actions button { flex: 1 1 auto }
 </style>
 </head>
 <body>
@@ -196,9 +214,32 @@ li { margin: .25rem 0 }
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
 </nav>
 </main>
+<dialog id="stock-dialog" class="stock-dialog" aria-labelledby="stock-title" aria-describedby="stock-item stock-note">
+  <form id="stock-confirmation">
+    <span class="stock-dialog-symbol" aria-hidden="true">!</span>
+    <h2 id="stock-title">الإبلاغ عن صنف غير متوفر</h2>
+    <p class="stock-item" id="stock-item"></p>
+    <p id="stock-note">هنبلغ العميل عشان يختار بديل من متجرك أو يحذف الصنف.</p>
+    <div class="actions">
+      <button type="submit">إبلاغ العميل</button>
+      <button type="button" class="secondary" id="stock-cancel" autofocus>رجوع</button>
+    </div>
+  </form>
+</dialog>
 <script src="/vendor/qrcode.js"></script>
 <script>
 const byId=id=>document.getElementById(id);
+const stockDialog=byId('stock-dialog');
+byId('stock-cancel').onclick=()=>stockDialog.close();
+function confirmUnavailable(button,order,item){
+  byId('stock-item').textContent=item.name;
+  byId('stock-confirmation').onsubmit=event=>{
+    event.preventDefault();
+    stockDialog.close();
+    void mutate(button,'store/unavailable',{id:order.id,item_id:item.item_id});
+  };
+  stockDialog.showModal();
+}
 const login=byId('login'), dashboard=byId('dashboard'), orders=byId('orders');
 const sessionMarker='wallaha-store-cookie';
 let savedSession='', sessionReady=false, sessionRemoval=Promise.resolve();
@@ -404,6 +445,7 @@ async function request(path,data){
   return result;
 }
 function clearSession(){
+  if(stockDialog.open)stockDialog.close();
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
   heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
@@ -452,9 +494,7 @@ function render(data,force){
         const missing=node('button','غير متوفر');
         missing.className='secondary';
         missing.setAttribute('aria-label',item.name+' غير متوفر');
-        missing.onclick=()=>{
-          if(confirm('إبلاغ العميل إن '+item.name+' غير متوفر؟'))mutate(missing,'store/unavailable',{id:order.id,item_id:item.item_id});
-        };
+        missing.onclick=()=>confirmUnavailable(missing,order,item);
         line.append(missing);
       }
       items.append(line);

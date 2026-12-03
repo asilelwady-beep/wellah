@@ -238,9 +238,9 @@ function point(map,lat,lon,title,color='#087b5b',target=map){
   if(!Number.isFinite(Number(lat))||!Number.isFinite(Number(lon)))return null;
   return L.circleMarker([Number(lat),Number(lon)],{radius:10,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(target).bindPopup(title);
 }
-function showMapPoints(map,points){
-  if(points.length===1)map.setView(points[0],15);
-  else if(points.length>1)map.fitBounds(points,{padding:[30,30],maxZoom:15});
+function showMapPoints(map,points,options={}){
+  if(points.length===1)map.setView(points[0],15,options);
+  else if(points.length>1)map.fitBounds(points,{padding:[30,30],maxZoom:15,...options});
 }
 window.showNearbyMapRoads=async()=>{
   const map=mapViews.find(view=>view.getContainer().id==='customer-map');
@@ -549,7 +549,7 @@ function updateCustomerTrackingMap(){
  map._onRouteDetails=()=>paintCustomerArrival(map);
  const target=tripRouteTarget(o);requestDriverRoadRoute(map,fresh?driver:null,target);
  const viewKey=o.id+':'+(['assigned','ready'].includes(o.status)?'pickup':'delivery')+':'+Boolean(driver);
- if(map._customerViewKey!==viewKey){showMapPoints(map,positions);map._customerViewKey=viewKey}
+ if(map._customerViewKey!==viewKey){showMapPoints(map,positions,{animate:false});map._customerViewKey=viewKey}
  paintCustomerArrival(map);return true;
 }
 
