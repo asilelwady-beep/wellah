@@ -1046,6 +1046,13 @@ def merchant_shop(db, user_id):
         WHERE a.user_id=? AND m.active=1 AND m.deleted=0''',(user_id,)).fetchone()
 
 
+def create_store_account(db, merchant_id, name, username, password):
+    if db.execute('SELECT 1 FROM users WHERE username=?',(username,)).fetchone():
+        raise ValueError('اسم المستخدم مستخدم بالفعل. اختر اسمًا مختلفًا.')
+    user_id=create_user(db,name,'merchant:'+username,'merchant',password,username)
+    db.execute('INSERT INTO merchant_accounts VALUES (?,?)',(merchant_id,user_id))
+
+
 def store_pickup_code(secret, driver_id):
     digest=hmac.new(secret.encode(),str(driver_id).encode(),hashlib.sha256).hexdigest()
     return f'{int(digest[:12],16)%100000000:08d}'
@@ -2168,8 +2175,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('UPDATE users SET salt=?,password_hash=? WHERE id=?',(salt,digest,existing['user_id']))
                         db.execute('DELETE FROM sessions WHERE user_id=?',(existing['user_id'],))
                     else:
-                        uid=create_user(db,shop['name'],'merchant:'+username,'merchant',password,username)
-                        db.execute('INSERT INTO merchant_accounts VALUES (?,?)',(mid,uid))
+                        create_store_account(db,mid,shop['name'],username,password)
                     db.commit()
                     return self.respond({'ok':True})
                 if path=='/api/store/products':
@@ -2583,7 +2589,17 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('اختر صورة JPEG صالحة بحجم مناسب')
                     if not (2<=len(name)<=70 and 3<=len(address)<=200 and area in AREAS and -90<=lat<=90 and -180<=lon<=180): raise ValueError('بيانات المحل أو موقعه غير صحيحة')
                     if not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1',(category,)).fetchone(): raise ValueError('قسم غير نشط')
-                    db.execute('INSERT INTO merchants(name,category,area,address,lat,lon,image) VALUES (?,?,?,?,?,?,?)',(name,category,area,address,lat,lon,image))
+                    username=str(data.get('store_username') or '').strip()
+                    password=str(data.get('store_password') or '')
+                    if username or password:
+                        username=normalized_username(username)
+                        if not 10<=len(password)<=128: raise ValueError('كلمة مرور المتجر من 10 إلى 128 حرفًا')
+                    merchant_id=db.execute('INSERT INTO merchants(name,category,area,address,lat,lon,image) VALUES (?,?,?,?,?,?,?)',
+                                           (name,category,area,address,lat,lon,image)).lastrowid
+                    if username:
+                        create_store_account(db,merchant_id,name,username,password)
+                    db.commit()
+                    return self.respond({'ok':True,'id':merchant_id,'store_username':username})
                 elif path == '/api/warehouse/setup':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     area=str(data.get('area','')).strip();address=str(data.get('address','')).strip()

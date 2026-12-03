@@ -106,3 +106,25 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(app.request(self.store_user, catalog)[1]['items'], [])
         order = next(o for o in app.request(app.owner, '/api/state')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
+
+    def test_owner_creates_shop_and_login_atomically(self):
+        app = self.app
+        route = '/api/merchant/create'
+        details = {
+            'name': 'New Restaurant', 'category': 'مطاعم', 'area': server.AREAS[0],
+            'address': 'New pickup point', 'lat': 29.85, 'lon': 31.27,
+            'store_username': 'newrestaurant', 'store_password': 'test-password-only',
+        }
+        self.assertEqual(app.request(app.customer, route, details)[0], 403)
+        result = app.post(app.owner, route, details)
+        self.assertEqual(result['store_username'], 'newrestaurant')
+        login = app.post(0, '/api/login', {
+            'phone': 'newrestaurant', 'password': 'test-password-only', 'expected_role': 'merchant',
+        })
+        self.assertEqual(login['role'], 'merchant')
+        self.assertEqual(app.request(login['token'], '/api/store/orders')[1]['shop'], 'New Restaurant')
+        self.assertEqual(app.request(app.owner, route, dict(details, name='Duplicate Account'))[0], 400)
+        self.assertEqual(app.request(app.owner, route, dict(details, name='Missing Password', store_password=''))[0], 400)
+        with server.connect() as db:
+            names = {row['name'] for row in db.execute("SELECT name FROM merchants WHERE name IN ('Duplicate Account','Missing Password')")}
+            self.assertFalse(names)
