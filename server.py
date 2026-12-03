@@ -2201,7 +2201,10 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('DELETE FROM sessions WHERE token_hash=?',(previous_digest,))
                         self.set_session_cookie(STORE_COOKIE_NAME,token,STORE_SESSION_SECONDS)
                         db.commit()
-                        return self.respond({'cookie_session':True,'role':u['role']})
+                        result={'cookie_session':True,'role':u['role']}
+                        if data.get('remember_session') is True:
+                            result['remember_token']=token
+                        return self.respond(result)
                     return self.respond({'token':token,'role':u['role']})
                 user=actor
                 if not user: return self.respond({'error':'سجل الدخول أولًا'},401)
@@ -2536,6 +2539,8 @@ class Handler(BaseHTTPRequestHandler):
                     cookie_session = SESSION_COOKIES.get(self.headers.get('Authorization', '').removeprefix('Bearer '))
                     if cookie_session:
                         self.set_session_cookie(cookie_session[0],'',0)
+                    elif user['role']=='merchant':
+                        self.set_session_cookie(STORE_COOKIE_NAME,'',0)
                     db.commit()
                     return self.respond({'ok':True})
                 if path == '/api/driver/photo':

@@ -19,7 +19,7 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 </style>
 </head>
 <body>
-<header><h1>ولعه للمتاجر</h1><button id="logout" hidden>خروج</button></header>
+<header><h1>ولعه للمتاجر</h1><button id="logout" hidden>تسجيل خروج</button></header>
 <p id="message" role="status">جاري فتح حساب المتجر…</p>
 <form id="login" hidden>
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
@@ -60,6 +60,29 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 const byId=id=>document.getElementById(id);
 const login=byId('login'), dashboard=byId('dashboard'), orders=byId('orders');
 const sessionMarker='wallaha-store-cookie';
+let savedSession='', sessionReady=false, sessionRemoval=Promise.resolve();
+const sessionDB=new Promise(resolve=>{
+  try{
+    const open=indexedDB.open('walla3ha-store',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('session');
+    open.onsuccess=()=>resolve(open.result);
+    open.onerror=open.onblocked=()=>resolve(null);
+  }catch{resolve(null)}
+});
+async function rememberSession(value){
+  const db=await sessionDB;
+  if(!db)return '';
+  return new Promise(resolve=>{
+    const reading=value===undefined;
+    try{
+      const transaction=reading?db.transaction('session'):db.transaction('session','readwrite',{durability:'strict'});
+      const store=transaction.objectStore('session');
+      const operation=reading?store.get('login'):value?store.put(value,'login'):store.delete('login');
+      transaction.oncomplete=()=>resolve(reading?operation.result||'':value);
+      transaction.onabort=()=>resolve('');
+    }catch{resolve('')}
+  });
+}
 let sessionState='checking', sessionVersion=0, loading=false, snapshot='', signingOut=false;
 const message=value=>{byId('message').textContent=value};
 const catalog=byId('catalog'), products=byId('products'), productForm=byId('product-form');
@@ -106,7 +129,7 @@ async function request(path,data){
   const version=sessionVersion;
   const response=await fetch('/api/'+path,{
     method:data?'POST':'GET',cache:'no-store',
-    headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionMarker},
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+(savedSession||sessionMarker)},
     body:data?JSON.stringify(data):undefined
   });
   const result=await response.json();
@@ -119,7 +142,8 @@ async function request(path,data){
   return result;
 }
 function clearSession(){
-  sessionState='signed-out';sessionVersion++;snapshot='';
+  sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
+  sessionRemoval=rememberSession('');
   heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;byId('logout').hidden=true;
 }
 function node(tag,value){
@@ -169,7 +193,7 @@ function render(data,force){
   byId('history-count').textContent='('+past.length+')';
 }
 async function refresh(force=false){
-  if(sessionState==='signed-out'||loading||signingOut)return;
+  if(!sessionReady||sessionState==='signed-out'||loading||signingOut)return;
   loading=true;
   const session=sessionVersion;
   try{
@@ -247,15 +271,20 @@ login.onsubmit=async event=>{
   button.disabled=true;
   try{
     const credentials=new FormData(login);
-    await request('login',{phone:credentials.get('username'),password:credentials.get('password'),expected_role:'merchant',cookie_session:true});
-    sessionState='checking';sessionVersion++;login.hidden=true;login.reset();await refresh(true);
+    await sessionRemoval;
+    const result=await request('login',{phone:credentials.get('username'),password:credentials.get('password'),expected_role:'merchant',cookie_session:true,remember_session:true});
+    login.reset();
+    savedSession=result.remember_token||'';
+    if(savedSession)await rememberSession(savedSession);
+    sessionState='checking';sessionVersion++;login.hidden=true;await refresh(true);
   }catch(error){message(error.message)}
   finally{button.disabled=false}
 };
 byId('refresh').onclick=()=>refresh(true);
 byId('logout').onclick=async()=>{
+  if(signingOut||!confirm('تسجيل خروج من الحساب؟ هتحتاج تدخل اسم المستخدم وكلمة المرور في المرة الجاية.'))return;
   signingOut=true;
-  try{await request('logout',{});clearSession();message('')}
+  try{await request('logout',{});clearSession();await sessionRemoval;message('')}
   catch(error){
     if(error.status===401){clearSession();message('')}
     else message(error.message);
@@ -264,7 +293,11 @@ byId('logout').onclick=async()=>{
 };
 setInterval(()=>{if(!document.hidden)refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
-refresh(true);
+rememberSession().then(token=>{
+  savedSession=typeof token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(token)?token:'';
+  sessionReady=true;
+  refresh(true);
+});
 </script>
 </body>
 </html>
