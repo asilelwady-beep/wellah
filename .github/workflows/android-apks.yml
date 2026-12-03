@@ -25,7 +25,7 @@ jobs:
         run: gradle :app:assembleCustomerDebug :app:assembleAdminDebug :app:assembleDriverDebug :app:assembleStoreDebug --no-daemon
       - name: Build release packages
         working-directory: android-app
-        run: gradle :app:assembleCustomerRelease :app:assembleAdminRelease :app:assembleDriverRelease --no-daemon
+        run: gradle :app:assembleCustomerRelease :app:assembleAdminRelease :app:assembleDriverRelease :app:assembleStoreRelease --no-daemon
       - name: Build Play Store app bundles
         working-directory: android-app
         run: gradle :app:bundleCustomerRelease :app:bundleDriverRelease --no-daemon
@@ -38,7 +38,7 @@ jobs:
           export SIGN_PASS
           keytool -genkeypair -keystore "$RUNNER_TEMP/wallah.jks" -storepass "$SIGN_PASS" -keypass "$SIGN_PASS" -alias wallah -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Wallah, OU=Android, O=Wallah, C=EG"
           mkdir -p signed-apks
-          for role in customer admin driver; do
+          for role in customer admin driver store; do
             unsigned="android-app/app/build/outputs/apk/$role/release/app-$role-release-unsigned.apk"
             aligned="$RUNNER_TEMP/$role-aligned.apk"
             "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$unsigned" "$aligned"
@@ -66,6 +66,8 @@ jobs:
             adb install signed-apks/wallah-admin-release.apk
             adb install signed-apks/wallah-driver-release.apk
             adb install signed-apks/wallah-customer-release.apk
+            adb install signed-apks/wallah-store-release.apk
+            adb shell am start -W -n com.wallah.store/com.wallah.app.MainActivity
             adb shell am start -n com.wallah.management/com.wallah.app.MainActivity
             adb shell am start -n com.wallah.courier/com.wallah.app.MainActivity
             adb shell am start -n com.wallah.customer/com.wallah.app.MainActivity
