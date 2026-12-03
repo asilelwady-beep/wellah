@@ -190,8 +190,9 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(order['driver_name'], 'Test Driver')
         self.assertEqual(order['picked_up_at'], picked_up_at)
         self.assertTrue(order['delivered_at'])
-        self.assertEqual(order['delivery_fee'], 20)
-        self.assertEqual(order['total'], 60)
+        self.assertNotIn('delivery_fee', order)
+        self.assertNotIn('total', order)
+        self.assertEqual(order['items'][0]['image'], '')
         self.assertNotIn('pickup_qr', order)
         other = app.request(self.other_user, route)[1]
         self.assertEqual(other['orders'], [])
@@ -203,7 +204,9 @@ class StoreHandoffTest(unittest.TestCase):
         with server.connect() as db:
             db.execute("DELETE FROM settings WHERE key='delivery_extra_rate'")
             before = db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()[0]
-        app.post(self.store_user, catalog, {'action': 'add', 'name': 'Test Juice', 'price': '21.50', 'stock': '10'})
+        image = 'data:image/jpeg;base64,/9j/'
+        app.post(self.store_user, catalog, {'action': 'add', 'name': 'Test Juice', 'price': '21.50',
+                                           'stock': '10', 'image': image})
         item = app.request(self.store_user, catalog)[1]['items'][0]
         pid = item['id']
         self.assertEqual(app.request(self.other_user, catalog)[1]['items'], [])
@@ -224,6 +227,7 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertTrue(order['store_preparing'])
         order = next(o for o in app.request(self.store_user, '/api/store/orders')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
+        self.assertEqual(order['items'][0]['image'], image)
         edit = {'action': 'edit', 'id': pid, 'name': 'Orange Juice', 'price': '25.75', 'stock': '9'}
         self.assertEqual(app.request(self.other_user, catalog, edit)[0], 404)
         self.assertEqual(app.request(self.store_user, catalog, dict(edit, stock='-1'))[0], 400)
