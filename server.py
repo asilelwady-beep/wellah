@@ -363,6 +363,11 @@ def init():
         db.execute("CREATE TABLE IF NOT EXISTS banner_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, offers TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO banner_settings VALUES (1,0,'[]')")
         init_banner_images(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS merchant_offers (
+            product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+            merchant_id INTEGER NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+            title TEXT NOT NULL, detail TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
         init_customer_live_sync(db)
 
         if 'featured' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
@@ -1265,8 +1270,8 @@ def init_customer_live_sync(db):
     for action in ('INSERT','UPDATE','DELETE'):
         ref='OLD' if action=='DELETE' else 'NEW'
         db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_products_{action.lower()} AFTER {action} ON products BEGIN UPDATE customer_live_state SET version=version+1 WHERE id=1; INSERT INTO customer_product_changes(product_id,version) VALUES({ref}.id,(SELECT version FROM customer_live_state WHERE id=1)) ON CONFLICT(product_id) DO UPDATE SET version=excluded.version; END")
-        for table in ('categories','merchants','settings','services','area_fees','banner_settings'):
-            extra='' if table=='banner_settings' else ',reload_version=version+1'
+        for table in ('categories','merchants','settings','services','area_fees','banner_settings','merchant_offers'):
+            extra='' if table in ('banner_settings','merchant_offers') else ',reload_version=version+1'
             db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE customer_live_state SET version=version+1{extra} WHERE id=1; END")
 
 
@@ -1404,7 +1409,9 @@ def create_approved_offer_packs(db):
 
 def published_banner_offers(db):
     result = []
-    for item in banner_settings(db)['offers']:
+    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, 1 AS visible, 1 AS merchant_published
+        FROM merchant_offers ORDER BY updated_at DESC, rowid DESC""")
+    for item in merchant_offers + banner_settings(db)['offers']:
         if not item['visible']:
             continue
         offer = {key: item[key] for key in ('title','detail','image') if key in item}
@@ -1420,6 +1427,8 @@ def published_banner_offers(db):
                 and not product['price_pending'] and product['price']>0 and not product['requires_prescription']
                 and category and category['active'] and not category['deleted']
                 and product['category'] not in ('أدوية','صيدلية','صيدليات','الصيدلية'))
+            if item.get('merchant_published') and not available:
+                continue
             offer['purchase'] = {
                 'merchant_id': item['merchant_id'], 'product_id': item.get('product_id',0),
                 'merchant_name': merchant['name'] if merchant else 'متجر غير متاح',
@@ -1731,7 +1740,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ('/api/store/orders','/api/store/products','/api/store/profile'):
+        if path in ('/api/store/orders','/api/store/products','/api/store/profile','/api/store/offers'):
             with connect() as db:
                 user=self.user(db)
                 if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
@@ -1741,6 +1750,10 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith('/profile'):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
+                if path.endswith('/offers'):
+                    return self.respond({'items':rows(db,"""SELECT o.product_id,o.title,o.detail,p.name AS product_name
+                        FROM merchant_offers o JOIN products p ON p.id=o.product_id
+                        WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
                 if path.endswith('/products'):
                     return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active,image FROM products
                         WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
@@ -2201,7 +2214,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -2309,6 +2322,35 @@ class Handler(BaseHTTPRequestHandler):
                     shop=merchant_shop(db,user['id'])
                     if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
                     db.execute('UPDATE merchants SET image=? WHERE id=?',(image,shop['id']))
+                    db.commit()
+                    return self.respond({'ok':True})
+                if path=='/api/store/offers':
+                    if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
+                    db.execute('BEGIN IMMEDIATE')
+                    shop=merchant_shop(db,user['id'])
+                    if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                    pid=data.get('product_id')
+                    if type(pid) is not int or not 0<pid<2**63:
+                        raise ValueError('اختر منتجًا من المحل')
+                    action=data.get('action')
+                    if action=='remove':
+                        db.execute('DELETE FROM merchant_offers WHERE merchant_id=? AND product_id=?',(shop['id'],pid))
+                    elif action=='save':
+                        title,detail=data.get('title'),data.get('detail','')
+                        if not isinstance(title,str) or not 1<=len(title.strip())<=80 or not isinstance(detail,str) or len(detail.strip())>180:
+                            raise ValueError('اكتب عنوانًا حتى ٨٠ حرفًا ووصفًا حتى ١٨٠ حرفًا')
+                        product=db.execute("""SELECT p.category FROM products p JOIN categories c ON c.name=p.category
+                            WHERE p.id=? AND p.merchant_id=? AND NOT p.deleted AND p.active AND p.stock>0
+                            AND p.price>0 AND NOT p.price_pending AND NOT p.requires_prescription
+                            AND c.active AND NOT c.deleted""",(pid,shop['id'])).fetchone()
+                        if not product or product['category'] in HEALTH_CATEGORIES or shop['category'] in HEALTH_CATEGORIES:
+                            raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
+                        db.execute("""INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at)
+                            VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET
+                            merchant_id=excluded.merchant_id,title=excluded.title,detail=excluded.detail,updated_at=excluded.updated_at""",
+                            (pid,shop['id'],title.strip(),detail.strip(),now()))
+                    else:
+                        raise ValueError('إجراء العرض غير معروف')
                     db.commit()
                     return self.respond({'ok':True})
                 if path=='/api/store/products':
