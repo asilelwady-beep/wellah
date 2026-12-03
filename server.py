@@ -1689,7 +1689,7 @@ class Handler(BaseHTTPRequestHandler):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
                 if path.endswith('/products'):
-                    return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active FROM products
+                    return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active,image FROM products
                         WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
                 db.execute('BEGIN')
                 orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,

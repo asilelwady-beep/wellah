@@ -4,34 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ولعه للمتاجر</title>
+<meta name="theme-color" content="#e95716">
 <style>
-:root{font:17px system-ui,sans-serif;color:#22251e;background:#f4f3ed}
-body{max-width:38rem;margin:auto;padding:1rem}
-header,.actions{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
-header{border-bottom:1px solid #d9dbcd;margin-bottom:1rem}
-h1{font-size:1.6rem} h2{font-size:1.15rem} article,form#login{background:white;border:1px solid #dedfd3;border-radius:14px;padding:1rem;margin-bottom:.75rem}
-label{display:grid;gap:.35rem;margin-block:.7rem}
-input,button{font:inherit;border:1px solid #939985;border-radius:8px;padding:.6rem}
-button{color:white;background:#36503a;border-color:#36503a;cursor:pointer}
-.wallet{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem}.wallet p{margin:.2rem 0}.wallet strong{display:block;font-size:1.4rem} summary{cursor:pointer;padding:.7rem 0}.muted{color:#565d50}.actions{flex-wrap:wrap}
-button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
-.code{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}.code label{margin:0}.code input{width:9rem}
-[hidden]{display:none!important}
-#profile-toggle{width:100%;margin-bottom:.7rem;display:flex;align-items:center;text-align:start;gap:.75rem;background:#fff;color:#22251e;border-color:#dedfd3;padding:.7rem;border-radius:14px}
-#profile-toggle .caption{display:block;color:#565d50;font-size:.85rem;margin-top:.2rem}
-.profile-avatar{position:relative;display:grid;place-items:center;width:3rem;height:3rem;flex:none;overflow:hidden;border-radius:50%;background:#e0eadb;color:#36503a;font-weight:700}
-.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.profile-arrow{margin-inline-start:auto;color:#36503a}.profile-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}
-.profile-nav button{background:#ecf2e9;color:#2a432f;border-color:#c8d8c5;font-size:.9rem}
-#profile-settings{background:white;border:1px solid #dedfd3;border-radius:14px;padding:0 1rem 1rem;margin-bottom:.75rem}
-#profile-settings:not([open]){padding-bottom:0}
-#shop-info{margin-top:0;overflow-wrap:anywhere}#photo-form input{max-width:100%;box-sizing:border-box}
+:root {
+  color-scheme: light;
+  font: 16px/1.55 system-ui, Tahoma, sans-serif;
+  --ink: #27211e;
+  --muted: #6f6159;
+  --orange: #b83a11;
+  --orange-dark: #8f2d0e;
+  --orange-light: #fff0e7;
+  --line: #ecdcd1;
+  --white: #fff;
+  color: var(--ink);
+  background: #fff9f5;
+}
+* { box-sizing: border-box }
+body { max-width: 67rem; margin: auto; padding: 0 clamp(.9rem, 4vw, 2rem) 2rem }
+[hidden] { display: none !important }
+header {
+  display: flex; align-items: center; gap: .75rem; min-height: 76px;
+  border-bottom: 1px solid var(--line); margin-bottom: 1rem;
+}
+.brand-mark { width: 48px; height: 48px; flex: none; border-radius: 15px; box-shadow: 0 6px 14px #9d310c26 }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 1.2rem; letter-spacing: -.02em }
+h2 { font-size: 1.13rem }
+h3 { font-size: 1rem }
+h2, details { scroll-margin-block-start: 1rem }
+article, details, #login {
+  background: var(--white); border: 1px solid var(--line); border-radius: 18px;
+  padding: 1rem; margin-bottom: .8rem;
+}
+#login { max-width: 27rem; margin: 2rem auto; padding: 1.35rem }
+#login h2 { font-size: 1.44rem; margin-bottom: .6rem }
+#login button { width: 100%; margin-top: .35rem }
+label { display: grid; gap: .35rem; margin-block: .65rem; font-weight: 650 }
+input, button { font: inherit; border: 1px solid var(--line); border-radius: 11px; min-height: 44px; padding: .52rem .68rem }
+input { width: 100%; color: var(--ink); background: #fffdfa }
+button { color: white; background: var(--orange); border-color: transparent; cursor: pointer; font-weight: 700 }
+button:hover { background: var(--orange-dark) }
+button:disabled { opacity: .65; cursor: wait }
+:where(button,input,summary):focus-visible { outline: 3px solid #d75824; outline-offset: 3px }
+.actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem }
+.wallet-card { background: linear-gradient(130deg, #a93010, #c54817); color: white; border-color: transparent; padding: 1.15rem }
+.wallet { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .6rem; margin: .8rem 0 }
+.wallet p { font-size: .86rem; border-radius: 12px; background: #681e1138; padding: .72rem }
+.wallet strong { display: block; font-size: clamp(1.22rem, 4.9vw, 1.7rem); margin-top: .18rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.wallet-card .muted { color: #fff5ec }
+summary { cursor: pointer; font-weight: 750; min-height: 36px; padding: .25rem 0 }
+.muted { color: var(--muted); font-size: .89rem }
+#message, #photo-status, #product-status { color: var(--orange-dark); margin-block: .45rem }
+#message:empty, #photo-status:empty, #product-status:empty { display: none }
+li { margin: .25rem 0 }
+.code { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end }
+.code label { margin: 0 }
+.code input { width: 9rem; max-width: 100% }
+#profile-toggle {
+  width: 100%; margin-bottom: .8rem; display: flex; align-items: center;
+  text-align: start; gap: .8rem; background: var(--white); color: var(--ink);
+  border: 1px solid var(--line); padding: .8rem; border-radius: 18px;
+}
+#shop { overflow-wrap: anywhere }
+#profile-toggle .caption { display: block; color: var(--muted); font-size: .83rem; margin-top: .15rem }
+.profile-avatar {
+  position: relative; display: grid; place-items: center; width: 3.25rem; height: 3.25rem;
+  flex: none; overflow: hidden; border-radius: 14px; background: var(--orange-light);
+  color: var(--orange-dark); font-weight: 800; font-size: 1.3rem;
+}
+.profile-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.profile-arrow { margin-inline-start: auto; color: var(--orange); font-size: 1.3rem }
+#profile-toggle[aria-expanded="true"] .profile-arrow { transform: rotate(180deg) }
+.profile-nav { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem }
+.profile-nav button, .secondary { background: var(--orange-light); color: var(--orange-dark); border-color: #f1d7c5; font-size: .89rem }
+.profile-nav button:hover, .secondary:hover { background: #ffdfcb }
+#shop-info { margin-top: .35rem; overflow-wrap: anywhere }
+#photo-form input { max-width: 100% }
+#order-heading { margin: 1.1rem 0 .65rem }
+#orders article p, #past-orders article p { margin-block: .24rem }
+.order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
+#product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
+.product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
+.product-fields label:first-child { grid-column: 1 / -1 }
+#products { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .7rem }
+.product-card { display: flex; flex-direction: column; margin: 0; padding: .7rem; min-width: 0; box-shadow: 0 4px 16px #7140220b }
+.product-media { display: grid; position: relative; place-items: center; min-height: 116px; aspect-ratio: 16 / 7; overflow: hidden; border-radius: 11px; background: #fff1e8 }
+.product-media img { position: absolute; width: 100%; height: 100%; object-fit: contain; background: #fff }
+.product-placeholder { width: 42px; height: 42px; color: #b34f28 }
+.product-card h3 { margin-block: .65rem .3rem; overflow-wrap: anywhere }
+.product-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .7rem; justify-content: space-between; margin-bottom: .55rem }
+.product-price { color: var(--orange-dark); font-size: 1.12rem; font-weight: 800 }
+.product-status { font-size: .78rem; font-weight: 700; color: #286044; background: #e7f4e9; border-radius: 6px; padding: .14rem .32rem }
+.product-status.is-hidden { color: #6c5140; background: #f3ece5 }
+.product-card .actions { margin-top: auto; justify-content: flex-start; border-top: 1px solid var(--line); padding-top: .6rem }
+.product-card .actions button { font-size: .85rem }
+.product-card .danger, #logout { background: #fff; color: #a32527; border-color: #ecd3d1 }
+.product-card .danger:hover, #logout:hover { background: #fae5e3 }
+@media (min-width: 44rem) {
+  .wallet-card { padding: 1.35rem }
+  .product-fields { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)) }
+  .product-fields label:first-child { grid-column: auto }
+}
 </style>
 </head>
 <body>
-<header><h1>ولعه للمتاجر</h1></header>
+<header><svg class="brand-mark" aria-hidden="true" viewBox="0 0 108 108"><defs><linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ff8035"/><stop offset="1" stop-color="#c63511"/></linearGradient></defs><rect width="108" height="108" fill="url(#brand)"/><path fill="#fff" d="M30 47h48l-3 29a8 8 0 0 1-8 7H41a8 8 0 0 1-8-7zM40 44v-4a14 14 0 0 1 28 0v4h-6v-4a8 8 0 0 0-16 0v4z"/><path fill="#dc4818" d="M57 52c1 6 7 8 7 14a10 10 0 0 1-20 0c0-4 3-7 5-9 0 3 2 5 3 5 3-3 5-6 5-10z"/></svg><h1>ولعه للمتاجر</h1></header>
 <p id="message" role="status">جاري فتح حساب المتجر…</p>
 <form id="login" hidden>
+<h2>تسجيل الدخول</h2>
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
 <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
 <button>دخول</button>
@@ -49,7 +129,7 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 <button type="button" data-section="catalog">المنتجات</button>
 <button type="button" data-section="profile-settings">إعدادات الحساب</button>
 </nav>
-<article aria-labelledby="wallet-title">
+<article class="wallet-card" aria-labelledby="wallet-title">
 <h2 id="wallet-title">محفظة المتجر</h2>
 <div class="wallet">
 <p>رصيد الطلبات المسلّمة<strong id="balance"></strong></p>
@@ -68,7 +148,7 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 <div class="actions"><button id="sound">تفعيل صوت الطلبات</button><button id="logout">تسجيل خروج</button></div>
 </details>
 </section>
-<div class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh">تحديث</button></div>
+<div id="order-heading" class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh" class="secondary">تحديث</button></div>
 <section id="orders" aria-label="طلبات المتجر"></section>
 <details id="history">
 <summary>الطلبات السابقة <span id="history-count"></span></summary>
@@ -77,12 +157,15 @@ button:disabled{opacity:.6} #message{color:#853521} li{margin:.3rem 0}
 <details id="catalog">
 <summary>إعدادات المتجر وإدارة المنتجات</summary>
 <form id="product-form">
+<div class="product-fields">
 <label>اسم المنتج<input name="name" required maxlength="160"></label>
 <label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
 <label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+</div>
 <button id="save-product">إضافة المنتج</button>
-<button type="button" id="cancel-edit" hidden>إلغاء التعديل</button>
+<button type="button" class="secondary" id="cancel-edit" hidden>إلغاء التعديل</button>
 </form>
+<p id="product-status" role="status"></p>
 <section id="products" aria-label="منتجات المتجر"></section>
 </details>
 </main>
@@ -183,6 +266,7 @@ photoForm.onsubmit=async event=>{
   }
   finally{URL.revokeObjectURL(url);button.disabled=false}
 };
+const number=new Intl.NumberFormat('ar-EG');
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
 const dateTime=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const finalStatuses=new Set(['delivered','cancelled','returned']);
@@ -240,7 +324,7 @@ async function request(path,data){
 function clearSession(){
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
-  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;showProfile(true);byId('profile-settings').open=false;byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
+  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();catalog.open=false;login.hidden=false;dashboard.hidden=true;showProfile(true);byId('profile-settings').open=false;byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -258,7 +342,9 @@ function render(data,force){
   for(const order of data.orders){
     const card=node('article'), items=node('ul');
     const stage=order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
-    card.append(node('h2','طلب #'+order.id),node('p',stage||'جاري متابعة الطلب'),
+    const status=node('p',stage||'جاري متابعة الطلب');
+    status.className='order-status';
+    card.append(node('h2','طلب #'+order.id),status,
       node('p','قيمة المنتجات '+money.format(order.products_cents/100)+' · الشحن '+money.format(order.delivery_fee)),
       node('p','الإجمالي على العميل '+money.format(order.total)),
       node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
@@ -328,11 +414,31 @@ async function loadProducts(){
   if(sessionState!=='signed-in'||session!==sessionVersion)return;
   const cards=data.items.map(product=>{
     const card=node('article'), actions=node('div');
+    card.className='product-card';
     actions.className='actions';
-    card.append(node('h2',product.name),node('p',product.price+' جنيه · الكمية '+product.stock));
+    const media=node('div');
+    media.className='product-media';
+    media.setAttribute('aria-hidden','true');
+    media.innerHTML='<svg class="product-placeholder" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"><path d="m8 15 16-8 16 8v18l-16 8-16-8zm0 0 16 8 16-8M24 23v18M16 11l16 8"/></svg>';
+    if(typeof product.image==='string'&&/^(?:\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(product.image)){
+      const image=node('img');
+      image.alt='';image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer';
+      image.style.visibility='hidden';
+      image.onload=()=>{image.style.visibility='visible'};
+      image.src=product.image;media.append(image);
+    }
+    const meta=node('div'), price=node('strong',money.format(product.price));
+    meta.className='product-meta';price.className='product-price';
+    const status=node('span',product.active?'معروض':'مخفي');
+    status.className='product-status'+(product.active?'':' is-hidden');
+    const stock=node('span',product.stock?'المخزون '+number.format(product.stock):'نفد المخزون');
+    stock.className='muted';
+    meta.append(price,status,stock);
+    card.append(media,node('h3',product.name),meta);
     const visibility=node('button',product.active?'إخفاء المنتج':'نشر المنتج');
     const archive=node('button','حذف المنتج');
     const edit=node('button','تعديل المنتج');
+    visibility.className='secondary';archive.className='danger';
     edit.onclick=()=>{
       editingProduct=product.id;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
@@ -355,8 +461,8 @@ async function updateProduct(button,data){
     await request('store/products',data);
     if(data.action==='add'||data.action==='edit'||(data.action==='archive'&&data.id===editingProduct))resetProductForm();
     await loadProducts();
-    message('تم حفظ التغيير.');
-  }catch(error){message(error.message)}
+    byId('product-status').textContent='تم حفظ التغيير.';
+  }catch(error){byId('product-status').textContent=error.message}
   finally{button.disabled=false}
 }
 catalog.ontoggle=()=>{if(catalog.open)loadProducts().catch(error=>message(error.message))};
