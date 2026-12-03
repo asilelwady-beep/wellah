@@ -1086,7 +1086,8 @@ def store_item_cents(amount):
 
 def store_replacement(db, order, item, product_id=None):
     sql='''SELECT * FROM products WHERE merchant_id=? AND id<>? AND active=1
-        AND deleted=0 AND price_pending=0 AND price>0 AND stock>0 AND NOT requires_prescription'''
+        AND deleted=0 AND price_pending=0 AND price>0 AND stock>0 AND NOT requires_prescription
+        AND EXISTS (SELECT 1 FROM categories c WHERE c.name=products.category AND c.active=1 AND c.deleted=0)'''
     args=[order['merchant_id'],item['product_id']]
     if product_id is not None:
         sql+=' AND id=?'
