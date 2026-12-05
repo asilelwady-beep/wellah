@@ -83,7 +83,7 @@ li { margin: .25rem 0 }
 #dashboard { padding-bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)) }
 .bottom-nav {
   position: fixed; z-index: 3; inset-inline: 0; bottom: 0; margin-inline: auto;
-  max-width: 67rem; display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+  max-width: 67rem; display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
   gap: .3rem; padding: .45rem .55rem calc(.45rem + env(safe-area-inset-bottom, 0px));
   background: #fffdfb; border-top: 1px solid var(--line); box-shadow: 0 -5px 24px #43250f12;
 }
@@ -93,7 +93,9 @@ li { margin: .25rem 0 }
 #shop-info { margin-top: .35rem; overflow-wrap: anywhere }
 #photo-form input { max-width: 100% }
 #order-heading { margin: .3rem 0 .7rem }
-#orders article p, #past-orders article p { margin-block: .24rem }
+#history-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-block: .75rem }
+#history-filters button[aria-pressed="true"] { background: var(--orange-light); color: var(--orange-dark); border-color: currentColor }
+#orders article p, #history-screen article p { margin-block: .24rem }
 .order-items { list-style: none; padding: 0 }
 .order-item { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding-block: .4rem; border-block-start: 1px solid var(--line) }
 .order-item-photo { width: 3.5rem; height: 3.5rem; flex: none; object-fit: contain; border-radius: .5rem; background: white }
@@ -165,12 +167,17 @@ li { margin: .25rem 0 }
 <span><strong id="shop"></strong><span class="caption">ملف المحل</span></span><span class="profile-arrow" aria-hidden="true">‹</span>
 </button>
 <section id="orders-screen" aria-labelledby="orders-title">
-<div id="order-heading" class="actions"><h2 id="orders-title">طلبات المتجر</h2><button id="refresh" class="secondary">تحديث</button></div>
+<div id="order-heading" class="actions"><h2 id="orders-title">الطلبات الحالية</h2><button id="refresh" class="secondary">تحديث</button></div>
 <section id="orders" aria-label="طلبات المتجر"></section>
-<details id="history">
-<summary>الطلبات السابقة <span id="history-count"></span></summary>
-<section id="past-orders" aria-label="الطلبات السابقة"></section>
-</details>
+</section>
+<section id="history-screen" aria-labelledby="history-title" hidden>
+<h2 id="history-title">سجل الطلبات</h2>
+<div id="history-filters" role="group" aria-label="حالة الطلبات السابقة">
+<button type="button" class="secondary" data-history="delivered" aria-controls="delivered-orders" aria-pressed="true">المسلّمة <span></span></button>
+<button type="button" class="secondary" data-history="cancelled" aria-controls="cancelled-orders" aria-pressed="false">الملغية <span></span></button>
+</div>
+<section id="delivered-orders" aria-label="الطلبات المسلّمة"></section>
+<section id="cancelled-orders" aria-label="الطلبات الملغية وغير المسلّمة" hidden></section>
 </section>
 <section id="products-screen" hidden>
 <details class="panel" id="store-offers">
@@ -234,7 +241,8 @@ li { margin: .25rem 0 }
 </section>
 </section>
 <nav class="bottom-nav" aria-label="أقسام المتجر">
-<button type="button" class="nav-button" data-screen="orders" aria-controls="orders-screen" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>الطلبات</span></button>
+<button type="button" class="nav-button" data-screen="orders" aria-controls="orders-screen" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>الرئيسية</span></button>
+<button type="button" class="nav-button" data-screen="history" aria-controls="history-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>السجل</span></button>
 <button type="button" class="nav-button" data-screen="products" aria-controls="products-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-4 8 4v8l-8 4-8-4zm0 0 8 4 8-4m-8 4v8"/></svg><span>المنتجات</span></button>
 <button type="button" class="nav-button" data-screen="wallet" aria-controls="wallet-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15v12H4zm0 0 12-3v3m4 5h-5v3h5"/></svg><span>المحفظة</span></button>
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
@@ -294,7 +302,8 @@ async function rememberSession(value){
 let sessionState='checking', sessionVersion=0, loading=false, snapshot='', signingOut=false;
 const message=value=>{byId('message').textContent=value};
 const products=byId('products'), productForm=byId('product-form');
-const pastOrders=byId('past-orders');
+const deliveredOrders=byId('delivered-orders'), cancelledOrders=byId('cancelled-orders');
+const historyButtons=[...byId('history-filters').querySelectorAll('button')];
 const profileToggle=byId('profile-toggle'), shopPhoto=byId('shop-photo');
 const photoForm=byId('photo-form'), photoStatus=byId('photo-status');
 let profileRevision=0;
@@ -398,6 +407,14 @@ function showScreen(screen, navigate=true){
 }
 for(const button of navButtons)button.onclick=()=>showScreen(button.dataset.screen);
 profileToggle.onclick=()=>showScreen('account');
+function showHistory(status){
+  for(const button of historyButtons){
+    const active=button.dataset.history===status;
+    button.setAttribute('aria-pressed',String(active));
+    byId(button.getAttribute('aria-controls')).hidden=!active;
+  }
+}
+for(const button of historyButtons)button.onclick=()=>showHistory(button.dataset.history);
 function filterProducts(){
   const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
   let matches=0;
@@ -498,7 +515,7 @@ photoForm.onsubmit=async event=>{
 const number=new Intl.NumberFormat('ar-EG');
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
 const dateTime=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
-const finalStatuses=new Set(['delivered','cancelled','returned']);
+const cancelledStatuses=new Set(['cancelled','returned','delivery_failed']);
 const statusLabels={new:'طلب جديد للتجهيز',awaiting_driver:'بانتظار الطيار',offered:'جاري تعيين الطيار',
   assigned:'الطيار في الطريق للمحل',ready:'جاهز للاستلام',picked_up:'استلم الطيار الطلب',
   on_way:'استلم الطيار الطلب · في الطريق للتسليم',delivered:'تم التسليم للعميل',
@@ -561,7 +578,10 @@ function clearSession(){
   offerPanel.open=false;storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
-  heardOrders=null;orders.replaceChildren();pastOrders.replaceChildren();byId('history').open=false;products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
+  heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
+  for(const button of historyButtons)button.querySelector('span').textContent='';
+  showHistory('delivered');
+  products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -575,7 +595,7 @@ function render(data,force){
   byId('shop-initial').textContent=Array.from(data.shop.trim()).slice(0,1).join('');
   byId('balance').textContent=money.format(data.wallet.balance_cents/100);
   byId('pending').textContent=money.format(data.wallet.pending_cents/100);
-  const current=[], past=[];
+  const current=[], delivered=[], cancelled=[];
   for(const order of data.orders){
     const card=node('article'), items=node('ul');
     items.className='order-items';
@@ -628,11 +648,15 @@ function render(data,force){
       img.style.cssText='display:block;max-width:100%;height:auto;background:white';
       card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
     }
-    (finalStatuses.has(order.status)?past:current).push(card);
+    if(order.status==='delivered')delivered.push(card);
+    else if(cancelledStatuses.has(order.status))cancelled.push(card);
+    else current.push(card);
   }
   orders.replaceChildren(...(current.length?current:[node('p','مفيش طلبات جارية.')]));
-  pastOrders.replaceChildren(...(past.length?past:[node('p','مفيش طلبات سابقة.')]));
-  byId('history-count').textContent='('+past.length+')';
+  deliveredOrders.replaceChildren(...(delivered.length?delivered:[node('p','مفيش طلبات مسلّمة.')]));
+  cancelledOrders.replaceChildren(...(cancelled.length?cancelled:[node('p','مفيش طلبات ملغية أو غير مسلّمة.')]));
+  historyButtons[0].querySelector('span').textContent='('+delivered.length+')';
+  historyButtons[1].querySelector('span').textContent='('+cancelled.length+')';
 }
 async function refresh(force=false){
   if(!sessionReady||sessionState==='signed-out'||loading||signingOut)return;
