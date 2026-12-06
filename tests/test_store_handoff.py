@@ -1,10 +1,13 @@
 import base64
 import hashlib
+import json
+from threading import Thread
 import time
 import unittest
 from http.cookies import SimpleCookie
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 import server
 import test_trip_proximity as fixtures
@@ -107,7 +110,7 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(app.request(self.store_user,selected_path,selected),[200,selected])
         settings = app.request(self.store_user,selected_path)[1]
         self.assertEqual(settings['product_ids'],[product_id])
-        self.assertEqual({p['id'] for p in settings['products']},{product_id,unselected_id})
+        self.assertEqual({p['id'] for p in settings['items']},{product_id,unselected_id})
         catalog = app.request(app.customer,compact)[1]
         prices = {p['id']:p['price'] for p in catalog['products']}
         self.assertEqual([prices[pid] for pid in (product_id,unselected_id,other_id)],[91.13,101.25,101.25])
@@ -130,6 +133,37 @@ class StoreHandoffTest(unittest.TestCase):
         restored = app.request(app.customer,compact)[1]
         self.assertEqual(next(p['price'] for p in restored['products'] if p['id']==product_id),101.25)
         self.assertFalse(any(o.get('purchase',{}).get('merchant_id')==self.store for o in restored['banner_offers']))
+
+    def test_discount_screen_load_and_save_through_http(self):
+        with server.connect() as db:
+            product_id = db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id)
+                VALUES('Test Oil','سوبر ماركت',100,3,1,?)""", (self.store,)).lastrowid
+
+        class QuietHandler(server.Handler):
+            def log_message(self, *_args):
+                pass
+
+        with server.ThreadingHTTPServer(('127.0.0.1', 0), QuietHandler) as http:
+            thread = Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            def request(data=None):
+                url = f'http://127.0.0.1:{http.server_port}/api/store/discounts'
+                body = json.dumps(data).encode() if data is not None else None
+                req = Request(url, data=body, headers={'Authorization': f'Bearer {self.store_user}',
+                                                      'Content-Type': 'application/json'})
+                with urlopen(req, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                    return json.load(response)
+            try:
+                self.assertEqual(request(), {'percent':0, 'product_ids':None,
+                                             'items':[{'id':product_id,'name':'Test Oil'}]})
+                self.assertEqual(request({'percent':5,'product_ids':[product_id]}),
+                                 {'percent':5,'product_ids':[product_id]})
+                self.assertEqual(request()['percent'], 5)
+                self.assertEqual(request({'percent':0}), {'percent':0,'product_ids':None})
+            finally:
+                http.shutdown()
+                thread.join(5)
 
     def test_store_cookie_persists_and_logout_revokes_it(self):
         def request(path, data=None, cookie=''):

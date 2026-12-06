@@ -1852,7 +1852,7 @@ class Handler(BaseHTTPRequestHandler):
                     ids=shop['product_discount_ids']
                     return self.respond({'percent':shop['product_discount_percent'],
                         'product_ids':json.loads(ids) if ids is not None else None,
-                        'products':store_discount_products(db,shop['id'])})
+                        'items':store_discount_products(db,shop['id'])})
                 if path.endswith('/offers'):
                     return self.respond({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
                         FROM merchant_offers o JOIN products p ON p.id=o.product_id
