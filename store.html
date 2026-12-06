@@ -142,24 +142,34 @@ li { margin: .25rem 0 }
   .product-fields { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)) }
   .product-fields label:first-child { grid-column: auto }
 }
-.stock-dialog {
+.store-confirm {
   width: min(27rem, calc(100% - 2rem)); max-height: calc(100% - 2rem);
-  padding: 1.25rem; border: 1px solid var(--line); border-radius: 22px;
-  background: var(--white); color: var(--ink); box-shadow: 0 18px 55px #40201238;
+  margin: auto; padding: clamp(1rem, 5vw, 1.5rem); border: 1px solid var(--line);
+  border-radius: 24px; background: var(--white); color: var(--ink);
+  box-shadow: 0 22px 68px #4020124d; overflow: auto;
 }
-.stock-dialog::backdrop { background: #2d1b15a6 }
-.stock-dialog-symbol {
-  display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: .65rem;
-  border-radius: 13px; background: var(--orange-light); color: var(--orange-dark);
-  font-size: 1.3rem; font-weight: 800;
+.store-confirm::backdrop { background: #2d1b1599 }
+.store-confirm-icon {
+  display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: .8rem;
+  border-radius: 15px; background: var(--orange-light); color: var(--orange-dark);
 }
-.stock-dialog p { margin-top: .55rem; color: var(--muted) }
-.stock-dialog .stock-item {
+.store-confirm-icon svg { width: 24px; height: 24px }
+.store-confirm h2 { font-size: 1.28rem }
+.store-confirm p { margin-top: .55rem; color: var(--muted); overflow-wrap: anywhere }
+.store-confirm .store-confirm-subject {
   padding: .7rem .85rem; border-radius: 12px; background: var(--orange-light);
-  color: var(--ink); font-weight: 700; overflow-wrap: anywhere;
+  color: var(--ink); font-weight: 700;
 }
-.stock-dialog .actions { display: flex; gap: .55rem; margin-top: 1rem }
-.stock-dialog .actions button { flex: 1 1 auto }
+.store-confirm .actions {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr));
+  gap: .55rem; margin-top: 1.15rem;
+}
+.store-confirm .actions button { font-size: .95rem; min-height: 46px }
+.store-confirm [value="cancel"] { background: #fff9f5; color: var(--orange-dark); border-color: var(--line) }
+.store-confirm [value="cancel"]:hover { background: var(--orange-light) }
+.store-confirm[data-tone="danger"] .store-confirm-icon { background: #fcecea; color: #a32527 }
+.store-confirm[data-tone="danger"] [value="confirm"] { background: #a32527 }
+.store-confirm[data-tone="danger"] [value="confirm"]:hover { background: #861d1f }
 </style>
 </head>
 <body>
@@ -286,31 +296,54 @@ li { margin: .25rem 0 }
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
 </nav>
 </main>
-<dialog id="stock-dialog" class="stock-dialog" aria-labelledby="stock-title" aria-describedby="stock-item stock-note">
-  <form id="stock-confirmation">
-    <span class="stock-dialog-symbol" aria-hidden="true">!</span>
-    <h2 id="stock-title">الإبلاغ عن صنف غير متوفر</h2>
-    <p class="stock-item" id="stock-item"></p>
-    <p id="stock-note">هنبلغ العميل عشان يختار بديل من متجرك أو يحذف الصنف.</p>
+<dialog id="store-confirm" class="store-confirm" aria-labelledby="store-confirm-title" aria-describedby="store-confirm-subject store-confirm-note">
+  <form method="dialog">
+    <span class="store-confirm-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 3.5h.01"/>
+      </svg>
+    </span>
+    <h2 id="store-confirm-title"></h2>
+    <p class="store-confirm-subject" id="store-confirm-subject" dir="auto" hidden></p>
+    <p id="store-confirm-note"></p>
     <div class="actions">
-      <button type="submit">إبلاغ العميل</button>
-      <button type="button" class="secondary" id="stock-cancel" autofocus>رجوع</button>
+      <button type="submit" value="confirm" id="store-confirm-action"></button>
+      <button type="submit" value="cancel" autofocus>إلغاء</button>
     </div>
   </form>
 </dialog>
 <script src="/vendor/qrcode.js"></script>
 <script>
 const byId=id=>document.getElementById(id);
-const stockDialog=byId('stock-dialog');
-byId('stock-cancel').onclick=()=>stockDialog.close();
-function confirmUnavailable(button,order,item){
-  byId('stock-item').textContent=item.name;
-  byId('stock-confirmation').onsubmit=event=>{
-    event.preventDefault();
-    stockDialog.close();
-    void mutate(button,'store/unavailable',{id:order.id,item_id:item.item_id});
-  };
-  stockDialog.showModal();
+const storeConfirmDialog=byId('store-confirm');
+let storeConfirmationPending=false;
+function confirmStoreAction({title,subject='',note,action,tone='default'}){
+  if(storeConfirmationPending)return Promise.resolve(false);
+  storeConfirmationPending=true;
+  const session=sessionVersion;
+  storeConfirmDialog.returnValue='';
+  storeConfirmDialog.dataset.tone=tone;
+  byId('store-confirm-title').textContent=title;
+  const subjectField=byId('store-confirm-subject');
+  subjectField.textContent=subject;
+  subjectField.hidden=!subject;
+  byId('store-confirm-note').textContent=note;
+  byId('store-confirm-action').textContent=action;
+  return new Promise(resolve=>{
+    storeConfirmDialog.addEventListener('close',()=>{
+      storeConfirmationPending=false;
+      resolve(storeConfirmDialog.returnValue==='confirm'&&session===sessionVersion);
+    },{once:true});
+    storeConfirmDialog.showModal();
+  });
+}
+async function confirmUnavailable(button,order,item){
+  if(await confirmStoreAction({
+    title:'الإبلاغ عن صنف غير متوفر',
+    subject:item.name,
+    note:'هنبلغ العميل عشان يختار بديل من متجرك أو يحذف الصنف.',
+    action:'إبلاغ العميل'
+  }))await mutate(button,'store/unavailable',{id:order.id,item_id:item.item_id});
 }
 const login=byId('login'), dashboard=byId('dashboard'), orders=byId('orders');
 const sessionMarker='wallaha-store-cookie';
@@ -506,7 +539,12 @@ async function loadOffers(){
     remove.type='button';
     remove.className='secondary';
     remove.onclick=async()=>{
-      if(!confirm('توقّف عرض «'+offer.title+'»؟'))return;
+      if(session!==sessionVersion||!await confirmStoreAction({
+        title:'إيقاف العرض',
+        subject:offer.title,
+        note:'العرض هيختفي من تطبيق العميل.',
+        action:'إيقاف العرض'
+      }))return;
       remove.disabled=true;
       try{
         await request('store/offers',{action:'remove',product_id:offer.product_id});
@@ -706,7 +744,7 @@ async function request(path,data){
   return result;
 }
 function clearSession(){
-  if(stockDialog.open)stockDialog.close();
+  if(storeConfirmDialog.open)storeConfirmDialog.close('cancel');
   discountProducts=[];discountSaving=false;discountFields.disabled=true;discountRetry.hidden=true;
   showProductDiscount({percent:0,product_ids:null});
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
@@ -884,8 +922,14 @@ async function loadProducts(){
       productForm.elements.namedItem('name').focus();
     };
     visibility.onclick=()=>updateProduct(visibility,{id:product.id,action:product.active?'hide':'publish'});
-    archive.onclick=()=>{
-      if(confirm('حذف '+product.name+' من قائمة المنتجات؟'))updateProduct(archive,{id:product.id,action:'archive'});
+    archive.onclick=async()=>{
+      if(await confirmStoreAction({
+        title:'حذف المنتج',
+        subject:product.name,
+        note:'المنتج هيتشال من قائمة المنتجات ويختفي من تطبيق العميل.',
+        action:'حذف المنتج',
+        tone:'danger'
+      }))await updateProduct(archive,{id:product.id,action:'archive'});
     };
     actions.append(edit,visibility,archive);card.append(actions);
     return card;
@@ -939,7 +983,11 @@ byId('refresh').onclick=()=>{
   loadProfile().catch(error=>message(error.message));
 };
 byId('logout').onclick=async()=>{
-  if(signingOut||!confirm('تسجيل خروج من الحساب؟ هتحتاج تدخل اسم المستخدم وكلمة المرور في المرة الجاية.'))return;
+  if(signingOut||!await confirmStoreAction({
+    title:'تسجيل الخروج',
+    note:'هتحتاج تدخل اسم المستخدم وكلمة المرور في المرة الجاية.',
+    action:'تسجيل الخروج'
+  }))return;
   signingOut=true;
   try{await request('logout',{});clearSession();await sessionRemoval;message('')}
   catch(error){
