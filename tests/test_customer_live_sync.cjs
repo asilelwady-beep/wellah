@@ -36,10 +36,10 @@ const delta={ui_revision:'new123',changed:true,reload_state:false,customer_live_
  const replacement={value:'',focus:()=>{focused=true},setSelectionRange:(a,b)=>{selection=[a,b]}};
  s.ctx.document.getElementById=()=>replacement;s.ctx.render=()=>{};s.ctx.window.scrollY=123;s.ctx.window.scrollTo=p=>{scroll=p.top};
  s.renderLiveCustomer();assert.equal(replacement.value,'سكر');assert.ok(focused);assert.deepEqual(selection,[2,2]);assert.equal(scroll,123);
- s=setup();let totalCalls=0,quoteCalls=0;const total={textContent:''};
- s.ctx.customerView='checkout';s.ctx.document.querySelector=()=>({});s.ctx.document.querySelectorAll=()=>[{dataset:{productId:'1'},querySelector:()=>total}];
- s.ctx.searchableProducts=()=>[{id:1,price:23}];s.ctx.productPrice=p=>p.price;s.ctx.money=n=>String(n);
+ s=setup();let totalCalls=0,quoteCalls=0;const total={textContent:''}, unit={innerHTML:''};
+ s.ctx.customerView='checkout';s.ctx.document.querySelector=()=>({});s.ctx.document.querySelectorAll=()=>[{dataset:{productId:'1'},querySelector:selector=>selector==='[data-basket-unit-price]'?unit:total}];
+ s.ctx.searchableProducts=()=>[{id:1,price:23}];s.ctx.productPrice=p=>p.price;s.ctx.money=n=>String(n);s.ctx.soldByWeight=()=>false;s.ctx.customerProductPrice=(p,suffix)=>p.price+suffix;
  s.ctx.refreshCheckoutTotal=()=>{totalCalls++};s.ctx.refreshCheckoutQuote=()=>{quoteCalls++};s.ctx.render=()=>{throw Error('Checkout form must stay mounted')};
- s.renderLiveCustomer();assert.equal(total.textContent,'46');assert.equal(totalCalls,1);assert.equal(quoteCalls,1);
+ s.renderLiveCustomer();assert.equal(total.textContent,'46');assert.equal(unit.innerHTML,'السعر 23 / قطعة');assert.equal(totalCalls,1);assert.equal(quoteCalls,1);
  console.log('Live updates: price/offer delta, focused search, deletion, single flight, races, reconnect and checkout guard passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

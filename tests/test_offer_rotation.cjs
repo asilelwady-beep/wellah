@@ -74,13 +74,19 @@ ctx.state={banner_offers:[
   {title:'Second local',purchase:{merchant_id:4,available:true,product_id:22}}
 ]};
 ctx.searchableProducts=()=>[
-  {id:21,merchant_id:4,active:true,stock:2},
+  {id:21,merchant_id:4,active:true,stock:2,price:20,original_price:25,discount_percent:20},
   {id:22,merchant_id:4,active:true,stock:2}
 ];
 ctx.hasCatalogPrice=()=>true;
-ctx.money=()=> '20';
+ctx.money=n=>String(n);
 ctx.productPrice=()=>20;
 ctx.soldByWeight=()=>false;
+vm.runInContext(html.slice(html.indexOf('function customerProductPrice('),html.indexOf('function weightLabel(')),ctx);
+const discounted=ctx.customerProductPrice(ctx.searchableProducts()[0]);
+assert.match(discounted,/<del[^>]*>25<\/del>/);
+assert.match(discounted,/>20<\/span>/);
+assert.match(discounted,/خصم ٢٠٪/);
+assert.equal(ctx.customerProductPrice(ctx.searchableProducts()[1]),'20');
 const home=ctx.customerOffersMarkup();
 assert.match(home,/Other store/);
 assert.match(home,/Unlinked/);

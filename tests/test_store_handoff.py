@@ -114,6 +114,9 @@ class StoreHandoffTest(unittest.TestCase):
         catalog = app.request(app.customer,compact)[1]
         prices = {p['id']:p['price'] for p in catalog['products']}
         self.assertEqual([prices[pid] for pid in (product_id,unselected_id,other_id)],[91.13,101.25,101.25])
+        displayed = {p['id']:p for p in catalog['products']}
+        self.assertEqual((displayed[product_id]['original_price'],displayed[product_id]['discount_percent']),(101.25,10))
+        self.assertNotIn('original_price',displayed[unselected_id])
         self.assertIn('منتجات مختارة',catalog['banner_offers'][0]['title'])
         order = {'kind':'products', 'merchant_id':self.store, 'payment':'cash',
                  'items':[{'product_id':product_id,'quantity':2},{'product_id':unselected_id,'quantity':1}], 'area':server.AREAS[0],
@@ -131,7 +134,9 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertEqual(db.execute('SELECT price FROM products WHERE id=?',(product_id,)).fetchone()[0],101.25)
         self.assertEqual(app.request(self.store_user,selected_path,{'percent':0})[0],200)
         restored = app.request(app.customer,compact)[1]
-        self.assertEqual(next(p['price'] for p in restored['products'] if p['id']==product_id),101.25)
+        restored_product = next(p for p in restored['products'] if p['id']==product_id)
+        self.assertEqual(restored_product['price'],101.25)
+        self.assertNotIn('original_price',restored_product)
         self.assertFalse(any(o.get('purchase',{}).get('merchant_id')==self.store for o in restored['banner_offers']))
 
     def test_discount_screen_load_and_save_through_http(self):
