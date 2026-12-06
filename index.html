@@ -1208,6 +1208,7 @@ body.driver-screen main{max-width:960px;padding-bottom:40px}.driver-ui-icon{widt
 .offer-card{position:relative;width:84%;max-width:420px;margin:0 auto;transform-origin:50% 50%;transform:translateX(calc(var(--offer-offset,0) * 112%)) scale(1.06);transition:transform .55s ease,filter .55s ease;filter:brightness(1);pointer-events:auto}
 .offer-card::before{content:"";position:absolute;left:20%;bottom:-6px;width:60%;height:16px;border-radius:50%;background:radial-gradient(ellipse,#120b08b3 0%,#120b0800 72%);pointer-events:none;animation:offerFloatShadow 2.8s ease-in-out infinite;animation-delay:var(--offer-float-delay,0s)}
 .offer-float{position:relative;animation:offerFloat 2.8s ease-in-out infinite;animation-delay:var(--offer-float-delay,0s);transform-origin:50% 50%;will-change:transform}
+.offer-art-link{display:block;width:100%;padding:0;border:0;border-radius:inherit;background:none;color:inherit;cursor:pointer}
 .offer-slide[hidden] .offer-card{filter:brightness(.42);transform:translateX(calc(var(--offer-offset,0) * 112%)) scale(.86);pointer-events:none}
 .offer-slide:nth-child(2n){--offer-float-delay:-1.2s}
 .offer-slide:nth-child(3n){--offer-float-delay:-2.4s}
@@ -1332,7 +1333,7 @@ async function fetchCustomerData(url, options={}) {
   return fetchCustomerSnapshot(url, options);
 }
 window.appFetchWithTimeout=fetchWithTimeout;
-function compactPublicProduct(p){return Object.fromEntries(['id','name','category','price','price_pending','price_basis_weight_kg','stock','active','merchant_id','catalog_preview','requires_prescription','image'].filter(k=>p[k]!==undefined).map(k=>[k,p[k]]))}
+function compactPublicProduct(p){return Object.fromEntries(['id','name','category','price','price_pending','price_basis_weight_kg','offer_pack','stock','active','merchant_id','catalog_preview','requires_prescription','image'].filter(k=>p[k]!==undefined).map(k=>[k,p[k]]))}
 function saveCustomerCatalogCache(source,force=false){if(!force&&Date.now()-lastCustomerCatalogCacheWrite<300000)return;try{const catalog={banner_offers:source.banner_offers||[],draft_catalog:(source.draft_catalog||[]).slice(0,300).map(compactPublicProduct),products:(source.products||[]).slice(0,300).map(compactPublicProduct),categories:(source.categories||[]).map(c=>({id:c.id,name:c.name,active:c.active,sort_order:c.sort_order})),merchants:(source.merchants||[]).map(m=>({id:m.id,name:m.name,category:m.category,area:m.area,address:m.address,image:m.image,active:m.active,lat:m.lat,lon:m.lon})),services:(source.services||[]).map(x=>({key:x.key,name:x.name,active:x.active})),areas:source.areas||[],area_fees:source.area_fees||{}};localStorage.setItem(CUSTOMER_CATALOG_CACHE_KEY,JSON.stringify(catalog));lastCustomerCatalogCacheWrite=Date.now()}catch(e){}}
 function readCustomerCatalogCache(){try{const value=localStorage.getItem(CUSTOMER_CATALOG_CACHE_KEY);return value?JSON.parse(value):null}catch(e){return null}}
 function customerPreviewState(catalog){return {...catalog,products:Array.from(new Map([...(catalog.draft_catalog||[]),...(catalog.products||[])].map(p=>[p.id,p])).values()),user:{name:'عميل',phone:'',role:'customer'},orders:[],settings:{wallet:''}}}
@@ -1797,7 +1798,7 @@ function saveCheckoutDraft(){if(!document.querySelector('#customer-map,.delivery
 function restoreCheckoutDraft(){if(!document.querySelector('#customer-map,.delivery-wizard'))return;if(kind==='products'&&!previewMode&&checkoutDraft.address===undefined)checkoutDraft={...(savedCustomerAddress().area?{area:savedCustomerAddress().area}:{}),...checkoutDraft};if(!previewMode){if($('sender-name')&&!checkoutDraft['sender-name'])$('sender-name').value=state.user.name;if($('sender-phone')&&!checkoutDraft['sender-phone'])$('sender-phone').value=state.user.phone;}for(let [id,value] of Object.entries(checkoutDraft)){let el=$(id);if(el&&(!(el instanceof HTMLSelectElement)||[...el.options].some(o=>o.value===value)))el.value=value}if($('proof-fields'))$('proof-fields').style.display=$('payment')?.value==='wallet'&&kind==='products'&&!cartHasMedicine()?'block':'none';updateFeePreview()}
 
 const weightChoices={};
-function soldByWeight(p){if(Number(p?.price_basis_weight_kg)>0)return true;return !!p&&!/علبة|عبوة|باكت|معلب|مجمد|مجمّد|Frozen|Pack|حزمة|ربطة|قطعة|قطعتين|حبة|سبريد|شرائح جاهزة/i.test(p.name)&&(/خضار|فاكهة|فواكه|لحوم|أسماك|دواجن/.test(p.category)||(p.category==='سوبر ماركت'&&(/^(?:لحم|لحمة|كبدة|دجاج طازج|فراخ طازجة|سمك|بلطي|بوري|جمبري|كابوريا|ثوم طازج|لانشون|لنشون|لَنشون|بسطرمة|سلامي|مرتديلا|ديك رومي|جبنة رومي|جبن رومي|جبنة شيدر|جبن شيدر)(?:\s|$)/.test(p.name)||(/لانشون|سلامي|سلامى|بسطرمة/.test(p.name)&&/بالوزن|بالكيلو/.test(p.name)))))}
+function soldByWeight(p){if(p?.offer_pack)return false;if(Number(p?.price_basis_weight_kg)>0)return true;return !!p&&!/علبة|عبوة|باكت|معلب|مجمد|مجمّد|Frozen|Pack|حزمة|ربطة|قطعة|قطعتين|حبة|سبريد|شرائح جاهزة/i.test(p.name)&&(/خضار|فاكهة|فواكه|لحوم|أسماك|دواجن/.test(p.category)||(p.category==='سوبر ماركت'&&(/^(?:لحم|لحمة|كبدة|دجاج طازج|فراخ طازجة|سمك|بلطي|بوري|جمبري|كابوريا|ثوم طازج|لانشون|لنشون|لَنشون|بسطرمة|سلامي|مرتديلا|ديك رومي|جبنة رومي|جبن رومي|جبنة شيدر|جبن شيدر)(?:\s|$)/.test(p.name)||(/لانشون|سلامي|سلامى|بسطرمة/.test(p.name)&&/بالوزن|بالكيلو/.test(p.name)))))}
 function weightBasis(p){let m=p.name.match(/(\d+(?:[.]\d+)?)\s*(كجم|كيلو|kg|جرام|غرام|جم|g)(?=\s|$|[^\w\u0600-\u06ff])/i);return m?(Number(m[1])/(/^(جرام|غرام|جم|g)$/i.test(m[2])?1000:1)||1):(Number(p.price_basis_weight_kg)>0?Number(p.price_basis_weight_kg):1)}
 function hasCatalogPrice(p){return Number(p?.price)>0&&!p.price_pending}
 function productPrice(p){return (p?.price||0)/(soldByWeight(p)?weightBasis(p):1)}
@@ -1876,14 +1877,17 @@ function customerOffersMarkup(storeId=null){
   const offers=[...(state.banner_offers||[]).entries()].filter(([,item])=>
     storeId===null||item.purchase?.merchant_id===storeId);
   if(!offers.length)return '';
-  const slides=offers.map(([,item],position)=>{
+  const slides=offers.map(([index,item],position)=>{
     const source=item.image||item.purchase?.product_image;
     const backdrop=source&&storeId===null?`<img class="offer-backdrop" src="${esc(source)}" alt="" aria-hidden="true" decoding="async">`:'';
     const caption=`<div class="offer-caption-art"><strong>${esc(item.title)}</strong></div>`;
     const content=source
       ? `<img class="offer-artwork" src="${esc(source)}" draggable="false" alt="${esc([item.title,item.detail].filter(Boolean).join(' · '))}" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div hidden>${caption}</div>`
       : caption;
-    return `<div class="offer-slide" ${position?'hidden':''}>${backdrop}<div class="offer-card"><div class="offer-float">${content}</div></div></div>`;
+    const artwork=storeId===null&&item.purchase?.store_available
+      ? `<button type="button" class="offer-art-link" aria-label="افتح متجر ${esc(item.purchase.merchant_name)}: ${esc(item.title)}" onclick="this.closest('walla-offers').openMerchant(${index},event)">${content}</button>`
+      :content;
+    return `<div class="offer-slide" ${position?'hidden':''}>${backdrop}<div class="offer-card"><div class="offer-float">${artwork}</div></div></div>`;
   }).join('');
   const details=offers.map(([index,item],position)=>{
     const purchase=item.purchase,p=bannerPurchaseProduct(index);
@@ -1904,16 +1908,19 @@ class CustomerOfferBanner extends HTMLElement{
       if(e.isPrimary===false||e.button!==0)return;
       this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
       clearTimeout(this.timer);
-      this.track?.setPointerCapture?.(e.pointerId);
+      this.suppressTap=false;
+      const button=e.target?.closest?.('.offer-art-link');
+      (button||this.track)?.setPointerCapture?.(e.pointerId);
     };
     this.onPointerUp=e=>{
       if(!this.drag||this.drag.id!==e.pointerId)return;
       const dx=e.clientX-this.drag.x,dy=e.clientY-this.drag.y;
       this.drag=null;
+      this.suppressTap=Math.hypot(dx,dy)>12;
       if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.3)this.nextSlide(dx>0?1:-1);
       else this.resumeAfterGesture();
     };
-    this.onPointerCancel=()=>{this.drag=null;this.resumeAfterGesture()};
+    this.onPointerCancel=()=>{this.drag=null;this.suppressTap=true;this.resumeAfterGesture()};
     this.onKey=e=>{
       if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
         e.preventDefault();this.nextSlide(e.key==='ArrowRight'?1:-1);
@@ -1961,6 +1968,9 @@ class CustomerOfferBanner extends HTMLElement{
     if(this.slides.length>1&&!offerPlayback.paused&&!document.hidden&&!this.drag){
       this.timer=setTimeout(()=>this.nextSlide(),Math.max(0,offerPlayback.nextAt-Date.now()));
     }
+  }
+  openMerchant(index,event){
+    if(!this.suppressTap||event.detail===0)return openOfferMerchant(index);
   }
   resumeAfterGesture(){
     offerPlayback.nextAt=Date.now()+OFFER_SLIDE_MS;

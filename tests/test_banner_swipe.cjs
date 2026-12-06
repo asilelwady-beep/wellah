@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('index.html','utf8');
-let timer;
+let timer, opened;
 const ctx=vm.createContext({HTMLElement:class{setAttribute(){} },customElements:{define(n,c){ctx.Banner=c}},
   Date:{now:()=>100},document:{hidden:false,addEventListener(){},removeEventListener(){}},
+  openOfferMerchant(index){opened=index},
   setTimeout(fn){timer=fn;return 1},clearTimeout(){timer=null}});
 vm.runInContext(html.slice(html.indexOf('const OFFER_SLIDE_MS'),html.indexOf('function customerHome()')),ctx);
 ctx.state={banner_offers:[{title:'A'},{title:'B'},{title:'C'}]};
@@ -17,6 +18,14 @@ const at=()=>slides.findIndex(s=>!s.hidden);
 const fire=(n,more={})=>events[n]?.({pointerId:1,button:0,isPrimary:true,clientX:100,clientY:50,preventDefault(){},...more});
 fire('pointerdown');fire('pointerup',{clientX:210});
 assert.equal(at(),1,'Dragging right advances Arabic banners');
+node.openMerchant(1,{detail:1});
+assert.equal(opened,undefined,'A swipe must not open the merchant');
+fire('pointerdown');fire('pointerup');
+node.openMerchant(1,{detail:1});
+assert.equal(opened,1,'An artwork tap opens its merchant');
+fire('pointerdown');fire('pointercancel');
+node.openMerchant(2,{detail:0});
+assert.equal(opened,2,'Keyboard activation always opens the merchant');
 fire('pointerdown');fire('pointerup',{clientX:20});
 assert.equal(at(),0,'Dragging left returns to previous banner');
 fire('pointerdown');fire('pointerup',{clientX:110,clientY:160});

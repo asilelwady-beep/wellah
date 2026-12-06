@@ -1,7 +1,10 @@
+import base64
 import hashlib
 import time
 import unittest
 from http.cookies import SimpleCookie
+from pathlib import Path
+from unittest.mock import patch
 
 import server
 import test_trip_proximity as fixtures
@@ -35,6 +38,42 @@ class StoreHandoffTest(unittest.TestCase):
             digest = hashlib.sha256(str(uid).encode()).hexdigest()
             db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
         return uid
+
+    def test_publish_offer_card_and_buy_at_pack_price(self):
+        app = self.app
+        raw = (Path(__file__).resolve().parents[1] / 'banner-art/care.jpg').read_bytes()
+        offer = {'action': 'create', 'title': 'سمك 2 كيلو', 'detail': 'باقة تكفي أسرة',
+                 'price': '149.50', 'stock': '2',
+                 'image': 'data:image/jpeg;base64,' + base64.b64encode(raw).decode()}
+        path = '/api/store/offers'
+        self.assertEqual(app.request(self.store_user, path, {**offer, 'detail': ' '})[0], 400)
+        status, result = app.request(self.store_user, path, offer)
+        self.assertEqual(status, 200, result)
+        status, catalog = app.request(app.customer, '/api/catalog')
+        self.assertEqual(status, 200, catalog)
+        card = next(item for item in catalog['banner_offers'] if item['title'] == offer['title'])
+        self.assertEqual(card['detail'], offer['detail'])
+        self.assertTrue(card['image'].startswith('/banner-image/'))
+        self.assertEqual(card['purchase']['merchant_id'], self.store)
+        self.assertTrue(card['purchase']['available'])
+        pid = card['purchase']['product_id']
+        product = next(item for item in catalog['products'] if item['id'] == pid)
+        self.assertEqual((product['price'], product['stock'], product['offer_pack']), (149.5, 2, 1))
+        order = {'kind': 'products', 'merchant_id': self.store, 'payment': 'cash',
+                 'items': [{'product_id': pid, 'quantity': 1}], 'area': server.AREAS[0],
+                 'address': 'Test customer address', 'latitude': 29.8, 'longitude': 31.2}
+        with patch.object(server, 'fetch_road_km', return_value=3):
+            with server.connect() as db:
+                db.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)',
+                               [('delivery_base_km', '3'), ('delivery_base_fee', '30'), ('delivery_extra_rate', '5')])
+                order['delivery_quote'] = server.quote_delivery(db, app.customer, order)['quote_token']
+            status, result = app.request(app.customer, '/api/order', {**order, 'client_request_id': 'merchant-offer-card'})
+        self.assertEqual(status, 200, result)
+        with server.connect() as db:
+            item = db.execute('SELECT unit_price,stock_quantity FROM order_items WHERE order_id=?',
+                              (result['id'],)).fetchone()
+            self.assertEqual(tuple(item), (149.5, 1))
+            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 1)
 
     def test_store_cookie_persists_and_logout_revokes_it(self):
         def request(path, data=None, cookie=''):

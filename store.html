@@ -83,7 +83,7 @@ li { margin: .25rem 0 }
 #dashboard { padding-bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)) }
 .bottom-nav {
   position: fixed; z-index: 3; inset-inline: 0; bottom: 0; margin-inline: auto;
-  max-width: 67rem; display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+  max-width: 67rem; display: grid; grid-template-columns: repeat(6,minmax(0,1fr));
   gap: .3rem; padding: .45rem .55rem calc(.45rem + env(safe-area-inset-bottom, 0px));
   background: #fffdfb; border-top: 1px solid var(--line); box-shadow: 0 -5px 24px #43250f12;
 }
@@ -108,6 +108,8 @@ li { margin: .25rem 0 }
 #offer-preview { display: block; width: min(100%, 18rem); max-height: 11rem; object-fit: contain; border-radius: .75rem; background: var(--white); margin-block: .5rem; }
 #offer-list { display: grid; gap: .55rem; margin-block: .65rem }
 .offer-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere }
+.offer-entry > img { width: 4rem; height: 4rem; object-fit: contain; border-radius: .5rem }
+.offer-entry > div { flex: 1 1 8rem; min-width: 0 }
 .offer-entry p { margin-block: .25rem; }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
@@ -179,25 +181,27 @@ li { margin: .25rem 0 }
 <section id="delivered-orders" aria-label="الطلبات المسلّمة"></section>
 <section id="cancelled-orders" aria-label="الطلبات الملغية وغير المسلّمة" hidden></section>
 </section>
-<section id="products-screen" hidden>
-<details class="panel" id="store-offers">
-<summary>عروض المحل</summary>
+<section id="offers-screen" hidden>
+<section class="panel" id="store-offers">
+<h2>عروض المحل</h2>
 <form id="offer-form">
-<label>المنتج<select name="product_id" required><option value="">اختر منتجًا أو باقة</option><option value="new">إضافة باقة بسعر خاص</option></select></label>
+<label>نوع العرض<select name="product_id" required><option value="new">عرض جديد بسعر مستقل</option></select></label>
 <label>عنوان العرض<input name="title" required maxlength="80"></label>
-<label>وصف العرض (اختياري)<textarea name="detail" maxlength="180" rows="2"></textarea></label>
+<label>مواصفات العرض<textarea name="detail" maxlength="180" rows="2" placeholder="مثال: ٣ زجاجات زيت، ٨٠٠ مل للزجاجة"></textarea></label>
 <div id="offer-pack-fields" class="product-fields" hidden>
-<label>سعر الباقة بالجنيه<input name="price" type="number" min="0.01" max="10000000" step="0.01"></label>
-<label>عدد الباقات المتاحة<input name="stock" type="number" min="1" max="9999999" step="1"></label>
+<label>سعر العرض بالجنيه<input name="price" type="number" min="0.01" max="10000000" step="0.01"></label>
+<label>الكمية المتاحة من العرض<input name="stock" type="number" min="1" max="9999999" step="1"></label>
 </div>
-<label>صورة البانر<input id="offer-photo" type="file" accept="image/*"></label>
+<label>صورة العرض<input id="offer-photo" type="file" accept="image/*"></label>
 <img id="offer-preview" alt="معاينة صورة البانر" hidden>
 <p id="offer-price-note" class="muted">عرض المنتج الحالي بياخد سعره من المنتجات.</p>
 <button id="offer-save">نشر العرض</button>
 </form>
 <p id="offer-status" role="status"></p>
 <div id="offer-list"></div>
-</details>
+</section>
+</section>
+<section id="products-screen" hidden>
 <section class="panel" aria-labelledby="products-title">
 <div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button></div>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
@@ -244,6 +248,7 @@ li { margin: .25rem 0 }
 <button type="button" class="nav-button" data-screen="orders" aria-controls="orders-screen" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4"/></svg><span>الرئيسية</span></button>
 <button type="button" class="nav-button" data-screen="history" aria-controls="history-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>السجل</span></button>
 <button type="button" class="nav-button" data-screen="products" aria-controls="products-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-4 8 4v8l-8 4-8-4zm0 0 8 4 8-4m-8 4v8"/></svg><span>المنتجات</span></button>
+<button type="button" class="nav-button" data-screen="offers" aria-controls="offers-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1"/></svg><span>العروض</span></button>
 <button type="button" class="nav-button" data-screen="wallet" aria-controls="wallet-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15v12H4zm0 0 12-3v3m4 5h-5v3h5"/></svg><span>المحفظة</span></button>
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
 </nav>
@@ -309,7 +314,7 @@ const photoForm=byId('photo-form'), photoStatus=byId('photo-status');
 let profileRevision=0;
 const navButtons=[...dashboard.querySelectorAll('[data-screen]')];
 const productSearch=byId('product-search');
-const offerPanel=byId('store-offers'), offerForm=byId('offer-form'), offerList=byId('offer-list');
+const offerForm=byId('offer-form'), offerList=byId('offer-list');
 const offerSelect=offerForm.elements.product_id, offerStatus=byId('offer-status'), offerSave=byId('offer-save');
 const offerPhoto=byId('offer-photo'), offerPreview=byId('offer-preview'), offerPackFields=byId('offer-pack-fields');
 let storeOffers=[], offerPreviewUrl='';
@@ -329,13 +334,14 @@ offerSelect.onchange=()=>{
   offerForm.elements.detail.value=offer?.detail||'';
   const pack=offerSelect.value==='new';
   offerPackFields.hidden=!pack;
-  offerForm.elements.price.required=offerForm.elements.stock.required=offerPhoto.required=pack;
+  offerForm.elements.detail.required=offerForm.elements.price.required=offerForm.elements.stock.required=offerPhoto.required=pack;
   offerPhoto.value='';
   showOfferPreview(offer?.image);
   byId('offer-price-note').textContent=pack?'العميل بيضيف الباقة كاملة للسلة بالسعر اللي كتبته.':
     'عرض المنتج الحالي بياخد سعره من المنتجات.';
   offerSave.textContent=offer?'حفظ تعديل العرض':'نشر العرض';
 };
+offerSelect.onchange();
 offerForm.onsubmit=async event=>{
   event.preventDefault();
   const session=sessionVersion;
@@ -355,7 +361,7 @@ offerForm.onsubmit=async event=>{
     if(session!==sessionVersion)return;
     offerForm.reset();
     offerSelect.onchange();
-    offerStatus.textContent='العرض اتنشر.';
+    offerStatus.textContent='العرض اتنشر في تطبيق العميل.';
     await Promise.all([loadOffers(),loadProducts()]);
   }catch(error){
     if(session===sessionVersion)offerStatus.textContent=error.message;
@@ -371,7 +377,16 @@ async function loadOffers(){
   offerList.replaceChildren(...storeOffers.map(offer=>{
     const row=node('div'), meta=node('div'), remove=node('button','إيقاف العرض');
     row.className='offer-entry';
-    meta.append(node('strong',offer.title),node('p',offer.product_name+' · '+money.format(offer.price)));
+    if(offer.image){
+      const image=node('img');
+      image.src=offer.image;
+      image.alt='';
+      image.loading='lazy';
+      row.append(image);
+    }
+    meta.append(node('strong',offer.title));
+    if(offer.detail)meta.append(node('p',offer.detail));
+    meta.append(node('p',money.format(offer.price)));
     remove.type='button';
     remove.className='secondary';
     remove.onclick=async()=>{
@@ -391,9 +406,6 @@ async function loadOffers(){
     return row;
   }));
 }
-offerPanel.ontoggle=()=>{
-  if(offerPanel.open)loadOffers().catch(error=>{if(sessionState==='signed-in')offerStatus.textContent=error.message});
-};
 
 function showScreen(screen, navigate=true){
   for(const button of navButtons){
@@ -403,6 +415,9 @@ function showScreen(screen, navigate=true){
     else button.removeAttribute('aria-current');
   }
   if(navigate)window.scrollTo(0,0);
+  if(screen==='offers'&&navigate){
+    Promise.all([loadOffers(),loadProducts()]).catch(error=>{offerStatus.textContent=error.message});
+  }
   if(screen==='products'&&navigate)loadProducts().catch(error=>{byId('product-status').textContent=error.message});
 }
 for(const button of navButtons)button.onclick=()=>showScreen(button.dataset.screen);
@@ -575,7 +590,7 @@ async function request(path,data){
 }
 function clearSession(){
   if(stockDialog.open)stockDialog.close();
-  offerPanel.open=false;storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
+  storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
@@ -696,9 +711,10 @@ async function loadProducts(){
   const data=await request('store/products');
   if(sessionState!=='signed-in'||session!==sessionVersion)return;
   const previous=offerSelect.value;
-  offerSelect.replaceChildren(new Option('اختر منتجًا أو باقة',''),new Option('إضافة باقة بسعر خاص','new'),...data.items.filter(product=>
+  offerSelect.replaceChildren(new Option('عرض جديد بسعر مستقل','new'),...data.items.filter(product=>
     product.active&&Number(product.stock)>0&&Number(product.price)>0).map(product=>new Option(product.name,product.id)));
   if(previous&&Array.from(offerSelect.options).some(option=>option.value===previous))offerSelect.value=previous;
+  else offerSelect.onchange();
   const cards=data.items.map(product=>{
     const card=node('article'), actions=node('div');
     card.className='product-card';
