@@ -103,8 +103,7 @@ li { margin: .25rem 0 }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
 #store-offers { margin-block: 0 1rem }
 #offer-form { margin-block: .8rem }
-#offer-form select, #offer-form textarea { display: block; width: 100%; font: inherit; color: inherit; padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; background: white; }
-#offer-form textarea { resize: vertical; }
+#offer-form select { display: block; width: 100%; font: inherit; color: inherit; padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; background: white; }
 #offer-preview { display: block; width: min(100%, 18rem); max-height: 11rem; object-fit: contain; border-radius: .75rem; background: var(--white); margin-block: .5rem; }
 #offer-list { display: grid; gap: .55rem; margin-block: .65rem }
 .offer-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere }
@@ -186,8 +185,7 @@ li { margin: .25rem 0 }
 <h2>عروض المحل</h2>
 <form id="offer-form">
 <label>نوع العرض<select name="product_id" required><option value="new">عرض جديد بسعر مستقل</option></select></label>
-<label>عنوان العرض<input name="title" required maxlength="80"></label>
-<label>مواصفات العرض<textarea name="detail" maxlength="180" rows="2" placeholder="مثال: ٣ زجاجات زيت، ٨٠٠ مل للزجاجة"></textarea></label>
+<label>عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: عرض ٣ زجاجات زيت نوع كذا بـ١٥٠ جنيه"></label>
 <div id="offer-pack-fields" class="product-fields" hidden>
 <label>سعر العرض بالجنيه<input name="price" type="number" min="0.01" max="10000000" step="0.01"></label>
 <label>الكمية المتاحة من العرض<input name="stock" type="number" min="1" max="9999999" step="1"></label>
@@ -331,10 +329,9 @@ offerPhoto.onchange=()=>showOfferPreview(offerPhoto.files[0]||
 offerSelect.onchange=()=>{
   const offer=storeOffers.find(item=>item.product_id===Number(offerSelect.value));
   offerForm.elements.title.value=offer?.title||'';
-  offerForm.elements.detail.value=offer?.detail||'';
   const pack=offerSelect.value==='new';
   offerPackFields.hidden=!pack;
-  offerForm.elements.detail.required=offerForm.elements.price.required=offerForm.elements.stock.required=offerPhoto.required=pack;
+  offerForm.elements.price.required=offerForm.elements.stock.required=offerPhoto.required=pack;
   offerPhoto.value='';
   showOfferPreview(offer?.image);
   byId('offer-price-note').textContent=pack?'العميل بيضيف الباقة كاملة للسلة بالسعر اللي كتبته.':
@@ -350,7 +347,7 @@ offerForm.onsubmit=async event=>{
   try{
     const pack=offerSelect.value==='new', file=offerPhoto.files[0];
     const payload={action:pack?'create':'save',product_id:Number(offerSelect.value),
-      title:offerForm.elements.title.value,detail:offerForm.elements.detail.value};
+      title:offerForm.elements.title.value};
     if(pack)Object.assign(payload,{price:offerForm.elements.price.value,stock:offerForm.elements.stock.value});
     if(file){
       try{payload.image=await resizePhoto(file,900)}

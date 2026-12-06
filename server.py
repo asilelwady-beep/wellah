@@ -2347,14 +2347,14 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('DELETE FROM merchant_offers WHERE merchant_id=? AND product_id=?',(shop['id'],pid))
                     elif action in ('save','create'):
                         title,detail=data.get('title'),data.get('detail','')
-                        if not isinstance(title,str) or not 1<=len(title.strip())<=80 or not isinstance(detail,str) or len(detail.strip())>180:
-                            raise ValueError('اكتب عنوانًا حتى ٨٠ حرفًا ووصفًا حتى ١٨٠ حرفًا')
+                        if not isinstance(title,str) or not 1<=len(title.strip())<=80:
+                            raise ValueError('اكتب عنوانًا للعرض حتى ٨٠ حرفًا')
+                        if not isinstance(detail,str) or len(detail.strip())>180:
+                            raise ValueError('وصف العرض يجب ألا يزيد على ١٨٠ حرفًا')
                         if shop['category'] in HEALTH_CATEGORIES:
                             raise ValueError(HEALTH_DISABLED_MESSAGE)
                         image = store_banner_image(db,banner_jpeg(data['image'])) if 'image' in data else None
                         if action=='create':
-                            if not detail.strip():
-                                raise ValueError('اكتب مواصفات العرض')
                             price=Decimal(str(data.get('price','')))
                             stock=str(data.get('stock',''))
                             if not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[1-9][0-9]{0,6}',stock):
@@ -2374,10 +2374,12 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
                         db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image)
                             VALUES(?,?,?,?,?,COALESCE(?,'')) ON CONFLICT(product_id) DO UPDATE SET
-                            merchant_id=excluded.merchant_id,title=excluded.title,detail=excluded.detail,updated_at=excluded.updated_at,
+                            merchant_id=excluded.merchant_id,title=excluded.title,updated_at=excluded.updated_at,
+                            detail=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id AND ?
+                                THEN merchant_offers.detail ELSE excluded.detail END,
                             image=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id
                                 THEN COALESCE(?,merchant_offers.image) ELSE excluded.image END''',
-                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,image))
+                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,'detail' not in data,image))
                     else:
                         raise ValueError('إجراء العرض غير معروف')
                     db.commit()
