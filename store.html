@@ -183,6 +183,14 @@ li { margin: .25rem 0 }
 <section id="offers-screen" hidden>
 <section class="panel" id="store-offers">
 <h2>عروض المحل</h2>
+<form id="product-discount-form">
+<label>خصم على كل منتجات المحل (%)<input name="percent" type="number" min="1" max="99" step="1" placeholder="مثال: ٥" required></label>
+<div class="actions">
+<button type="submit">تفعيل الخصم</button>
+<button id="stop-product-discount" type="button" class="secondary" hidden>إيقاف الخصم</button>
+</div>
+<p id="product-discount-status" role="status"></p>
+</form>
 <form id="offer-form">
 <label>نوع العرض<select name="product_id" required><option value="new">عرض جديد بسعر مستقل</option></select></label>
 <label>عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: عرض ٣ زجاجات زيت نوع كذا بـ١٥٠ جنيه"></label>
@@ -316,6 +324,34 @@ const offerForm=byId('offer-form'), offerList=byId('offer-list');
 const offerSelect=offerForm.elements.product_id, offerStatus=byId('offer-status'), offerSave=byId('offer-save');
 const offerPhoto=byId('offer-photo'), offerPreview=byId('offer-preview'), offerPackFields=byId('offer-pack-fields');
 let storeOffers=[], offerPreviewUrl='';
+const discountForm=byId('product-discount-form'), discountInput=discountForm.elements.percent;
+const discountSave=discountForm.querySelector('[type="submit"]'), discountStop=byId('stop-product-discount');
+const discountStatus=byId('product-discount-status');
+let activeProductDiscount=0;
+function showProductDiscount(percent){
+  activeProductDiscount=percent;
+  discountInput.value=percent||'';
+  discountStop.hidden=!percent;
+  discountSave.textContent=percent?'حفظ نسبة الخصم':'تفعيل الخصم';
+  discountStatus.textContent=percent?`خصم ${percent.toLocaleString('ar-EG')}٪ شغّال على منتجات المحل.`:'';
+}
+async function saveProductDiscount(percent){
+  const session=sessionVersion;
+  discountInput.disabled=discountSave.disabled=discountStop.disabled=true;
+  try{
+    const result=await request('store/offers',{action:'product-discount',percent});
+    if(session!==sessionVersion)return;
+    showProductDiscount(result.product_discount_percent);
+    if(!percent)discountStatus.textContent='تم إيقاف الخصم.';
+  }catch(error){
+    if(session===sessionVersion)discountStatus.textContent=error.message;
+  }finally{
+    if(session===sessionVersion)discountInput.disabled=discountSave.disabled=discountStop.disabled=false;
+  }
+}
+discountForm.onsubmit=event=>{event.preventDefault();saveProductDiscount(discountInput.valueAsNumber)};
+discountStop.onclick=()=>saveProductDiscount(0);
+
 function showOfferPreview(image){
   if(offerPreviewUrl){URL.revokeObjectURL(offerPreviewUrl);offerPreviewUrl=''}
   if(image instanceof File)image=offerPreviewUrl=URL.createObjectURL(image);
@@ -370,6 +406,8 @@ async function loadOffers(){
   const session=sessionVersion;
   const response=await request('store/offers');
   if(session!==sessionVersion||sessionState!=='signed-in')return;
+  if(!discountSave.disabled&&discountInput.value===String(activeProductDiscount||''))
+    showProductDiscount(response.product_discount_percent);
   storeOffers=response.items;
   offerList.replaceChildren(...storeOffers.map(offer=>{
     const row=node('div'), meta=node('div'), remove=node('button','إيقاف العرض');
@@ -587,6 +625,7 @@ async function request(path,data){
 }
 function clearSession(){
   if(stockDialog.open)stockDialog.close();
+  showProductDiscount(0);discountInput.disabled=discountSave.disabled=discountStop.disabled=false;
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
