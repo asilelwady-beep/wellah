@@ -74,6 +74,49 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertEqual(tuple(item), (149.5, 1))
             self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 1)
 
+    def test_merchant_discount_updates_customer_prices_and_checkout(self):
+        app = self.app
+        with server.connect() as db:
+            product_id, other_id = [
+                db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id)
+                              VALUES('Test Juice','سوبر ماركت',101.25,5,1,?)""", (shop,)).lastrowid
+                for shop in (self.store, self.other_store)
+            ]
+            db.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)',
+                           [('delivery_base_km','3'), ('delivery_base_fee','30'), ('delivery_extra_rate','5')])
+        path = '/api/store/offers'
+        compact = '/api/catalog?customer_catalog=compact'
+        first = app.request(app.customer, compact)[1]
+        payload = {'action':'product-discount', 'percent':10, 'merchant_id':self.other_store}
+        self.assertEqual(app.request(app.customer, path, payload)[0], 403)
+        self.assertEqual(app.request(self.store_user, path, {**payload,'percent':100})[0], 400)
+        self.assertEqual(app.request(self.store_user, path, payload), [200, {'product_discount_percent':10}])
+        self.assertEqual(app.request(self.other_user, path)[1]['product_discount_percent'], 0)
+        latest = app.request(app.customer, compact + '&customer_catalog_revision=' + first['customer_catalog_revision'])[1]
+        self.assertFalse(latest['customer_catalog_unchanged'])
+        prices = {p['id']:p['price'] for p in latest['products']}
+        self.assertEqual((prices[product_id],prices[other_id]), (91.13,101.25))
+        self.assertEqual(latest['banner_offers'][0]['purchase']['merchant_id'], self.store)
+        since = first['customer_live_revision']
+        self.assertTrue(app.request(app.customer, f'/api/customer-sync?since={since}')[1]['reload_state'])
+        order = {'kind':'products', 'merchant_id':self.store, 'payment':'cash',
+                 'items':[{'product_id':product_id,'quantity':2}], 'area':server.AREAS[0],
+                 'address':'Test customer address', 'latitude':29.8, 'longitude':31.2,
+                 'client_request_id':'merchant-percentage-test'}
+        with patch.object(server,'fetch_road_km',return_value=3):
+            with server.connect() as db:
+                order['delivery_quote'] = server.quote_delivery(db, app.customer, order)['quote_token']
+            status, result = app.request(app.customer,'/api/order',order)
+        self.assertEqual(status,200,result)
+        with server.connect() as db:
+            self.assertEqual(db.execute('SELECT unit_price FROM order_items WHERE order_id=?',(result['id'],)).fetchone()[0],91.13)
+            self.assertEqual(db.execute('SELECT total FROM orders WHERE id=?',(result['id'],)).fetchone()[0],212.26)
+            self.assertEqual(db.execute('SELECT price FROM products WHERE id=?',(product_id,)).fetchone()[0],101.25)
+        self.assertEqual(app.request(self.store_user,path,{**payload,'percent':0})[0],200)
+        restored = app.request(app.customer,compact)[1]
+        self.assertEqual(next(p['price'] for p in restored['products'] if p['id']==product_id),101.25)
+        self.assertFalse(any(o.get('purchase',{}).get('merchant_id')==self.store for o in restored['banner_offers']))
+
     def test_store_cookie_persists_and_logout_revokes_it(self):
         def request(path, data=None, cookie=''):
             handler = object.__new__(server.Handler)
