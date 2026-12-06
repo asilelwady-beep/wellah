@@ -1329,13 +1329,13 @@ def merchant_product_discounts(db):
     }
 
 
+def merchant_product_discount_percent(product, discounts):
+    percent, ids = discounts.get(product['merchant_id'], (0, None))
+    return percent if ids is None or product['id'] in ids else 0
+
+
 def merchant_product_price(product, discounts):
-    discount = discounts.get(product['merchant_id'])
-    if discount:
-        percent, ids = discount
-        if ids is None or product['id'] in ids:
-            return discounted_product_price(product['price'], percent)
-    return product['price']
+    return discounted_product_price(product['price'], merchant_product_discount_percent(product, discounts))
 
 
 def apply_customer_product_prices(db, products):
@@ -1858,8 +1858,21 @@ class Handler(BaseHTTPRequestHandler):
                         FROM merchant_offers o JOIN products p ON p.id=o.product_id
                         WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
                 if path.endswith('/products'):
-                    return self.respond({'items':rows(db,'''SELECT id,name,price,stock,active,image FROM products
-                        WHERE merchant_id=? AND deleted=0 ORDER BY id DESC''',(shop['id'],))})
+                    items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
+                        p.requires_prescription,p.price_pending,c.active AND NOT c.deleted AS category_active
+                        FROM products p LEFT JOIN categories c ON c.name=p.category
+                        WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
+                    discounts=merchant_product_discounts(db)
+                    for item in items:
+                        if (item['active'] and item['category_active'] and item['price']>0
+                            and not item['price_pending'] and not health_catalog_item(item)):
+                            percent=merchant_product_discount_percent(item,discounts)
+                            if percent:
+                                item['discount_percent']=percent
+                                item['discounted_price']=merchant_product_price(item,discounts)
+                        for key in ('merchant_id','category','requires_prescription','price_pending','category_active'):
+                            item.pop(key)
+                    return self.respond({'items':items})
                 db.execute('BEGIN')
                 orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
                     d.name AS driver_name,h.order_id IS NOT NULL AS prepared,

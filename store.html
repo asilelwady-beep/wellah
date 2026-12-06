@@ -128,6 +128,9 @@ li { margin: .25rem 0 }
 .product-card h3 { margin-block: .65rem .3rem; overflow-wrap: anywhere }
 .product-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .7rem; justify-content: space-between; margin-bottom: .55rem }
 .product-price { color: var(--orange-dark); font-size: 1.12rem; font-weight: 800 }
+.product-prices { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .45rem }
+.product-price-original { color: var(--muted); font-size: .85rem }
+.product-discount-label { color: #286044; background: #e7f4e9; border-radius: 6px; padding: .12rem .32rem; font-size: .78rem; font-weight: 700 }
 .product-status { font-size: .78rem; font-weight: 700; color: #286044; background: #e7f4e9; border-radius: 6px; padding: .14rem .32rem }
 .product-status.is-hidden { color: #6c5140; background: #f3ece5 }
 .product-card .actions { margin-top: auto; justify-content: flex-start; border-top: 1px solid var(--line); padding-top: .6rem }
@@ -846,13 +849,24 @@ async function loadProducts(){
       image.onload=()=>{image.style.visibility='visible'};
       image.src=product.image;media.append(image);
     }
-    const meta=node('div'), price=node('strong',money.format(product.price));
-    meta.className='product-meta';price.className='product-price';
+    const meta=node('div'), prices=node('div');
+    const discounted=product.discount_percent>0;
+    const price=node('strong',money.format(discounted?product.discounted_price:product.price));
+    meta.className='product-meta';prices.className='product-prices';price.className='product-price';
+    if(discounted){
+      const original=node('del',money.format(product.price));
+      original.className='product-price-original';
+      original.setAttribute('aria-label','السعر الأصلي '+money.format(product.price));
+      price.setAttribute('aria-label','السعر بعد الخصم '+money.format(product.discounted_price));
+      const badge=node('span','خصم '+number.format(product.discount_percent)+'٪');
+      badge.className='product-discount-label';
+      prices.append(original,price,badge);
+    }else prices.append(price);
     const status=node('span',product.active?'معروض':'مخفي');
     status.className='product-status'+(product.active?'':' is-hidden');
     const stock=node('span',product.stock?'المخزون '+number.format(product.stock):'نفد المخزون');
     stock.className='muted';
-    meta.append(price,status,stock);
+    meta.append(prices,status,stock);
     card.append(media,node('h3',product.name),meta);
     const visibility=node('button',product.active?'إخفاء المنتج':'نشر المنتج');
     const archive=node('button','حذف المنتج');
