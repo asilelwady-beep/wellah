@@ -24,5 +24,10 @@ vm.runInContext(html.slice(html.indexOf('function drawChatNotifications('),html.
   handlers.push({data:{json:()=>({role:'driver',order:5})},waitUntil(){}});
   assert.match(notification.title,/العميل/);handlers.notificationclick({notification:{data:notification.data.data,close(){}},waitUntil(){}});
   assert.equal(url,'https://walla3ha.com/driver?chat_order=5');
+  handlers.push({data:{json:()=>({type:'merchant-offer',product:25,merchant:9,title:'عرض العصير',shop:'متجر'})},waitUntil(){}});
+  assert.match(notification.title,/عرض جديد من متجر/);
+  assert.equal(notification.data.body,'عرض العصير');
+  handlers.notificationclick({notification:{data:notification.data.data,close(){}},waitUntil(){}});
+  assert.equal(url,'https://walla3ha.com/customer?offer_product=25&offer_store=9');
   console.log('Passed first unread alert, sticky and deduplicated display, visible-only reads, notification click to order.');
 })().catch(e=>{console.error(e);process.exitCode=1});

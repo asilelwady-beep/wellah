@@ -1849,7 +1849,7 @@ async function startService(type,key=''){if(cartCount()&&!(await window.appConfi
 function openCustomerAccount(){if(previewMode)leavePreview();else goCustomer('account')}
 function savedCustomerAddress(){try{return JSON.parse(localStorage.getItem('wallaha_address_'+state.user.id)||'{}')}catch(e){return {}}}
 function saveAccountAddress(){let saved={area:$('account-area').value,address:$('account-address').value.trim()};localStorage.setItem('wallaha_address_'+state.user.id,JSON.stringify(saved));checkoutDraft={...checkoutDraft,...saved};alert('تم حفظ عنوانك على هذا الجهاز لاستخدامه في طلبات المشتريات')}
-function customerAccount(){let saved=savedCustomerAddress(),count=state.orders.length;return `${previewMode?'':chatPushButton()}<section class="account-head"><button class="account-settings" onclick="document.getElementById('account-settings')?.scrollIntoView({behavior:'smooth'})" aria-label="إعدادات الحساب">⚙</button><div class="account-identity"><span class="account-avatar">${esc((state.user.name||'و').trim().charAt(0))}</span><div><h2>${esc(state.user.name)}</h2><p>${esc(state.user.phone)}</p></div></div></section><section class="account-feature"><span>🛵</span><div><strong>ولعه معاك في كل مشوار</strong><p>طلبات البيت والتوصيل والمشاوير من تطبيق واحد.</p></div></section><div class="account-list"><button onclick="goCustomer('orders')"><span class="account-icon">▤</span><strong>طلباتي السابقة</strong><small>${count} طلب</small><b>‹</b></button><button onclick="goCustomer('home')"><span class="account-icon">⌂</span><strong>اطلب خدمة جديدة</strong><b>‹</b></button><details id="account-settings"><summary><span class="account-icon">⚙</span><strong>إعدادات الحساب</strong><b>‹</b></summary>${accountPanel()}${emailRecoveryPanel()}${supportSettingsPanel()}</details><details><summary><span class="account-icon">?</span><strong>مساعدة</strong><b>‹</b></summary><p>اختار الخدمة والموقع ثم أكد الطلب. بعد قبول الطلب يظهر زر اتصال برقم الطيار، ويظهر للطيار رقم العميل وأرقام المرسل والمستلم في طلب التوصيل.</p></details><details><summary><span class="account-icon">ⓘ</span><strong>عن ولعه</strong><b>‹</b></summary><p>خدمات التوصيل والمشاوير في البدرشين وقراها.</p></details></div><details class="card account-address"><summary>📍 عنوان المشتريات المعتاد</summary><p class="muted">محفوظ على هذا الجهاز ويمكن تغييره وقت الطلب.</p><label for="account-area">المنطقة</label><select id="account-area">${options(state.areas,saved.area)}</select><label for="account-address">العنوان</label><input id="account-address" value="${esc(saved.address||'')}" placeholder="الشارع ورقم البيت وعلامة مميزة"><button onclick="saveAccountAddress()">حفظ عنواني</button></details><button class="account-logout" onclick="logout()">تسجيل الخروج</button>`}
+function customerAccount(){let saved=savedCustomerAddress(),count=state.orders.length;return `${previewMode?'':chatPushButton()+offerPushButton()}<section class="account-head"><button class="account-settings" onclick="document.getElementById('account-settings')?.scrollIntoView({behavior:'smooth'})" aria-label="إعدادات الحساب">⚙</button><div class="account-identity"><span class="account-avatar">${esc((state.user.name||'و').trim().charAt(0))}</span><div><h2>${esc(state.user.name)}</h2><p>${esc(state.user.phone)}</p></div></div></section><section class="account-feature"><span>🛵</span><div><strong>ولعه معاك في كل مشوار</strong><p>طلبات البيت والتوصيل والمشاوير من تطبيق واحد.</p></div></section><div class="account-list"><button onclick="goCustomer('orders')"><span class="account-icon">▤</span><strong>طلباتي السابقة</strong><small>${count} طلب</small><b>‹</b></button><button onclick="goCustomer('home')"><span class="account-icon">⌂</span><strong>اطلب خدمة جديدة</strong><b>‹</b></button><details id="account-settings"><summary><span class="account-icon">⚙</span><strong>إعدادات الحساب</strong><b>‹</b></summary>${accountPanel()}${emailRecoveryPanel()}${supportSettingsPanel()}</details><details><summary><span class="account-icon">?</span><strong>مساعدة</strong><b>‹</b></summary><p>اختار الخدمة والموقع ثم أكد الطلب. بعد قبول الطلب يظهر زر اتصال برقم الطيار، ويظهر للطيار رقم العميل وأرقام المرسل والمستلم في طلب التوصيل.</p></details><details><summary><span class="account-icon">ⓘ</span><strong>عن ولعه</strong><b>‹</b></summary><p>خدمات التوصيل والمشاوير في البدرشين وقراها.</p></details></div><details class="card account-address"><summary>📍 عنوان المشتريات المعتاد</summary><p class="muted">محفوظ على هذا الجهاز ويمكن تغييره وقت الطلب.</p><label for="account-area">المنطقة</label><select id="account-area">${options(state.areas,saved.area)}</select><label for="account-address">العنوان</label><input id="account-address" value="${esc(saved.address||'')}" placeholder="الشارع ورقم البيت وعلامة مميزة"><button onclick="saveAccountAddress()">حفظ عنواني</button></details><button class="account-logout" onclick="logout()">تسجيل الخروج</button>`}
 function usePickupGPS(){if(typeof window.pickupCurrentLocation==='function')window.pickupCurrentLocation();else alert('الخريطة لم تجهز بعد؛ انتظر لحظة وجرب مرة أخرى')}
 function openCustomerBasket(){kind='products';prescriptionOnly=false;goCustomer('checkout')}
 function customerNav(){return `<nav class="customer-bottom" aria-label="التنقل في تطبيق العميل"><button class="${customerView==='home'||customerView==='store'||customerView==='product'?'active':''}" onclick="returnCustomerHome()"><b>${customerIcon('home')}</b>الرئيسية</button><button class="${customerView==='checkout'&&kind==='delivery'?'active':''}" onclick="startService('delivery')"><b>${customerIcon('box')}</b>توصيل أغراض</button><button class="${customerView==='orders'?'active':''}" onclick="goCustomer('orders')"><b>${customerIcon('orders')}</b>طلباتك</button><button class="${customerView==='checkout'&&kind==='products'?'active':''}" onclick="openCustomerBasket()"><b>${customerIcon('cart')}</b>السلة ${cartCount()?`(${cartCount()})`:''}</button><button class="${customerView==='account'?'active':''}" onclick="openCustomerAccount()"><b>${customerIcon('user')}</b>حسابك</button></nav>`}
@@ -2241,15 +2241,15 @@ async function updateChatUnread(order,key,result){
     }
   }
 }
-let pushBoundSession='';
-async function bindChatPush(interactive){
+let pushBoundSession='',offerPushEnabled=false;
+async function bindChatPush(interactive,offersEnabled){
   if(!token||!['customer','driver'].includes(tab))return;
   const session=token;
   try{
     if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
-      if(interactive)alert('لتنبيهات الموبايل والتطبيق مقفول، افتح walla3ha.com/'+tab+' في Chrome وسجّل بنفس الحساب وفعّل تنبيهات الرسائل.');return;
+      if(interactive)alert('لتنبيهات الموبايل والتطبيق مقفول، افتح walla3ha.com/'+tab+' في Chrome وسجّل بنفس الحساب وفعّل التنبيهات.');return;
     }
-    const permission=interactive?await Notification.requestPermission():Notification.permission;
+    const permission=interactive&&offersEnabled!==false?await Notification.requestPermission():Notification.permission;
     if(permission!=='granted'){if(interactive)alert('اسمح بإشعارات ولعه من إعدادات المتصفح لتصلك الرسائل خارج التطبيق.');return}
     const reg=await navigator.serviceWorker.ready;
     let subscription=await reg.pushManager.getSubscription();
@@ -2264,15 +2264,67 @@ async function bindChatPush(interactive){
       subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,c=>c.charCodeAt(0))});
     }
     if(token!==session)return;
-    await post('subscribe',{subscription:subscription.toJSON()});
-    if(interactive)alert('تم تفعيل تنبيهات الرسائل على الجهاز.');
+    const result=await post('subscribe',{subscription:subscription.toJSON(),offers_enabled:offersEnabled,
+      chat_enabled:interactive&&offersEnabled===undefined?true:undefined});
+    if(token!==session)return;
+    if(tab==='customer'){
+      offerPushEnabled=result.offers_enabled===true;
+      const button=$('offer-push-setting');
+      if(button)button.textContent=offerPushLabel();
+    }
+    if(interactive)alert(offersEnabled===undefined?'تم تفعيل تنبيهات الرسائل على الجهاز.':
+      offerPushEnabled?'تم تفعيل إشعارات عروض المحلات.':'تم إيقاف إشعارات عروض المحلات على الجهاز.');
   }catch(e){if(interactive)alert('تعذر تفعيل تنبيهات الجهاز. '+e.message);else if(token===session)pushBoundSession=''}
 }
 function chatPushButton(){return '<button type="button" class="secondary" onclick="bindChatPush(true)">تفعيل تنبيهات الرسائل على الموبايل</button>'}
+function offerPushLabel(){return offerPushEnabled?'إيقاف إشعارات عروض المحلات':'تفعيل إشعارات عروض المحلات'}
+function offerPushButton(){
+  return '<button id="offer-push-setting" class="secondary" type="button" onclick="bindChatPush(true,!offerPushEnabled)">'+offerPushLabel()+'</button>';
+}
+let offerNoticeSession='',seenOfferPublications=new Set();
+function syncMerchantOfferAlerts(){
+  if(tab!=='customer'||!state||!token||previewMode||cachedReadOnly||cachedCatalogActive||offline)return;
+  const offers=state.banner_offers||[];
+  const first=offerNoticeSession!==token;
+  if(first){offerNoticeSession=token;seenOfferPublications.clear()}
+  for(const offer of offers){
+    const id=offer.publication_id;
+    if(!id||seenOfferPublications.has(id))continue;
+    seenOfferPublications.add(id);
+    if(first||offerPushEnabled||document.visibilityState!=='visible')continue;
+    const purchase=offer.purchase;
+    window.appNotify('عرض جديد من '+purchase.merchant_name+' · '+offer.title,{
+      tone:'success',actionText:'شوف العرض',onAction:()=>openPublishedOffer(purchase.merchant_id,purchase.product_id),duration:12000
+    });
+  }
+  const url=new URL(location.href);
+  if(!url.searchParams.has('offer_product'))return;
+  const product=Number(url.searchParams.get('offer_product')),merchant=Number(url.searchParams.get('offer_store'));
+  url.searchParams.delete('offer_product');url.searchParams.delete('offer_store');
+  history.replaceState(history.state,'',url);
+  void openPublishedOffer(merchant,product);
+}
+async function openPublishedOffer(merchant,product){
+  if(!(state.banner_offers||[]).some(o=>o.purchase?.merchant_id===merchant&&o.purchase?.product_id===product)){
+    window.appNotify('العرض غير متاح حاليًا',{tone:'error'});
+    return;
+  }
+  await selectMerchant(merchant);
+  if(customerView!=='store'||merchantId!==merchant)return;
+  const storeOffers=(state.banner_offers||[]).filter(o=>o.purchase?.merchant_id===merchant);
+  const position=storeOffers.findIndex(o=>o.purchase.product_id===product);
+  const banner=document.querySelector('walla-offers.store-offer-banner');
+  if(!banner||position<0)return;
+  offerPlayback.index=position;
+  banner.resumeAfterGesture();
+  banner.track?.focus({preventScroll:true});
+  banner.scrollIntoView({block:'start'});
+}
 function syncChatAlerts(){
   drawChatNotifications();
   if(!state||!token||cachedReadOnly||!['customer','driver'].includes(tab))return;
-  if(pushBoundSession!==token){pushBoundSession=token;void bindChatPush(false)}
+  if(pushBoundSession!==token){pushBoundSession=token;offerPushEnabled=false;void bindChatPush(false)}
+  if(tab==='customer')syncMerchantOfferAlerts();
   const url=new URL(location.href),id=Number(url.searchParams.get('chat_order'));
   if(!id||!url.searchParams.has('chat_order'))return;
   url.searchParams.delete('chat_order');history.replaceState(history.state,'',url);
@@ -2798,6 +2850,7 @@ function applyCustomerLiveDelta(data){
   state.customer_catalog_revision=data.customer_catalog_revision;
   saveCustomerCatalogCache(state,true);
   renderLiveCustomer();
+  syncMerchantOfferAlerts();
 }
 function pollCustomerLive(){
   if(expectedAppRole!=='customer')return Promise.resolve();

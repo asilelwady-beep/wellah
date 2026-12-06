@@ -289,7 +289,6 @@ def init():
         CREATE TABLE IF NOT EXISTS driver_trip_points (driver_id INTEGER NOT NULL, order_id INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, at TEXT NOT NULL, PRIMARY KEY(driver_id,order_id));
         CREATE TABLE IF NOT EXISTS driver_distance_daily (driver_id INTEGER NOT NULL, day TEXT NOT NULL, meters REAL NOT NULL DEFAULT 0, PRIMARY KEY(driver_id,day));
         """)
-        chat_notifications.init_tables(db)
         db.execute('DELETE FROM cancelled_trip_checks WHERE since < ?', (time.time()-TRIP_CHECK_RETENTION,))
         # Customer and driver sessions stay valid until explicit logout. This
         # also migrates sessions created before persistent sessions were enabled.
@@ -376,6 +375,9 @@ def init():
         )""")
         if 'image' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
             db.execute("ALTER TABLE merchant_offers ADD COLUMN image TEXT NOT NULL DEFAULT ''")
+        if 'publication_id' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
+            db.execute("ALTER TABLE merchant_offers ADD COLUMN publication_id TEXT NOT NULL DEFAULT ''")
+        chat_notifications.init_tables(db)
         init_customer_live_sync(db)
 
         if 'featured' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
@@ -1535,12 +1537,14 @@ def published_banner_offers(db):
                 'purchase': {'merchant_id': shop['id'], 'merchant_name': shop['name'],
                              'merchant_category': shop['category'], 'store_available': True},
             })
-    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, image, 1 AS visible, 1 AS merchant_published
+    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, image, publication_id, 1 AS visible, 1 AS merchant_published
         FROM merchant_offers ORDER BY updated_at DESC, rowid DESC""")
     for item in merchant_offers + banner_settings(db)['offers']:
         if not item['visible']:
             continue
         offer = {key: item[key] for key in ('title','detail','image') if key in item}
+        if item.get('publication_id'):
+            offer['publication_id']=item['publication_id']
         if item.get('merchant_id'):
             merchant = db.execute('SELECT * FROM merchants WHERE id=?', (item['merchant_id'],)).fetchone()
             product = db.execute('SELECT * FROM products WHERE id=?', (item.get('product_id',0),)).fetchone()
@@ -2517,14 +2521,20 @@ class Handler(BaseHTTPRequestHandler):
                                 AND c.active AND NOT c.deleted""",(pid,shop['id'])).fetchone()
                             if not product or product['category'] in HEALTH_CATEGORIES:
                                 raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
-                        db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image)
-                            VALUES(?,?,?,?,?,COALESCE(?,'')) ON CONFLICT(product_id) DO UPDATE SET
+                        published = db.execute('SELECT 1 FROM merchant_offers WHERE product_id=? AND merchant_id=?',
+                                               (pid,shop['id'])).fetchone()
+                        publication_id=secrets.token_hex(16) if not published else ''
+                        db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image,publication_id)
+                            VALUES(?,?,?,?,?,COALESCE(?,''),?) ON CONFLICT(product_id) DO UPDATE SET
                             merchant_id=excluded.merchant_id,title=excluded.title,updated_at=excluded.updated_at,
+                            publication_id=COALESCE(NULLIF(excluded.publication_id,''),merchant_offers.publication_id),
                             detail=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id AND ?
                                 THEN merchant_offers.detail ELSE excluded.detail END,
                             image=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id
                                 THEN COALESCE(?,merchant_offers.image) ELSE excluded.image END''',
-                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,'detail' not in data,image))
+                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,publication_id,'detail' not in data,image))
+                        if not published:
+                            chat_notifications.enqueue_offer(db,pid,publication_id)
                     else:
                         raise ValueError('إجراء العرض غير معروف')
                     db.commit()
@@ -2847,8 +2857,10 @@ class Handler(BaseHTTPRequestHandler):
                     if user['role'] not in ('customer','driver'):return self.respond({'error':'غير مصرح'},403)
                     if path.endswith('push-key'):
                         return self.respond({'key':chat_notifications.public_key(db)})
-                    chat_notifications.subscribe(db,user,self.headers['Authorization'],data.get('subscription'))
-                    return self.respond({'ok':True})
+                    enabled=chat_notifications.subscribe(db,user,self.headers['Authorization'],
+                                                         data.get('subscription'),data.get('offers_enabled'),
+                                                         True if data.get('chat_enabled') is True else None)
+                    return self.respond({'ok':True,'offers_enabled':enabled})
                 if path == '/api/order/chat':
                     oid=int(data['order_id'])
                     o=db.execute('SELECT * FROM orders WHERE id=?',(oid,)).fetchone()
