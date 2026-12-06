@@ -101,6 +101,8 @@ class SafeMapsRedirect(HTTPRedirectHandler):
 
 
 def sold_by_weight(product):
+    if 'offer_pack' in product.keys() and product['offer_pack']:
+        return False
     if 'price_basis_weight_kg' in product.keys() and product['price_basis_weight_kg'] and product['price_basis_weight_kg'] > 0:
         return True
     name, category = product['name'], product['category']
@@ -331,7 +333,7 @@ def init():
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base_km','3'))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base',''))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_extra',''))
-        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
+        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('products','offer_pack','INTEGER NOT NULL DEFAULT 0'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         for column,definition in [('driver_earning_cents' ,'INTEGER NOT NULL DEFAULT 0'),('driver_earning_paid','INTEGER NOT NULL DEFAULT 0'),('commission_percent','REAL NOT NULL DEFAULT 0'),('commission_cents','INTEGER NOT NULL DEFAULT 0'),('commission_locked','INTEGER NOT NULL DEFAULT 0')]:
@@ -2351,6 +2353,8 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError(HEALTH_DISABLED_MESSAGE)
                         image = store_banner_image(db,banner_jpeg(data['image'])) if 'image' in data else None
                         if action=='create':
+                            if not detail.strip():
+                                raise ValueError('اكتب مواصفات العرض')
                             price=Decimal(str(data.get('price','')))
                             stock=str(data.get('stock',''))
                             if not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[1-9][0-9]{0,6}',stock):
@@ -2359,8 +2363,8 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('اختار صورة للباقة')
                             if not db.execute('SELECT 1 FROM categories WHERE name=? AND active AND NOT deleted',(shop['category'],)).fetchone():
                                 raise ValueError('قسم المتجر غير متاح حاليًا')
-                            pid=db.execute('''INSERT INTO products(name,category,price,stock,active,merchant_id,image)
-                                VALUES (?,?,?,?,1,?,?)''',(title.strip(),shop['category'],str(price),int(stock),shop['id'],image)).lastrowid
+                            pid=db.execute('''INSERT INTO products(name,category,price,stock,active,merchant_id,image,offer_pack)
+                                VALUES (?,?,?,?,1,?,?,1)''',(title.strip(),shop['category'],str(price),int(stock),shop['id'],image)).lastrowid
                         else:
                             product=db.execute("""SELECT p.category FROM products p JOIN categories c ON c.name=p.category
                                 WHERE p.id=? AND p.merchant_id=? AND NOT p.deleted AND p.active AND p.stock>0
