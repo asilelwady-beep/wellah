@@ -226,6 +226,7 @@ li { margin: .25rem 0 }
 </div>
 </fieldset>
 <p id="product-discount-status" role="status"></p>
+<button id="retry-product-discount" type="button" class="secondary" hidden>إعادة تحميل الخصومات</button>
 </form>
 </section>
 </section>
@@ -350,7 +351,8 @@ let storeOffers=[], offerPreviewUrl='';
 const discountForm=byId('product-discount-form'), discountInput=discountForm.elements.percent;
 const discountScope=byId('discount-scope'), discountFields=byId('discount-fields');
 const discountSave=discountForm.querySelector('[type="submit"]'), discountStop=byId('stop-product-discount');
-const discountStatus=byId('product-discount-status'), discountSearch=byId('discount-search');
+const discountStatus=byId('product-discount-status'), discountRetry=byId('retry-product-discount');
+const discountSearch=byId('discount-search');
 const discountList=byId('discount-product-list'), discountSelection=byId('discount-selection');
 const checkedDiscountIds=()=>[...discountList.querySelectorAll('input:checked')].map(input=>Number(input.value));
 let discountProducts=[], discountSaving=false, discountLoad=0;
@@ -393,15 +395,19 @@ async function loadProductDiscount(){
   if(discountSaving)return;
   const session=sessionVersion, load=++discountLoad;
   discountFields.disabled=true;
+  discountRetry.hidden=true;
   discountStatus.textContent='جاري تحميل الخصم والمنتجات...';
   try{
     const result=await request('store/discounts');
     if(session!==sessionVersion||load!==discountLoad)return;
-    discountProducts=result.products;
+    discountProducts=result.items;
     showProductDiscount(result);
     discountFields.disabled=false;
   }catch(error){
-    if(session===sessionVersion&&load===discountLoad)discountStatus.textContent=error.message;
+    if(session===sessionVersion&&load===discountLoad){
+      discountStatus.textContent='حصلت مشكلة في تحميل الخصومات. جرّب إعادة التحميل.';
+      discountRetry.hidden=false;
+    }
   }
 }
 async function saveProductDiscount(percent){
@@ -425,6 +431,7 @@ async function saveProductDiscount(percent){
 }
 discountForm.onsubmit=event=>{event.preventDefault();saveProductDiscount(discountInput.valueAsNumber)};
 discountStop.onclick=()=>saveProductDiscount(0);
+discountRetry.onclick=loadProductDiscount;
 function showOfferPreview(image){
   if(offerPreviewUrl){URL.revokeObjectURL(offerPreviewUrl);offerPreviewUrl=''}
   if(image instanceof File)image=offerPreviewUrl=URL.createObjectURL(image);
@@ -697,7 +704,7 @@ async function request(path,data){
 }
 function clearSession(){
   if(stockDialog.open)stockDialog.close();
-  discountProducts=[];discountSaving=false;discountFields.disabled=true;
+  discountProducts=[];discountSaving=false;discountFields.disabled=true;discountRetry.hidden=true;
   showProductDiscount({percent:0,product_ids:null});
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
