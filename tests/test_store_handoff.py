@@ -42,17 +42,16 @@ class StoreHandoffTest(unittest.TestCase):
     def test_publish_offer_card_and_buy_at_pack_price(self):
         app = self.app
         raw = (Path(__file__).resolve().parents[1] / 'banner-art/care.jpg').read_bytes()
-        offer = {'action': 'create', 'title': 'سمك 2 كيلو', 'detail': 'باقة تكفي أسرة',
+        offer = {'action': 'create', 'title': 'عرض سمك 2 كيلو بـ149.50 جنيه',
                  'price': '149.50', 'stock': '2',
                  'image': 'data:image/jpeg;base64,' + base64.b64encode(raw).decode()}
         path = '/api/store/offers'
-        self.assertEqual(app.request(self.store_user, path, {**offer, 'detail': ' '})[0], 400)
         status, result = app.request(self.store_user, path, offer)
         self.assertEqual(status, 200, result)
         status, catalog = app.request(app.customer, '/api/catalog')
         self.assertEqual(status, 200, catalog)
         card = next(item for item in catalog['banner_offers'] if item['title'] == offer['title'])
-        self.assertEqual(card['detail'], offer['detail'])
+        self.assertEqual(card['detail'], '')
         self.assertTrue(card['image'].startswith('/banner-image/'))
         self.assertEqual(card['purchase']['merchant_id'], self.store)
         self.assertTrue(card['purchase']['available'])
