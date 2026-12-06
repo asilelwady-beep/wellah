@@ -7,7 +7,7 @@ let now=0,timer=null;
 const ctx=vm.createContext({HTMLElement:class{setAttribute(){} addEventListener(){} removeEventListener(){}},customElements:{define(name,cls){ctx.Carousel=cls}},
   Date:{now:()=>now},document:{hidden:false,addEventListener(){},removeEventListener(){}},
   setTimeout(fn,ms){timer={fn,ms};return 1},clearTimeout(){timer=null},esc:s=>String(s).replaceAll('<','&lt;')});
-vm.runInContext(html.slice(from,to),ctx);
+vm.runInContext(html.slice(html.indexOf('const merchantClock ='),html.indexOf('function merchantCards('))+html.slice(from,to),ctx);
 function mount(list){
   ctx.state={banner_offers:list.map(title=>({title,detail:''}))};
   const markup=ctx.customerOffersMarkup();

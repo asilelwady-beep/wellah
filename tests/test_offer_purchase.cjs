@@ -7,9 +7,15 @@ const p={id:12,merchant_id:4,active:1,stock:4,price:20},ctx=vm.createContext({
  searchableProducts:()=>[p],cart:{},window:{appNotify(){}},hasCatalogPrice:p=>p.price>0,
  addProductToCart:async(id,buy,qty)=>{ctx.cart[id]=(ctx.cart[id]||0)+qty;ctx.selected=id},
  selectMerchant:id=>ctx.merchant=id,
-});vm.runInContext(code,ctx);
+});
+const clock=html.slice(html.indexOf('const merchantClock ='),html.indexOf('function merchantCards('));
+vm.runInContext(clock+code,ctx);
 (async()=>{
  await ctx.addOfferProduct(0);assert.equal(ctx.cart[12],1);assert.equal(ctx.selected,12);
+ ctx.state.merchants[0].opens_at='00:00';ctx.state.merchants[0].closes_at='00:01';
+ assert.equal(ctx.merchantIsClosed(ctx.state.merchants[0],'00:01'),true);
+ assert.equal(ctx.merchantIsClosed({opens_at:'22:00',closes_at:'02:00'},'01:59'),false);
+ delete ctx.state.merchants[0].opens_at;delete ctx.state.merchants[0].closes_at;
  ctx.openOfferMerchant(0);assert.equal(ctx.merchant,4);
  p.merchant_id=9;await ctx.addOfferProduct(0);assert.equal(ctx.cart[12],1,'Never add a product moved to another merchant');
  p.merchant_id=4;p.stock=0;await ctx.addOfferProduct(0);assert.equal(ctx.cart[12],1,'Out of stock cannot be bought');

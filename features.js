@@ -159,6 +159,7 @@ function adminMerchantCreatePanel(){
         <label>العنوان بالتفصيل<input id="m-address" placeholder="الشارع، أقرب علامة مميزة"></label>
       </div>
     </fieldset>
+    ${merchantHoursFields('m')}
     <fieldset class="merchant-form-group">
       <legend>حساب دخول تطبيق المتاجر</legend>
       <p class="muted">اختياري. اكتب اسم المستخدم وكلمة مرور من ١٠ أحرف على الأقل لإنشاء الحساب مع المحل.</p>

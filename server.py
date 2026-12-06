@@ -309,6 +309,10 @@ def init():
                 db.execute(f'ALTER TABLE {table} ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0')
         if 'image' not in {r['name'] for r in db.execute('PRAGMA table_info(merchants)')}:
             db.execute("ALTER TABLE merchants ADD COLUMN image TEXT NOT NULL DEFAULT ''")
+        merchant_columns = {r['name'] for r in db.execute('PRAGMA table_info(merchants)')}
+        for column in ('opens_at', 'closes_at'):
+            if column not in merchant_columns:
+                db.execute(f"ALTER TABLE merchants ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         db.execute('CREATE TABLE IF NOT EXISTS category_deletion_log (id INTEGER PRIMARY KEY,category TEXT NOT NULL,product_count INTEGER NOT NULL,admin_id INTEGER NOT NULL,at TEXT NOT NULL)')
         init_features(db)
         init_wallet_controls(db)
@@ -803,12 +807,37 @@ def log(db, oid, action):
 
 RIDE_RATE_KEYS = {'عجلة':'ride_bicycle', 'سكوتر':'ride_scooter', 'موتوسيكل':'ride_motorbike', 'توك توك':'ride_tuktuk', 'سيارة':'ride_car', 'ميكروباص':'ride_microbus'}
 
+def merchant_hours(opens_at, closes_at):
+    if opens_at == closes_at == '':
+        return '', ''
+    if not all(isinstance(value, str) and re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value)
+               for value in (opens_at, closes_at)) or opens_at == closes_at:
+        raise ValueError('حدد وقت فتح ووقت قفل مختلفين، أو اترك الاثنين فارغين للفتح طوال اليوم')
+    return opens_at, closes_at
+
+
+def merchant_is_open(merchant, at=None):
+    opens_at, closes_at = merchant['opens_at'], merchant['closes_at']
+    if not opens_at or not closes_at:
+        return True
+    current = (at or datetime.now(CAIRO)).astimezone(CAIRO).strftime('%H:%M')
+    if opens_at < closes_at:
+        return opens_at <= current < closes_at
+    return current >= opens_at or current < closes_at
+
+
+def require_open_merchant(merchant, at=None):
+    if merchant and not merchant_is_open(merchant, at):
+        raise ValueError(f"المحل «{merchant['name']}» مغلق حاليًا")
+
+
 def delivery_points(db,data):
     kind=data.get('kind')
     if kind not in ('products','delivery','ride'): raise ValueError('نوع الخدمة لا يدعم حساب الطريق')
     if kind=='products':
-        m=db.execute('SELECT lat,lon FROM merchants WHERE id=? AND active=1',(int(data.get('merchant_id') or 0),)).fetchone()
+        m=db.execute('SELECT name,lat,lon,opens_at,closes_at FROM merchants WHERE id=? AND active=1',(int(data.get('merchant_id') or 0),)).fetchone()
         if not m: raise ValueError('اختر محلًا متاحًا')
+        require_open_merchant(m)
         origin=[m['lat'],m['lon']]
     else: origin=[data.get('pickup_lat'),data.get('pickup_lon')]
     dest=[data.get('latitude'),data.get('longitude')]
@@ -2979,8 +3008,9 @@ class Handler(BaseHTTPRequestHandler):
                     if username or password:
                         username=normalized_username(username)
                         if not 10<=len(password)<=128: raise ValueError('كلمة مرور المتجر من 10 إلى 128 حرفًا')
-                    merchant_id=db.execute('INSERT INTO merchants(name,category,area,address,lat,lon,image) VALUES (?,?,?,?,?,?,?)',
-                                           (name,category,area,address,lat,lon,image)).lastrowid
+                    opens_at, closes_at = merchant_hours(data.get('opens_at', ''), data.get('closes_at', ''))
+                    merchant_id=db.execute('INSERT INTO merchants(name,category,area,address,lat,lon,image,opens_at,closes_at) VALUES (?,?,?,?,?,?,?,?,?)',
+                                           (name,category,area,address,lat,lon,image,opens_at,closes_at)).lastrowid
                     if username:
                         create_store_account(db,merchant_id,name,username,password)
                     db.commit()
@@ -3018,7 +3048,9 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('اختر صورة JPEG صالحة بحجم مناسب')
                     if not (2<=len(name)<=70 and 3<=len(address)<=200 and area in AREAS and -90<=lat<=90 and -180<=lon<=180): raise ValueError('بيانات المحل أو موقعه غير صحيحة')
                     if category!=merchant['category'] and not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1',(category,)).fetchone(): raise ValueError('القسم الجديد غير نشط')
-                    db.execute('UPDATE merchants SET active=?,name=?,category=?,area=?,address=?,lat=?,lon=?,image=? WHERE id=?',(active,name,category,area,address,lat,lon,image,int(data['id'])))
+                    opens_at, closes_at = merchant_hours(data.get('opens_at', merchant['opens_at']), data.get('closes_at', merchant['closes_at']))
+                    db.execute('UPDATE merchants SET active=?,name=?,category=?,area=?,address=?,lat=?,lon=?,image=?,opens_at=?,closes_at=? WHERE id=?',
+                               (active,name,category,area,address,lat,lon,image,opens_at,closes_at,int(data['id'])))
                     if category!=merchant['category']:
                         db.execute('UPDATE products SET category=? WHERE merchant_id=? AND deleted=0',(category,int(data['id'])))
                 elif path == '/api/merchant/delete':
@@ -3417,6 +3449,8 @@ class Handler(BaseHTTPRequestHandler):
                     if kind == "products":
                         merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1',(int(data.get('merchant_id') or 0),)).fetchone()
                         if not merchant and not catalog_order: raise ValueError('اختر محلًا أو صيدلية متاحة')
+                        order_time = datetime.now(CAIRO)
+                        require_open_merchant(merchant, order_time)
                         if merchant and merchant['category'] in HEALTH_CATEGORIES: raise ValueError(HEALTH_DISABLED_MESSAGE)
                         if catalog_order and prescription_only: raise ValueError('طلب الروشتة يحتاج صيدلية محددة')
                         if prescription_only:
@@ -3431,6 +3465,9 @@ class Handler(BaseHTTPRequestHandler):
                             p = catalog_order_product(db, it["product_id"], 0.01 if requested_amount is not None else qty)[0] if catalog_order else db.execute("SELECT * FROM products WHERE id=? AND active=1", (it["product_id"],)).fetchone()
                             if not p: raise ValueError('المنتج غير متاح')
                             if health_catalog_item(p): raise ValueError(HEALTH_DISABLED_MESSAGE)
+                            if catalog_order and p['merchant_id']:
+                                require_open_merchant(db.execute('SELECT name,opens_at,closes_at FROM merchants WHERE id=?',
+                                                                 (p['merchant_id'],)).fetchone(), order_time)
                             p = dict(p)
                             p['price'] = merchant_product_price(p,product_discounts)
                             if requested_amount is not None:

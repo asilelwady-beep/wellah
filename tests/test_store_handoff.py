@@ -386,6 +386,33 @@ class StoreHandoffTest(unittest.TestCase):
         order = next(o for o in app.request(app.owner, '/api/state')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
 
+    def test_daily_merchant_hours_block_orders_at_closing_time(self):
+        app = self.app
+        route = '/api/merchant/update'
+        hours = {'id': self.store, 'area': server.AREAS[0], 'opens_at': '22:00', 'closes_at': '02:00'}
+        self.assertEqual(app.request(app.owner, route, dict(hours, closes_at=''))[0], 400)
+        app.post(app.owner, route, hours)
+        shop = next(m for m in app.request(app.customer, '/api/catalog')[1]['merchants'] if m['id'] == self.store)
+        self.assertEqual((shop['opens_at'], shop['closes_at']), ('22:00', '02:00'))
+        app.post(self.store_user, '/api/store/products', {'action': 'add', 'name': 'Juice', 'price': 20, 'stock': 5})
+        product = app.request(self.store_user, '/api/store/products')[1]['items'][0]
+        with server.connect() as db:
+            db.execute("DELETE FROM settings WHERE key='delivery_extra_rate'")
+        order = {
+            'kind': 'products', 'payment': 'cash', 'area': server.AREAS[0],
+            'address': 'Test delivery address', 'latitude': 29.86, 'longitude': 31.27,
+            'merchant_id': self.store, 'client_request_id': 'merchant-hours',
+            'items': [{'product_id': product['id'], 'quantity': 1}],
+        }
+        clock = server.datetime
+        with patch.object(server, 'datetime', wraps=clock) as mocked:
+            mocked.now.return_value = clock(2026, 12, 6, 2, 0, tzinfo=server.CAIRO)
+            status, error = app.request(app.customer, '/api/order', order)
+            self.assertEqual(status, 400)
+            self.assertIn('مغلق', error['error'])
+            mocked.now.return_value = clock(2026, 12, 6, 22, 0, tzinfo=server.CAIRO)
+            self.assertTrue(app.post(app.customer, '/api/order', order)['id'])
+
     def test_owner_creates_shop_and_login_atomically(self):
         app = self.app
         route = '/api/merchant/create'
@@ -393,10 +420,13 @@ class StoreHandoffTest(unittest.TestCase):
             'name': 'New Restaurant', 'category': 'مطاعم', 'area': server.AREAS[0],
             'address': 'New pickup point', 'lat': 29.85, 'lon': 31.27,
             'store_username': 'newrestaurant', 'store_password': 'test-password-only',
+            'opens_at': '09:00', 'closes_at': '21:00',
         }
         self.assertEqual(app.request(app.customer, route, details)[0], 403)
         result = app.post(app.owner, route, details)
         self.assertEqual(result['store_username'], 'newrestaurant')
+        shop = next(m for m in app.request(app.owner, '/api/state')[1]['merchants'] if m['id'] == result['id'])
+        self.assertEqual((shop['opens_at'], shop['closes_at']), ('09:00', '21:00'))
         login = app.post(0, '/api/login', {
             'phone': 'newrestaurant', 'password': 'test-password-only', 'expected_role': 'merchant',
         })
