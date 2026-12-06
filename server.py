@@ -1341,7 +1341,12 @@ def merchant_product_price(product, discounts):
 def apply_customer_product_prices(db, products):
     discounts = merchant_product_discounts(db)
     for product in products:
-        product['price'] = merchant_product_price(product, discounts)
+        percent = merchant_product_discount_percent(product, discounts)
+        price = discounted_product_price(product['price'], percent)
+        if price < product['price'] and not product['price_pending']:
+            product['original_price'] = product['price']
+            product['discount_percent'] = percent
+            product['price'] = price
     return products
 
 
