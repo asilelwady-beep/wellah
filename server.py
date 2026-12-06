@@ -333,7 +333,7 @@ def init():
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base_km','3'))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_base',''))
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",(ride_key+'_extra',''))
-        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_percent','INTEGER NOT NULL DEFAULT 0'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('products','offer_pack','INTEGER NOT NULL DEFAULT 0'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
+        for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_percent','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_ids','TEXT'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('products','offer_pack','INTEGER NOT NULL DEFAULT 0'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         for column,definition in [('driver_earning_cents' ,'INTEGER NOT NULL DEFAULT 0'),('driver_earning_paid','INTEGER NOT NULL DEFAULT 0'),('commission_percent','REAL NOT NULL DEFAULT 0'),('commission_cents','INTEGER NOT NULL DEFAULT 0'),('commission_locked','INTEGER NOT NULL DEFAULT 0')]:
@@ -1061,7 +1061,7 @@ def dispatch_driver_has_fresh_gps(driver):
 
 
 def merchant_shop(db, user_id):
-    return db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent FROM merchants m
+    return db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent,m.product_discount_ids FROM merchants m
         JOIN merchant_accounts a ON a.merchant_id=m.id
         WHERE a.user_id=? AND m.active=1 AND m.deleted=0''',(user_id,)).fetchone()
 
@@ -1097,9 +1097,7 @@ def store_replacement(db, order, item, product_id=None):
     sql='''SELECT * FROM products WHERE merchant_id=? AND id<>? AND active=1
         AND deleted=0 AND price_pending=0 AND price>0 AND stock>0 AND NOT requires_prescription
         AND EXISTS (SELECT 1 FROM categories c WHERE c.name=products.category AND c.active=1 AND c.deleted=0)'''
-    shop=db.execute('SELECT product_discount_percent FROM merchants WHERE id=? AND active=1 AND NOT deleted',
-                    (order['merchant_id'],)).fetchone()
-    percent=shop['product_discount_percent'] if shop else 0
+    discounts=merchant_product_discounts(db)
     args=[order['merchant_id'],item['product_id']]
     if product_id is not None:
         sql+=' AND id=?'
@@ -1109,7 +1107,7 @@ def store_replacement(db, order, item, product_id=None):
         if product['category'] in HEALTH_CATEGORIES or weighted!=(item['unit']=='كجم'):
             continue
         basis=weight_basis(product) if weighted else 1
-        unit_price=discounted_product_price(product['price'],percent)/basis
+        unit_price=merchant_product_price(product,discounts)/basis
         quantity=float(item['requested_amount'])/unit_price if item['requested_amount'] is not None else item['quantity']
         if quantity/basis<=product['stock']:
             yield {'id':product['id'],'name':product['name'],'quantity':quantity,'unit_price':unit_price,
@@ -1323,14 +1321,57 @@ def discounted_product_price(price, percent):
 
 
 def merchant_product_discounts(db):
-    return dict(db.execute('SELECT id, product_discount_percent FROM merchants WHERE active=1 AND NOT deleted AND product_discount_percent>0'))
+    return {
+        row['id']: (row['product_discount_percent'], set(json.loads(row['product_discount_ids']))
+                    if row['product_discount_ids'] is not None else None)
+        for row in db.execute("""SELECT id,product_discount_percent,product_discount_ids FROM merchants
+                                 WHERE active=1 AND NOT deleted AND product_discount_percent>0""")
+    }
+
+
+def merchant_product_price(product, discounts):
+    discount = discounts.get(product['merchant_id'])
+    if discount:
+        percent, ids = discount
+        if ids is None or product['id'] in ids:
+            return discounted_product_price(product['price'], percent)
+    return product['price']
 
 
 def apply_customer_product_prices(db, products):
     discounts = merchant_product_discounts(db)
     for product in products:
-        product['price'] = discounted_product_price(product['price'], discounts.get(product['merchant_id'], 0))
+        product['price'] = merchant_product_price(product, discounts)
     return products
+
+
+def store_discount_products(db, shop_id):
+    return rows(db, """SELECT p.id,p.name FROM products p JOIN categories c ON c.name=p.category
+        WHERE p.merchant_id=? AND NOT p.deleted AND p.active AND p.price>0 AND NOT p.price_pending
+        AND NOT p.requires_prescription AND c.active AND NOT c.deleted ORDER BY p.name,p.id""", (shop_id,))
+
+
+def save_store_discount(db, shop, data):
+    percent, ids = data.get('percent'), data.get('product_ids')
+    if type(percent) is not int or not 0 <= percent <= 99:
+        raise ValueError('اكتب نسبة خصم من ١ إلى ٩٩٪')
+    if shop['category'] in HEALTH_CATEGORIES:
+        raise ValueError(HEALTH_DISABLED_MESSAGE)
+    if not percent:
+        ids = None
+    if ids is not None:
+        if not isinstance(ids,list) or not ids or any(type(pid) is not int for pid in ids):
+            raise ValueError('اختار منتج واحد على الأقل')
+        eligible = {p['id'] for p in store_discount_products(db, shop['id'])}
+        if not set(ids) <= eligible:
+            raise ValueError('اختار منتجات متاحة من محلك')
+        ids = sorted(set(ids))
+    encoded = json.dumps(ids, separators=(',',':')) if ids is not None else None
+    db.execute("""UPDATE merchants SET product_discount_percent=?,product_discount_ids=?
+                  WHERE id=? AND (product_discount_percent<>? OR product_discount_ids IS NOT ?)""",
+               (percent,encoded,shop['id'],percent,encoded))
+    db.commit()
+    return {'percent':percent,'product_ids':ids}
 
 
 def customer_products(db, ids=None):
@@ -1442,13 +1483,21 @@ def create_approved_offer_packs(db):
 
 def published_banner_offers(db):
     result = []
-    for shop in db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent FROM merchants m
+    for shop in db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent,m.product_discount_ids FROM merchants m
         JOIN categories c ON c.name=m.category
         WHERE m.active=1 AND NOT m.deleted AND c.active=1 AND NOT c.deleted AND m.product_discount_percent>0
         ORDER BY m.id DESC'''):
         if shop['category'] not in HEALTH_CATEGORIES:
+            selected = shop['product_discount_ids']
+            if selected is not None and not db.execute('''SELECT 1 FROM json_each(?) ids
+                JOIN products p ON p.id=ids.value JOIN categories c ON c.name=p.category
+                WHERE p.merchant_id=? AND NOT p.deleted AND p.active AND p.stock>0
+                AND NOT p.price_pending AND p.price>0 AND c.active AND NOT c.deleted LIMIT 1''',
+                (selected, shop['id'])).fetchone():
+                continue
+            scope = 'منتجات مختارة من' if selected is not None else 'منتجات'
             result.append({
-                'title': f"خصم {shop['product_discount_percent']}٪ على منتجات {shop['name']}",
+                'title': f"خصم {shop['product_discount_percent']}٪ على {scope} {shop['name']}",
                 'purchase': {'merchant_id': shop['id'], 'merchant_name': shop['name'],
                              'merchant_category': shop['category'], 'store_available': True},
             })
@@ -1789,7 +1838,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ('/api/store/orders','/api/store/products','/api/store/profile','/api/store/offers'):
+        if path in ('/api/store/orders','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
             with connect() as db:
                 user=self.user(db)
                 if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
@@ -1799,6 +1848,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith('/profile'):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
+                if path.endswith('/discounts'):
+                    ids=shop['product_discount_ids']
+                    return self.respond({'percent':shop['product_discount_percent'],
+                        'product_ids':json.loads(ids) if ids is not None else None,
+                        'products':store_discount_products(db,shop['id'])})
                 if path.endswith('/offers'):
                     return self.respond({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
                         FROM merchant_offers o JOIN products p ON p.id=o.product_id
@@ -2263,7 +2317,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers','/api/store/discounts'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -2373,23 +2427,18 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('UPDATE merchants SET image=? WHERE id=?',(image,shop['id']))
                     db.commit()
                     return self.respond({'ok':True})
-                if path=='/api/store/offers':
+                if path in ('/api/store/offers','/api/store/discounts'):
                     if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
                     db.execute('BEGIN IMMEDIATE')
                     shop=merchant_shop(db,user['id'])
                     if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
                     pid=data.get('product_id')
                     action=data.get('action')
+                    if path.endswith('/discounts'):
+                        return self.respond(save_store_discount(db,shop,data))
                     if action=='product-discount':
-                        percent=data.get('percent')
-                        if type(percent) is not int or not 0<=percent<=99:
-                            raise ValueError('اكتب نسبة خصم من ١ إلى ٩٩٪')
-                        if shop['category'] in HEALTH_CATEGORIES:
-                            raise ValueError(HEALTH_DISABLED_MESSAGE)
-                        db.execute('UPDATE merchants SET product_discount_percent=? WHERE id=? AND product_discount_percent<>?',
-                                   (percent,shop['id'],percent))
-                        db.commit()
-                        return self.respond({'product_discount_percent':percent})
+                        saved=save_store_discount(db,shop,data)
+                        return self.respond({'product_discount_percent':saved['percent']})
                     if action!='create' and (type(pid) is not int or not 0<pid<2**63):
                         raise ValueError('اختر منتجًا من المحل')
                     if action=='remove':
@@ -3365,7 +3414,7 @@ class Handler(BaseHTTPRequestHandler):
                             if not p: raise ValueError('المنتج غير متاح')
                             if health_catalog_item(p): raise ValueError(HEALTH_DISABLED_MESSAGE)
                             p = dict(p)
-                            p['price'] = discounted_product_price(p['price'],product_discounts.get(p['merchant_id'],0))
+                            p['price'] = merchant_product_price(p,product_discounts)
                             if requested_amount is not None:
                                 try: requested_amount = float(requested_amount)
                                 except (TypeError,ValueError): raise ValueError('مبلغ المنتج غير صحيح')
