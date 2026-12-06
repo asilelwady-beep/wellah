@@ -83,11 +83,12 @@ li { margin: .25rem 0 }
 #dashboard { padding-bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)) }
 .bottom-nav {
   position: fixed; z-index: 3; inset-inline: 0; bottom: 0; margin-inline: auto;
-  max-width: 67rem; display: grid; grid-template-columns: repeat(6,minmax(0,1fr));
+  max-width: 67rem; display: grid; grid-template-columns: repeat(7,minmax(0,1fr));
   gap: .3rem; padding: .45rem .55rem calc(.45rem + env(safe-area-inset-bottom, 0px));
   background: #fffdfb; border-top: 1px solid var(--line); box-shadow: 0 -5px 24px #43250f12;
 }
 .nav-button { display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 52px; padding: .26rem .12rem; background: transparent; color: var(--muted); font-size: .78rem }
+@media (max-width: 440px) { .bottom-nav { gap: .1rem; padding-inline: .3rem } .nav-button { font-size: .68rem } }
 .nav-button[aria-current="page"], .nav-button:hover { background: var(--orange-light); color: var(--orange-dark) }
 .nav-button svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
 #shop-info { margin-top: .35rem; overflow-wrap: anywhere }
@@ -101,6 +102,11 @@ li { margin: .25rem 0 }
 .order-item-photo { width: 3.5rem; height: 3.5rem; flex: none; object-fit: contain; border-radius: .5rem; background: white }
 .order-item-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere }
 .order-status { display: inline-block; color: var(--orange-dark); background: var(--orange-light); padding: .15rem .48rem; border-radius: .4rem; font-size: .9rem; font-weight: 700 }
+#discount-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0 }
+#discount-scope { width: 100%; padding: .65rem; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .6rem; background: white }
+#discount-product-list { max-height: 15rem; overflow-y: auto; margin-block: .5rem; padding-inline: .3rem }
+.discount-product { display: flex; align-items: center; gap: .6rem; min-height: 44px; margin: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.discount-product input { width: 1.1rem; height: 1.1rem; flex: none }
 #store-offers { margin-block: 0 1rem }
 #offer-form { margin-block: .8rem }
 #offer-form select { display: block; width: 100%; font: inherit; color: inherit; padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; background: white; }
@@ -183,14 +189,6 @@ li { margin: .25rem 0 }
 <section id="offers-screen" hidden>
 <section class="panel" id="store-offers">
 <h2>عروض المحل</h2>
-<form id="product-discount-form">
-<label>خصم على كل منتجات المحل (%)<input name="percent" type="number" min="1" max="99" step="1" placeholder="مثال: ٥" required></label>
-<div class="actions">
-<button type="submit">تفعيل الخصم</button>
-<button id="stop-product-discount" type="button" class="secondary" hidden>إيقاف الخصم</button>
-</div>
-<p id="product-discount-status" role="status"></p>
-</form>
 <form id="offer-form">
 <label>نوع العرض<select name="product_id" required><option value="new">عرض جديد بسعر مستقل</option></select></label>
 <label>عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: عرض ٣ زجاجات زيت نوع كذا بـ١٥٠ جنيه"></label>
@@ -205,6 +203,30 @@ li { margin: .25rem 0 }
 </form>
 <p id="offer-status" role="status"></p>
 <div id="offer-list"></div>
+</section>
+</section>
+<section id="discounts-screen" hidden>
+<section class="panel" aria-labelledby="discounts-title">
+<h2 id="discounts-title">الخصومات</h2>
+<form id="product-discount-form">
+<fieldset id="discount-fields" disabled aria-label="إعداد الخصم">
+<label>تطبيق الخصم على<select id="discount-scope" name="scope">
+<option value="all">جميع المنتجات</option>
+<option value="selected">منتجات محددة</option>
+</select></label>
+<div id="discount-selection" hidden>
+<label>ابحث عن المنتج<input id="discount-search" type="search" autocomplete="off"></label>
+<div id="discount-product-list"></div>
+<p id="discount-product-count" class="muted"></p>
+</div>
+<label>نسبة الخصم (%)<input name="percent" type="number" min="1" max="99" step="1" placeholder="مثال: ٥" required></label>
+<div class="actions">
+<button type="submit">تفعيل الخصم</button>
+<button id="stop-product-discount" type="button" class="secondary" hidden>إيقاف الخصم</button>
+</div>
+</fieldset>
+<p id="product-discount-status" role="status"></p>
+</form>
 </section>
 </section>
 <section id="products-screen" hidden>
@@ -255,6 +277,7 @@ li { margin: .25rem 0 }
 <button type="button" class="nav-button" data-screen="history" aria-controls="history-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>السجل</span></button>
 <button type="button" class="nav-button" data-screen="products" aria-controls="products-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-4 8 4v8l-8 4-8-4zm0 0 8 4 8-4m-8 4v8"/></svg><span>المنتجات</span></button>
 <button type="button" class="nav-button" data-screen="offers" aria-controls="offers-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1"/></svg><span>العروض</span></button>
+<button type="button" class="nav-button" data-screen="discounts" aria-controls="discounts-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 12-12"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg><span>الخصومات</span></button>
 <button type="button" class="nav-button" data-screen="wallet" aria-controls="wallet-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15v12H4zm0 0 12-3v3m4 5h-5v3h5"/></svg><span>المحفظة</span></button>
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
 </nav>
@@ -325,33 +348,83 @@ const offerSelect=offerForm.elements.product_id, offerStatus=byId('offer-status'
 const offerPhoto=byId('offer-photo'), offerPreview=byId('offer-preview'), offerPackFields=byId('offer-pack-fields');
 let storeOffers=[], offerPreviewUrl='';
 const discountForm=byId('product-discount-form'), discountInput=discountForm.elements.percent;
+const discountScope=byId('discount-scope'), discountFields=byId('discount-fields');
 const discountSave=discountForm.querySelector('[type="submit"]'), discountStop=byId('stop-product-discount');
-const discountStatus=byId('product-discount-status');
-let activeProductDiscount=0;
-function showProductDiscount(percent){
-  activeProductDiscount=percent;
+const discountStatus=byId('product-discount-status'), discountSearch=byId('discount-search');
+const discountList=byId('discount-product-list'), discountSelection=byId('discount-selection');
+const checkedDiscountIds=()=>[...discountList.querySelectorAll('input:checked')].map(input=>Number(input.value));
+let discountProducts=[], discountSaving=false, discountLoad=0;
+function filterDiscountProducts(){
+  const query=discountSearch.value.trim().toLowerCase();
+  let visible=0;
+  for(const row of discountList.children){
+    row.hidden=!row.dataset.productName.includes(query);
+    if(!row.hidden)visible++;
+  }
+  const count=checkedDiscountIds().length.toLocaleString('ar-EG');
+  byId('discount-product-count').textContent=visible?`عدد المنتجات المحددة: ${count}`:
+    `مفيش منتجات مطابقة. عدد المنتجات المحددة: ${count}`;
+}
+function showProductDiscount({percent,product_ids:ids}){
   discountInput.value=percent||'';
+  discountScope.value=ids===null?'all':'selected';
+  discountScope.onchange();
+  discountSearch.value='';
+  const selected=new Set(ids);
+  discountList.replaceChildren(...discountProducts.map(product=>{
+    const row=node('label'), checkbox=node('input');
+    row.className='discount-product';
+    row.dataset.productName=product.name.toLowerCase();
+    checkbox.type='checkbox';
+    checkbox.value=product.id;
+    checkbox.checked=selected.has(product.id);
+    row.append(checkbox,node('span',product.name));
+    return row;
+  }));
+  filterDiscountProducts();
   discountStop.hidden=!percent;
-  discountSave.textContent=percent?'حفظ نسبة الخصم':'تفعيل الخصم';
-  discountStatus.textContent=percent?`خصم ${percent.toLocaleString('ar-EG')}٪ شغّال على منتجات المحل.`:'';
+  discountSave.textContent=percent?'حفظ الخصم':'تفعيل الخصم';
+  const scope=ids===null?'جميع المنتجات':'المنتجات المحددة';
+  discountStatus.textContent=percent?`خصم ${percent.toLocaleString('ar-EG')}٪ شغّال على ${scope}.`:'';
+}
+discountScope.onchange=()=>{discountSelection.hidden=discountScope.value!=='selected'};
+discountSearch.oninput=discountList.onchange=filterDiscountProducts;
+async function loadProductDiscount(){
+  if(discountSaving)return;
+  const session=sessionVersion, load=++discountLoad;
+  discountFields.disabled=true;
+  discountStatus.textContent='جاري تحميل الخصم والمنتجات...';
+  try{
+    const result=await request('store/discounts');
+    if(session!==sessionVersion||load!==discountLoad)return;
+    discountProducts=result.products;
+    showProductDiscount(result);
+    discountFields.disabled=false;
+  }catch(error){
+    if(session===sessionVersion&&load===discountLoad)discountStatus.textContent=error.message;
+  }
 }
 async function saveProductDiscount(percent){
+  const product_ids=percent&&discountScope.value==='selected'?checkedDiscountIds():null;
+  if(product_ids&&!product_ids.length){
+    discountStatus.textContent='اختار منتج واحد على الأقل.';
+    return;
+  }
   const session=sessionVersion;
-  discountInput.disabled=discountSave.disabled=discountStop.disabled=true;
+  discountSaving=discountFields.disabled=true;
   try{
-    const result=await request('store/offers',{action:'product-discount',percent});
+    const result=await request('store/discounts',{percent,product_ids});
     if(session!==sessionVersion)return;
-    showProductDiscount(result.product_discount_percent);
+    showProductDiscount(result);
     if(!percent)discountStatus.textContent='تم إيقاف الخصم.';
   }catch(error){
     if(session===sessionVersion)discountStatus.textContent=error.message;
   }finally{
-    if(session===sessionVersion)discountInput.disabled=discountSave.disabled=discountStop.disabled=false;
+    if(session===sessionVersion)discountSaving=discountFields.disabled=false;
   }
 }
 discountForm.onsubmit=event=>{event.preventDefault();saveProductDiscount(discountInput.valueAsNumber)};
 discountStop.onclick=()=>saveProductDiscount(0);
-
 function showOfferPreview(image){
   if(offerPreviewUrl){URL.revokeObjectURL(offerPreviewUrl);offerPreviewUrl=''}
   if(image instanceof File)image=offerPreviewUrl=URL.createObjectURL(image);
@@ -406,8 +479,6 @@ async function loadOffers(){
   const session=sessionVersion;
   const response=await request('store/offers');
   if(session!==sessionVersion||sessionState!=='signed-in')return;
-  if(!discountSave.disabled&&discountInput.value===String(activeProductDiscount||''))
-    showProductDiscount(response.product_discount_percent);
   storeOffers=response.items;
   offerList.replaceChildren(...storeOffers.map(offer=>{
     const row=node('div'), meta=node('div'), remove=node('button','إيقاف العرض');
@@ -450,6 +521,7 @@ function showScreen(screen, navigate=true){
     else button.removeAttribute('aria-current');
   }
   if(navigate)window.scrollTo(0,0);
+  if(screen==='discounts'&&navigate)loadProductDiscount();
   if(screen==='offers'&&navigate){
     Promise.all([loadOffers(),loadProducts()]).catch(error=>{offerStatus.textContent=error.message});
   }
@@ -625,7 +697,8 @@ async function request(path,data){
 }
 function clearSession(){
   if(stockDialog.open)stockDialog.close();
-  showProductDiscount(0);discountInput.disabled=discountSave.disabled=discountStop.disabled=false;
+  discountProducts=[];discountSaving=false;discountFields.disabled=true;
+  showProductDiscount({percent:0,product_ids:null});
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
