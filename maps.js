@@ -582,7 +582,7 @@ function refreshAdminLiveMap(fitInitially=false){
 function saveMerchantEditorDraft(){
   if(!state||tab!=='admin'||!document.getElementById('m-name'))return;
   merchantEditorDraft={};
-  for(const id of ['m-name','m-category','m-area','m-address','m-store-username']){const input=document.getElementById(id);if(input)merchantEditorDraft[id]=input.value}
+  for(const id of ['m-name','m-category','m-area','m-address','m-opens-at','m-closes-at','m-store-username']){const input=document.getElementById(id);if(input)merchantEditorDraft[id]=input.value}
   const map=mapViews.find(m=>m.getContainer().id==='merchant-map');
   if(map){const center=map.getCenter();merchantMapView={lat:center.lat,lon:center.lng,zoom:map.getZoom()}}
 }
@@ -592,7 +592,7 @@ function restoreMerchantEditorDraft(){
 }
 function clearMerchantEditorDraft(){
   merchantEditorDraft=null;merchantPoint=null;merchantMapView=null;
-  for(const id of ['m-name','m-address','m-store-username','m-store-password']){const input=document.getElementById(id);if(input)input.value=''}
+  for(const id of ['m-name','m-address','m-opens-at','m-closes-at','m-store-username','m-store-password']){const input=document.getElementById(id);if(input)input.value=''}
   const map=mapViews.find(m=>m.getContainer().id==='merchant-map');
   if(map?._merchantMarker){map.removeLayer(map._merchantMarker);map._merchantMarker=null}
   const label=document.getElementById('merchant-point');if(label)label.textContent='حرّك الخريطة ثم اضغط على موقع المحل أو اختر منتصف الخريطة.';
