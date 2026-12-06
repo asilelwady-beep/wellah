@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const handlers={},timers=[],deleted=[];let activated=0;
 const ctx=vm.createContext({AbortController,URL,Request,Response,
  self:{addEventListener:(n,f)=>handlers[n]=f,skipWaiting:async()=>activated++},
- caches:{keys:async()=>['unrelated','wallaha-shell-v122','wallaha-shell-v124-fresh-customer-home','wallaha-shell-v125-live-ui'],delete:async k=>deleted.push(k)},
+ caches:{keys:async()=>['unrelated','wallaha-shell-v122','wallaha-shell-v125-live-ui',vm.runInContext('SHELL',ctx)],delete:async k=>deleted.push(k)},
  fetch:()=>new Promise(()=>{}),setTimeout(fn){timers.push(fn);return 1},clearTimeout(){}});
 vm.runInContext(fs.readFileSync('sw.js','utf8'),ctx);
 (async()=>{

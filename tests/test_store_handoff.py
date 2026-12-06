@@ -6,9 +6,10 @@ import time
 import unittest
 from http.cookies import SimpleCookie
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
+import chat_notifications
 import server
 import test_trip_proximity as fixtures
 
@@ -76,6 +77,41 @@ class StoreHandoffTest(unittest.TestCase):
                               (result['id'],)).fetchone()
             self.assertEqual(tuple(item), (149.5, 1))
             self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 1)
+
+    def test_new_offer_notifies_only_subscribed_customers(self):
+        app = self.app
+        with server.connect() as db:
+            db.execute("INSERT INTO chat_push_key VALUES (1,'test','test')")
+            for user, role, enabled in [(app.customer, 'customer', 1), (app.customer, 'customer', 0),
+                                         (app.driver, 'driver', 1)]:
+                db.execute("""INSERT INTO chat_push_devices(endpoint,role,user_id,session_hash,subscription,offers_enabled)
+                    VALUES (?,?,?,?,?,?)""", (str(user)+str(enabled),role,user,hashlib.sha256(str(user).encode()).hexdigest(),
+                                              '{}',enabled))
+            product = db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id)
+                VALUES ('Test Juice','سوبر ماركت',25,5,1,?)""",(self.store,)).lastrowid
+        post = {'action':'save','product_id':product,'title':'عرض العصير'}
+        app.post(self.store_user,'/api/store/offers',post)
+        def publication():
+            catalog = app.request(app.customer,'/api/catalog')[1]
+            return next(o['publication_id'] for o in catalog['banner_offers']
+                        if o['purchase']['product_id']==product)
+        first = publication()
+        app.post(self.store_user,'/api/store/offers',{**post,'title':'عرض العصير اليوم'})
+        self.assertEqual(publication(),first)
+        send = Mock()
+        self.assertTrue(chat_notifications.deliver_offer(server.connect,send))
+        self.assertFalse(chat_notifications.deliver_offer(server.connect,send))
+        send.assert_called_once()
+        payload = json.loads(send.call_args.kwargs['data'])
+        self.assertEqual((payload['product'],payload['merchant'],payload['title']),
+                         (product,self.store,'عرض العصير اليوم'))
+        remove = {**post,'action':'remove'}
+        app.post(self.store_user,'/api/store/offers',remove)
+        app.post(self.store_user,'/api/store/offers',post)
+        self.assertNotEqual(publication(),first)
+        app.post(self.store_user,'/api/store/offers',remove)
+        self.assertFalse(chat_notifications.deliver_offer(server.connect,send))
+        send.assert_called_once()
 
     def test_merchant_discount_updates_customer_prices_and_checkout(self):
         app = self.app

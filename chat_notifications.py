@@ -1,4 +1,4 @@
-"""Read receipts and opt-in Web Push delivery for order conversations."""
+"""Read receipts and opt-in Web Push delivery for messages and merchant offers."""
 import base64
 import importlib.util
 import hashlib
@@ -27,7 +27,17 @@ def init_tables(db):
           message_id INTEGER NOT NULL REFERENCES order_messages(id) ON DELETE CASCADE,
           retry_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(device_id,message_id));
+        CREATE TABLE IF NOT EXISTS offer_push_queue(
+          device_id INTEGER NOT NULL REFERENCES chat_push_devices(id) ON DELETE CASCADE,
+          product_id INTEGER NOT NULL REFERENCES merchant_offers(product_id) ON DELETE CASCADE,
+          publication_id TEXT NOT NULL, expires INTEGER NOT NULL, retry_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(device_id,product_id));
     """)
+    columns={column['name'] for column in db.execute('PRAGMA table_info(chat_push_devices)')}
+    if 'offers_enabled' not in columns:
+        db.execute('ALTER TABLE chat_push_devices ADD COLUMN offers_enabled INTEGER NOT NULL DEFAULT 0')
+    if 'chat_enabled' not in columns:
+        db.execute('ALTER TABLE chat_push_devices ADD COLUMN chat_enabled INTEGER NOT NULL DEFAULT 1')
 
 
 def unread(db,user_id,order_id,driver_id):
@@ -64,7 +74,7 @@ def public_key(db):
     return db.execute('SELECT public FROM chat_push_key WHERE id=1').fetchone()['public']
 
 
-def subscribe(db,user,authorization,subscription):
+def subscribe(db,user,authorization,subscription,offers_enabled=None,chat_enabled=None):
     if not isinstance(subscription,dict):raise ValueError('اشتراك تنبيهات غير صالح')
     endpoint=subscription.get('endpoint','')
     url=urlsplit(endpoint)
@@ -82,13 +92,71 @@ def subscribe(db,user,authorization,subscription):
     digest=hashlib.sha256(authorization[7:].encode()).hexdigest()
     # Rebinding an endpoint to another account also removes its undelivered work.
     db.execute('DELETE FROM chat_push_devices WHERE endpoint=? AND role=? AND user_id!=?',(endpoint,user['role'],user['id']))
-    db.execute("""INSERT INTO chat_push_devices(endpoint,role,user_id,session_hash,subscription) VALUES(?,?,?,?,?)
-        ON CONFLICT(endpoint,role) DO UPDATE SET session_hash=excluded.session_hash,subscription=excluded.subscription""",
-        (endpoint,user['role'],user['id'],digest,json.dumps({'endpoint':endpoint,'keys':keys})))
+    db.execute("""INSERT INTO chat_push_devices(endpoint,role,user_id,session_hash,subscription,chat_enabled) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(endpoint,role) DO UPDATE SET session_hash=excluded.session_hash,subscription=excluded.subscription,
+        chat_enabled=COALESCE(?,chat_push_devices.chat_enabled)""",
+        (endpoint,user['role'],user['id'],digest,json.dumps({'endpoint':endpoint,'keys':keys}),
+         int(chat_enabled is True or (chat_enabled is None and offers_enabled is None)),chat_enabled))
+    if type(offers_enabled) is bool and user['role']=='customer':
+        db.execute('UPDATE chat_push_devices SET offers_enabled=? WHERE endpoint=? AND role=?',
+                   (offers_enabled,endpoint,user['role']))
+        if not offers_enabled:
+            db.execute("DELETE FROM offer_push_queue WHERE device_id IN (SELECT id FROM chat_push_devices WHERE endpoint=? AND role='customer')",
+                       (endpoint,))
+    return bool(db.execute('SELECT offers_enabled FROM chat_push_devices WHERE endpoint=? AND role=?',
+                           (endpoint,user['role'])).fetchone()[0])
+
+
+def enqueue_offer(db,product_id,publication_id):
+    db.execute("""INSERT INTO offer_push_queue(device_id,product_id,publication_id,expires)
+        SELECT id,?,?,? FROM chat_push_devices WHERE role='customer' AND offers_enabled
+        ON CONFLICT(device_id,product_id) DO UPDATE SET publication_id=excluded.publication_id,
+        expires=excluded.expires,retry_at=0,attempts=0""",
+        (product_id,publication_id,int(time.time())+3600))
+
+
+def deliver_offer(connect,send):
+    timestamp=int(time.time())
+    with connect() as db:
+        job=db.execute("""SELECT q.*, d.subscription,d.offers_enabled,k.scalar,s.expires AS session_expires,
+            u.disabled,o.title,m.id AS merchant_id,m.name AS merchant_name,
+            (o.publication_id=q.publication_id AND m.active AND NOT m.deleted AND p.merchant_id=m.id AND p.active AND NOT p.deleted AND p.stock>0
+             AND p.price>0 AND NOT p.price_pending AND NOT p.requires_prescription AND c.active AND NOT c.deleted) AS available
+            FROM offer_push_queue q JOIN chat_push_devices d ON d.id=q.device_id AND d.role='customer'
+            JOIN chat_push_key k ON k.id=1 JOIN sessions s ON s.token_hash=d.session_hash
+            JOIN users u ON u.id=d.user_id JOIN merchant_offers o ON o.product_id=q.product_id
+            JOIN merchants m ON m.id=o.merchant_id JOIN products p ON p.id=o.product_id
+            LEFT JOIN categories c ON c.name=p.category WHERE q.retry_at<=?
+            ORDER BY q.retry_at,q.product_id,q.device_id LIMIT 1""",(timestamp,)).fetchone()
+    if job is None:
+        return False
+    status=None
+    if (job['offers_enabled'] and not job['disabled'] and job['available'] and job['expires']>timestamp
+        and (not job['session_expires'] or job['session_expires']>timestamp)):
+        try:
+            send(subscription_info=json.loads(job['subscription']),data=json.dumps({
+                'type':'merchant-offer','product':job['product_id'],'merchant':job['merchant_id'],
+                'title':job['title'],'shop':job['merchant_name']},ensure_ascii=False),
+                vapid_private_key=job['scalar'],vapid_claims={'sub':'https://walla3ha.com'},
+                ttl=min(900,job['expires']-timestamp),timeout=8)
+        except Exception as error:
+            status=getattr(getattr(error,'response',None),'status_code',None) or 503
+            logging.warning('Offer push delivery failed (status %s)',status)
+    with connect() as db:
+        key=(job['device_id'],job['product_id'],job['publication_id'])
+        if status in (404,410):
+            db.execute('DELETE FROM chat_push_devices WHERE id=?',(job['device_id'],))
+        elif status and (status==429 or status>=500) and job['attempts']<6:
+            db.execute('UPDATE offer_push_queue SET attempts=attempts+1,retry_at=? WHERE device_id=? AND product_id=? AND publication_id=?',
+                       (timestamp+5*2**job['attempts'],*key))
+        else:
+            db.execute('DELETE FROM offer_push_queue WHERE device_id=? AND product_id=? AND publication_id=?',key)
+    return True
+
 
 
 def enqueue(db,message_id,recipient):
-    db.execute('INSERT OR IGNORE INTO chat_push_queue(device_id,message_id) SELECT id,? FROM chat_push_devices WHERE user_id=?',
+    db.execute('INSERT OR IGNORE INTO chat_push_queue(device_id,message_id) SELECT id,? FROM chat_push_devices WHERE user_id=? AND chat_enabled',
                (message_id,recipient))
 
 
@@ -133,7 +201,7 @@ def start_worker(connect):
     def work():
         while True:
             try:
-                if deliver_next(connect,webpush):continue
+                if deliver_next(connect,webpush) or deliver_offer(connect,webpush):continue
             except Exception:
                 logging.exception('Could not process the chat notification queue')
             time.sleep(4)
