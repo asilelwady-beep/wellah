@@ -269,7 +269,7 @@ function loadCustomerMapRenderer(){
   css.href='https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css';
   document.head.appendChild(css);
   customerMapRenderer=loadScript('https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js')
-    .then(()=>loadScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js'))
+    .then(()=>loadScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'))
     .catch(error=>{css.remove();customerMapRenderer=null;throw error});
   return customerMapRenderer;
 }
@@ -291,6 +291,11 @@ function showCustomerStreetDetails(map, baseLayer){
     pane.style.zIndex='210';
     pane.style.pointerEvents='none';
     layer=L.maplibreGL({pane:'customerStreetDetails',style:'https://tiles.openfreemap.org/styles/liberty',interactive:false,attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'});
+    const removeLayer=layer.onRemove;
+    layer.onRemove=function(leafletMap){
+      if(this.getMaplibreMap())return removeLayer.call(this,leafletMap);
+      pane.replaceChildren();
+    };
     layer.addTo(map);
     const details=layer.getMaplibreMap();
     timer=setTimeout(fallback,15000);
