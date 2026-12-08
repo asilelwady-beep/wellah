@@ -254,6 +254,77 @@ function loadGoogleMaps(){
   }).catch(()=>false);
   return googleMapsReadyPromise;
 }
+function showCustomerMapDetails(map) {
+  const layer = L.layerGroup().addTo(map);
+  let timer, controller, loadedCell, details = [];
+  function draw() {
+    layer.clearLayers();
+    const zoom = map.getZoom();
+    const occupied = [];
+    for (const detail of details) {
+      const location = [detail.lat, detail.lon];
+      if (!map.getBounds().contains(location)) continue;
+      if (detail.category === 'street' && zoom < 17) continue;
+      if (detail.category === 'address' && zoom < 19) continue;
+      const label = document.createElement('span');
+      label.textContent = detail.name;
+      label.dir = 'auto';
+      const pixel = map.latLngToContainerPoint(location);
+      const width = Math.min(150, 16 + detail.name.length * 7);
+      const rect = {left: pixel.x-width/2, right: pixel.x+width/2, top: pixel.y-32, bottom: pixel.y+4};
+      if (occupied.some(other => rect.left < other.right && rect.right > other.left &&
+          rect.top < other.bottom && rect.bottom > other.top)) continue;
+      occupied.push(rect);
+      L.circleMarker(location, {radius: 3, color: '#fff', weight: 1, fillOpacity: 1,
+        fillColor: detail.category === 'street' ? '#56504c' : '#a04a0b', interactive: false})
+        .addTo(layer).bindTooltip(label, {permanent: true, direction: 'top', offset: [0,-3],
+          className: 'customer-map-detail', interactive: false});
+      if (occupied.length >= 22) break;
+    }
+  }
+  function refresh() {
+    clearTimeout(timer);
+    controller?.abort();
+    const center = map.getCenter();
+    if (map.getZoom() < 16 || center.lat < 29.68 || center.lat > 30.04 ||
+        center.lng < 31.08 || center.lng > 31.52) {
+      layer.clearLayers();
+      return;
+    }
+    const cell = [center.lat, center.lng].map(value => Math.round(value * 200)).join(',');
+    if (loadedCell === cell) { draw(); return; }
+    layer.clearLayers();
+    async function load(retry) {
+      if (!isMapMounted(map)) return;
+      const request = new AbortController();
+      controller = request;
+      const timeout = setTimeout(() => request.abort(), 12000);
+      try {
+        const url = '/api/map-details?lat=' + center.lat.toFixed(5) + '&lon=' + center.lng.toFixed(5);
+        const response = await fetch(url, {signal: request.signal});
+        if (request.signal.aborted) return;
+        if (response.status === 429 && retry) {
+          timer = setTimeout(() => load(false), 5200);
+          return;
+        }
+        if (!response.ok) return;
+        const data = await response.json();
+        if (request.signal.aborted || !isMapMounted(map) || !Array.isArray(data.details)) return;
+        loadedCell = cell;
+        details = data.details;
+        draw();
+      } catch {} finally {
+        clearTimeout(timeout);
+      }
+    }
+    timer = setTimeout(() => load(true), 650);
+  }
+  map.attributionControl.addAttribution('Map details © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
+  map.on('moveend resize', refresh);
+  map.once('unload', () => { clearTimeout(timer); controller?.abort(); });
+  refresh();
+}
+
 function baseMap(id,zoom=13){
   const el=document.getElementById(id);
   if(!el)return null;
@@ -480,6 +551,8 @@ async function initMaps(){
   if(tab==='customer'){
     const map=baseMap('customer-map',16);
     const pickupMap=kind==='products'?null:baseMap('pickup-map',16);
+    if (map) showCustomerMapDetails(map);
+    if (pickupMap) showCustomerMapDetails(pickupMap);
     if(map||pickupMap){
       let marker=null;
       let pickupMarker=null;
