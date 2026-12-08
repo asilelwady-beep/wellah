@@ -335,14 +335,23 @@ function baseMap(id,zoom=13){
   const baseLayer=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
     maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,attribution:'&copy; OpenStreetMap contributors'
   });
-  const customerMap=['customer-map','pickup-map','tracking-map'].includes(id);
+  const customerMap=['customer-map','pickup-map','tracking-map'].includes(id)||(tab==='customer'&&id==='trip-map');
   if(customerMap){
+    const imageryPane=map.createPane('customerImagery');
+    imageryPane.style.zIndex='210';
     const imagery=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{
       maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,
-      attribution:'Imagery &copy; <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri and imagery contributors</a>'
+      pane:'customerImagery',attribution:'Imagery &copy; <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri and imagery contributors</a>'
     });
-    imagery.once('tileerror',()=>{
-      if(isMapMounted(map))baseLayer.addTo(map).bringToBack();
+    imagery.once('tileerror',async()=>{
+      if(!isMapMounted(map))return;
+      baseLayer.addTo(map);
+      if(!await loadGoogleMaps()||!isMapMounted(map))return;
+      try{
+        L.gridLayer.googleMutant({type:'satellite',maxZoom:21}).addTo(map);
+      }catch(error){
+        // Streets remain visible wherever satellite tiles are unavailable.
+      }
     });
     imagery.addTo(map);
     el.dataset.mapProvider='satellite';
