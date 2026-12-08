@@ -382,7 +382,13 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertIsNone(data['orders'][0]['delivered_at'])
         delivery = {'id': app.oid, 'action': 'delivered', 'delivery_photo': photo, 'cash_collected': True}
         app.post(app.driver, '/api/order/action', delivery)
-        app.request(app.driver, '/api/order/action', delivery)
+        self.assertEqual(app.request(app.customer, '/api/order/action', delivery)[0], 403)
+        self.assertEqual(app.post(app.driver, '/api/order/action', delivery), {'ok':True})
+        with server.connect() as db:
+            self.assertEqual(len(server.driver_wallet(db,app.did)['entries']),1)
+            driver_stats=next(row for row in server.admin_daily_stats(db)['drivers'] if row['id']==app.did)
+            self.assertEqual((driver_stats['delivered_today'],driver_stats['amount_today']),(1,60))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM events WHERE order_id=? AND action='تم التسليم وأرفق الطيار صورة المكان'",(app.oid,)).fetchone()[0],1)
         data = app.request(self.store_user, route)[1]
         self.assertEqual(data['wallet'], {'balance_cents': 5000, 'pending_cents': 0})
         order = data['orders'][0]
