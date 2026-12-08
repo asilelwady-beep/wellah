@@ -460,6 +460,9 @@ def init():
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
         db.execute('CREATE INDEX IF NOT EXISTS orders_dispatch_lookup ON orders(status,offer_until)')
+        if 'order_number' not in {row['name'] for row in db.execute('PRAGMA table_info(orders)')}:
+            db.execute('ALTER TABLE orders ADD COLUMN order_number INTEGER')
+        db.execute('CREATE UNIQUE INDEX IF NOT EXISTS orders_unique_number ON orders(order_number) WHERE order_number IS NOT NULL')
         db.execute('CREATE UNIQUE INDEX IF NOT EXISTS orders_request_once ON orders(user_id,client_request_id) WHERE client_request_id IS NOT NULL')
         db.executemany('INSERT OR IGNORE INTO area_fees(area,fee) VALUES (?,?)', [(area,20) for area in AREAS])
         if 'catalog_preview' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
@@ -701,6 +704,18 @@ def record_failed_login(db, phone, remote):
     record = db.execute('SELECT attempts,blocked_until FROM login_attempts WHERE phone=? AND remote=?', (phone,remote)).fetchone()
     attempts = (record['attempts'] if record and record['blocked_until'] > int(time.time()) else 0) + 1
     db.execute('INSERT INTO login_attempts(phone,remote,attempts,blocked_until) VALUES (?,?,?,?) ON CONFLICT(phone,remote) DO UPDATE SET attempts=excluded.attempts,blocked_until=excluded.blocked_until', (phone,remote,attempts,int(time.time())+(900 if attempts >= 5 else 60)))
+
+
+def new_order_number(db):
+    # Order creation holds the SQLite write lock until the number is saved.
+    used_numbers = {row[0] for row in db.execute(
+        'SELECT COALESCE(order_number,id) FROM orders '
+        'WHERE order_number BETWEEN 1000 AND 9999 OR (order_number IS NULL AND id BETWEEN 1000 AND 9999)'
+    )}
+    available = [number for number in range(1000, 10000) if number not in used_numbers]
+    if not available:
+        raise ValueError('نفدت أرقام الطلبات المتاحة.')
+    return secrets.choice(available)
 
 
 def now():
@@ -1689,7 +1704,7 @@ def order_commission_split(db, order, vehicle, extra=0):
 
 
 def driver_wallet(db, driver_id):
-    entries=rows(db,"SELECT id,status,total,return_fee,payment,cash_collected,cash_settled,original_delivery_fee,discount_cents,driver_earning_cents,driver_earning_paid,commission_percent,commission_cents,commission_settled,created_at FROM orders WHERE driver_id=? AND status IN ('delivered','returned') ORDER BY id DESC",(driver_id,))
+    entries=rows(db,"SELECT id,order_number,status,total,return_fee,payment,cash_collected,cash_settled,original_delivery_fee,discount_cents,driver_earning_cents,driver_earning_paid,commission_percent,commission_cents,commission_settled,created_at FROM orders WHERE driver_id=? AND status IN ('delivered','returned') ORDER BY id DESC",(driver_id,))
     adjustments=rows(db,'SELECT id,amount_cents,reason,at,settled,kind FROM wallet_adjustments WHERE driver_id=? ORDER BY id DESC',(driver_id,))
     audit=rows(db,'SELECT action,details,at FROM wallet_audit WHERE driver_id=? ORDER BY id DESC LIMIT 100',(driver_id,))
     return {'balance':(sum(o['driver_earning_cents'] for o in entries if not o['driver_earning_paid'])+sum(a['amount_cents'] for a in adjustments if not a['settled']))/100,
@@ -1912,7 +1927,7 @@ class Handler(BaseHTTPRequestHandler):
                             item.pop(key)
                     return self.respond({'items':items})
                 db.execute('BEGIN')
-                orders=rows(db,'''SELECT o.id,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
+                orders=rows(db,'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
                     d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
                     h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
                     (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
@@ -3415,8 +3430,8 @@ class Handler(BaseHTTPRequestHandler):
                     request_id=str(data.get('client_request_id','')).strip()
                     if not request_id or len(request_id)>100: raise ValueError('معرف الطلب غير صالح')
                     if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
-                    previous=db.execute('SELECT id,status,total,payment_status,driver_id FROM orders WHERE user_id=? AND client_request_id=?',(user['id'],request_id)).fetchone()
-                    if previous: return self.respond({'ok':True,'id':previous['id'],'status':previous['status'],'total':previous['total'],'payment_status':previous['payment_status'],'driver_id':previous['driver_id'],'duplicate':True})
+                    previous=db.execute('SELECT id,order_number,status,total,payment_status,driver_id FROM orders WHERE user_id=? AND client_request_id=?',(user['id'],request_id)).fetchone()
+                    if previous: return self.respond({'ok':True,'id':previous['id'],'order_number':previous['order_number'],'status':previous['status'],'total':previous['total'],'payment_status':previous['payment_status'],'driver_id':previous['driver_id'],'duplicate':True})
                     kind = data["kind"]
                     if kind not in ("products", "delivery", "ride", "custom"): raise ValueError("نوع خدمة غير معروف")
                     parcel={}
@@ -3550,7 +3565,8 @@ class Handler(BaseHTTPRequestHandler):
                     tier_reward_used=bool(customer_terms['tier_percent']>0 and not prescription_only and not (welcome_used and customer_terms['tier_scope']=='shipping'))
                     ps = "confirmed" if payment == "cash" else "pending"
                     status = "awaiting_quote" if kind != "products" else ("medicine_review" if medicine_review else ("new" if payment == "cash" else "payment_review"))
-                    cur = db.execute("INSERT INTO orders(user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
+                    order_number = new_order_number(db)
+                    cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
                     oid = cur.lastrowid
                     if welcome_used:
                         db.execute('UPDATE orders SET welcome_shipping_used=1 WHERE id=?',(oid,))
@@ -3598,7 +3614,7 @@ class Handler(BaseHTTPRequestHandler):
                     if status=='new' or (km_quote and kind=='delivery' and payment=='cash'): assign(db,oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
                     db.commit()
-                    return self.respond({'ok':True,'id':oid,'status':saved['status'],'total':saved['total'],'payment_status':saved['payment_status'],'driver_id':saved['driver_id']})
+                    return self.respond({'ok':True,'id':oid,'order_number':order_number,'status':saved['status'],'total':saved['total'],'payment_status':saved['payment_status'],'driver_id':saved['driver_id']})
                 elif path == '/api/order/additional-fee':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     oid=int(data.get('id',0))
