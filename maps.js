@@ -117,7 +117,7 @@ async function searchMapAddress(mode='destination'){
   }
   status.textContent='جارٍ البحث عن العنوان…';
   try{
-    const response=await (window.appFetchWithTimeout||fetch)('/api/geocode?q='+encodeURIComponent(query),{},10000);
+    const response=await (window.appFetchWithTimeout||fetch)('/api/geocode?q='+encodeURIComponent(query),{},20000);
     const data=await response.json();if(!response.ok)throw Error(data.error||'تعذر البحث');
     const places=data.results||[];
     if(!places.length){status.textContent='لم أجد نتيجة مؤكدة. جرّب اسم المكان مع القرية، أو الصق رابط Google Maps.';return}
