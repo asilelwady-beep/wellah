@@ -141,6 +141,35 @@ async function searchMapAddress(mode='destination'){
 window.searchCustomerMapAddress=()=>searchMapAddress('destination');
 window.searchPickupMapAddress=()=>searchMapAddress('pickup');
 
+function getPreciseCustomerLocation() {
+  const gps = navigator.geolocation;
+  const unavailable = 'تعذر تحديد موقعك. فعّل الموقع الدقيق أو حدد مكانك على الخريطة.';
+  if (!gps) return Promise.reject(new Error(unavailable));
+  return new Promise((resolve, reject) => {
+    let watch;
+    let finished = false;
+    const finish = (error, position) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (watch != null) gps.clearWatch(watch);
+      if (error) reject(new Error(error));
+      else resolve(position);
+    };
+    const timer = setTimeout(() => finish(unavailable), 15000);
+    watch = gps.watchPosition(position => {
+      const {latitude, longitude, accuracy} = position.coords;
+      if (Number.isFinite(accuracy) && accuracy > 0 && accuracy <= 50 &&
+          Date.now() - position.timestamp <= 10000 && validMapPoint(latitude, longitude)) {
+        finish(null, position);
+      }
+    }, error => {
+      if (error.code === 1) finish(unavailable);
+    }, {enableHighAccuracy: true, maximumAge: 0});
+    if (finished) gps.clearWatch(watch);
+  });
+}
+
 function clearMaps(){closeExpandedMap();for(const map of mapViews){if(map._gpsWatch!=null)navigator.geolocation?.clearWatch(map._gpsWatch);map._driverRouteController?.abort();if(map._driverMoveFrame)cancelAnimationFrame(map._driverMoveFrame);map.remove()}mapViews=[]}
 function showMyLocationOnMap(id){
   const map=mapViews.find(m=>m.getContainer().id===id);
@@ -473,42 +502,43 @@ async function initMaps(){
       if(chosenPickup&&pickupMap)choose({lat:chosenPickup.lat,lng:chosenPickup.lon},'pickup')
       if(chosenPoint&&isMapMounted(map))map.setView([chosenPoint.latitude,chosenPoint.longitude],16);
       if(chosenPickup&&isMapMounted(pickupMap))pickupMap.setView([chosenPickup.lat,chosenPickup.lon],16);
-      window.pickCurrentLocation=()=>{
-        mapPinMode='destination';
-        if(!navigator.geolocation)return alert('تحديد الموقع غير مدعوم');
-        navigator.geolocation.getCurrentPosition(p=>{
-          if(!map||!mapViews.includes(map))return;
-          const pos={lat:p.coords.latitude,lng:p.coords.longitude};
-          if(kind==='delivery'){map.flyTo(pos,17,{duration:0.7});return}
-          choose(pos,'destination');
-          const address=document.getElementById('address'),destination=document.getElementById('destination');
-          if(address)address.value='موقعي الحالي على الخريطة';
-          map.flyTo(pos,17,{duration:0.7});
-        },()=>{const label=document.getElementById('selected-point');if(label)label.textContent='تعذر تحديد الموقع؛ فعّل GPS وإذن الموقع أو المس المكان الصحيح'}, {enableHighAccuracy:true,maximumAge:0,timeout:20000});
-      };
-      window.pickupCurrentLocation=()=>{
-        mapPinMode='pickup';
-        if(!pickupMap||!navigator.geolocation)return alert('تحديد الموقع غير متاح؛ فعّل GPS وإذن الموقع');
-        navigator.geolocation.getCurrentPosition(p=>{
-          if(!mapViews.includes(pickupMap))return;
-          const pos={lat:p.coords.latitude,lng:p.coords.longitude};
-          choose(pos,'pickup');
-          const input=document.getElementById('pickup');
-          if(input)input.value='موقعي الحالي على الخريطة';
-          const label=document.getElementById('selected-pickup');
-          if(label)label.textContent='📍 '+(kind==='delivery'?'مكان المرسل':'نقطة الاستلام')+': موقعي الحالي · دقة GPS نحو '+Math.round(p.coords.accuracy||0)+' متر';
-          pickupMap.flyTo(pos,17,{duration:0.7});
-        },()=>{const label=document.getElementById('selected-pickup');if(label)label.textContent='تعذر تحديد موقعك؛ فعّل GPS وإذن الموقع أو المس نقطة الاستلام على الخريطة'}, {enableHighAccuracy:true,maximumAge:0,timeout:20000});
-      };
-      if(customerView==='checkout'&&!autoCheckoutLocationAttempted){
-        autoCheckoutLocationAttempted=true;
-        if(!navigator.geolocation){const label=document.getElementById(kind==='products'?'selected-point':'selected-pickup');if(label)label.textContent='الموقع غير متاح؛ المس مكانك على الخريطة'}
-        else navigator.geolocation.getCurrentPosition(p=>{
-          if(!(kind==='products'?map:pickupMap)||!mapViews.includes(kind==='products'?map:pickupMap))return;
-          const pos={lat:p.coords.latitude,lng:p.coords.longitude};
-          if(kind==='products'){if(chosenPoint)return;choose(pos,'destination');map.flyTo(pos,17,{duration:0.7})}
-          else{if(chosenPickup)return;choose(pos,'pickup');const input=document.getElementById('pickup');if(input)input.value='موقعي الحالي على الخريطة';const label=document.getElementById('selected-pickup');if(label)label.textContent='📍 '+(kind==='delivery'?'مكان المرسل':'نقطة الاستلام')+': موقعي الحالي · دقة GPS نحو '+Math.round(p.coords.accuracy||0)+' متر';pickupMap?.flyTo(pos,17,{duration:0.7})}
-        },()=>{const label=document.getElementById(kind==='products'?'selected-point':'selected-pickup');if(label)label.textContent='اسمح بالوصول إلى الموقع أو المس مكانك على الخريطة'}, {enableHighAccuracy:true,maximumAge:0,timeout:20000});
+      let destinationRequest = 0;
+      let pickupRequest = 0;
+      async function locateCheckoutPoint(target, automatic = false) {
+        const pickup = target === 'pickup';
+        const targetMap = pickup ? pickupMap : map;
+        const previous = pickup ? chosenPickup : chosenPoint;
+        if (!targetMap || (automatic && previous)) return;
+        const request = pickup ? ++pickupRequest : ++destinationRequest;
+        const label = document.getElementById(pickup ? 'selected-pickup' : 'selected-point');
+        const isCurrent = () => isMapMounted(targetMap) &&
+          request === (pickup ? pickupRequest : destinationRequest) &&
+          previous === (pickup ? chosenPickup : chosenPoint);
+        if (label) label.textContent = 'جارٍ تحديد موقعك بدقة…';
+        try {
+          const position = await getPreciseCustomerLocation();
+          if (!isCurrent()) return;
+          const pos = {lat: position.coords.latitude, lng: position.coords.longitude};
+          if (pickup || kind !== 'delivery') {
+            choose(pos, target);
+            const input = document.getElementById(pickup ? 'pickup' : 'address');
+            if (input && !input.value.trim()) input.value = 'موقعي الحالي على الخريطة';
+            if (label) label.textContent = '📍 موقعي الحالي · دقة GPS نحو ' + Math.round(position.coords.accuracy) + ' متر';
+          } else if (label) {
+            label.textContent = 'المس الخريطة لتحديد وجهة التسليم';
+          }
+          targetMap.flyTo(pos, 17, {duration: 0.7});
+        } catch (error) {
+          if (label && isCurrent()) label.textContent = error.message;
+        }
+      }
+      window.pickCurrentLocation = () => locateCheckoutPoint('destination');
+      window.pickupCurrentLocation = () => locateCheckoutPoint('pickup');
+      if (customerView === 'checkout' && !autoCheckoutLocationAttempted) {
+        autoCheckoutLocationAttempted = true;
+        if (kind !== 'products' || addressMode === 'gps') {
+          locateCheckoutPoint(kind === 'products' ? 'destination' : 'pickup', true);
+        }
       }
     }
     const track=baseMap('tracking-map');
