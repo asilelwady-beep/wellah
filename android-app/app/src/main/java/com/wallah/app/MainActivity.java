@@ -6,9 +6,13 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
@@ -27,7 +31,11 @@ import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationSettingsRequest;
 import com.google.android.gms.location.Priority;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import java.net.URLDecoder;
+import java.util.Collections;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,6 +49,11 @@ public class MainActivity extends Activity {
     private static final int CAMERA_REQUEST = 43;
     private static final int LOCATION_SETTINGS_REQUEST = 44;
     private static final int NOTIFICATION_REQUEST = 45;
+    private static final int CUSTOMER_LOCATION_REQUEST = 46;
+    private final Handler gpsHandler = new Handler(Looper.getMainLooper());
+    private JavaScriptReplyProxy customerGpsReply;
+    private LocationListener customerGpsListener;
+    private final Runnable customerGpsTimeout = () -> finishCustomerGps(null, "timeout");
     private static final long BACK_PRESS_WINDOW_MS = 2000;
     private PermissionRequest cameraRequest;
     private WebView web;
@@ -155,6 +168,22 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new DriverBridge(), "WallahaNative");
+        if ("customer".equals(BuildConfig.FLAVOR)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "WallahaCustomerGps",
+                Collections.singleton("https://walla3ha.com"),
+                (view, message, origin, isMainFrame, reply) -> {
+                    if (!isMainFrame || !"locate".equals(message.getData())) return;
+                    if (customerGpsReply != null) return;
+                    customerGpsReply = reply;
+                    if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, CUSTOMER_LOCATION_REQUEST);
+                    } else {
+                        startCustomerGps();
+                    }
+                });
+        }
         pendingDestination = incomingLocation(getIntent());
         pendingState = state;
         loadInitialPage();
@@ -197,6 +226,65 @@ public class MainActivity extends Activity {
         requestGpsEnablement();
     }
 
+    private void startCustomerGps() {
+        if (customerGpsReply == null) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            finishCustomerGps(null, "permission");
+            return;
+        }
+        LocationManager manager = getSystemService(LocationManager.class);
+        if (manager == null || !manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            finishCustomerGps(null, "disabled");
+            return;
+        }
+
+        long started = SystemClock.elapsedRealtimeNanos();
+        customerGpsListener = new LocationListener() {
+            @Override public void onLocationChanged(Location fix) {
+                if (customerGpsListener != this || fix.getElapsedRealtimeNanos() < started
+                        || !fix.hasAccuracy() || !(fix.getAccuracy() > 0 && fix.getAccuracy() <= 15)) return;
+                finishCustomerGps(fix, null);
+            }
+
+            @Override public void onProviderDisabled(String provider) {
+                if (customerGpsListener == this) finishCustomerGps(null, "disabled");
+            }
+
+            @Override public void onProviderEnabled(String provider) {}
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        };
+        try {
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f,
+                customerGpsListener, Looper.getMainLooper());
+            gpsHandler.postDelayed(customerGpsTimeout, 25000L);
+        } catch (SecurityException | IllegalArgumentException error) {
+            finishCustomerGps(null, "unavailable");
+        }
+    }
+
+    private void finishCustomerGps(Location fix, String error) {
+        gpsHandler.removeCallbacks(customerGpsTimeout);
+        if (customerGpsListener != null) {
+            LocationManager manager = getSystemService(LocationManager.class);
+            if (manager != null) manager.removeUpdates(customerGpsListener);
+            customerGpsListener = null;
+        }
+        JavaScriptReplyProxy reply = customerGpsReply;
+        customerGpsReply = null;
+        if (reply == null) return;
+        if (fix == null) {
+            reply.postMessage("{\"error\":\"" + error + "\"}");
+        } else {
+            reply.postMessage("{\"latitude\":" + fix.getLatitude() + ",\"longitude\":"
+                + fix.getLongitude() + ",\"accuracy\":" + fix.getAccuracy() + "}");
+        }
+    }
+
+    @Override protected void onStop() {
+        if (customerGpsListener != null) finishCustomerGps(null, "unavailable");
+        super.onStop();
+    }
+
     private void requestGpsEnablement() {
         try {
             LocationRequest locationRequest = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10000L).build();
@@ -229,6 +317,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == CUSTOMER_LOCATION_REQUEST) startCustomerGps();
         if (requestCode == NOTIFICATION_REQUEST) {
             notificationPermissionAsked = true;
             startPendingDriverService();
@@ -332,6 +421,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        finishCustomerGps(null, "unavailable");
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         if (cameraRequest != null) { cameraRequest.deny(); cameraRequest = null; }
         web.destroy();

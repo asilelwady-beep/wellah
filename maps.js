@@ -141,7 +141,48 @@ async function searchMapAddress(mode='destination'){
 window.searchCustomerMapAddress=()=>searchMapAddress('destination');
 window.searchPickupMapAddress=()=>searchMapAddress('pickup');
 
+let pendingAndroidCustomerGps;
+function getAndroidCustomerGps(bridge) {
+  if (pendingAndroidCustomerGps) return pendingAndroidCustomerGps;
+  const messages = {
+    permission: 'اسمح بالموقع الدقيق لولعه من إعدادات أندرويد، واضغط تحديد موقعي تاني.',
+    disabled: 'شغّل خدمة الموقع في أندرويد واضغط تحديد موقعي تاني.',
+    timeout: 'إشارة GPS ضعيفة. جرّب في مكان مفتوح واضغط تحديد موقعي تاني.'
+  };
+  const unavailable = 'تعذر التقاط موقع دقيق من GPS.';
+  pendingAndroidCustomerGps = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(unavailable)), 45000);
+    bridge.onmessage = event => {
+      try {
+        const fix = JSON.parse(event.data);
+        if (fix.error) throw new Error(messages[fix.error] || unavailable);
+        if (!validMapPoint(fix.latitude, fix.longitude) ||
+            !Number.isFinite(fix.accuracy) || fix.accuracy <= 0 || fix.accuracy > 15) {
+          throw new Error(unavailable);
+        }
+        resolve({coords: fix, satelliteGps: true});
+      } catch (error) {
+        reject(error);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    try {
+      bridge.postMessage('locate');
+    } catch (error) {
+      clearTimeout(timer);
+      reject(error);
+    }
+  }).finally(() => {
+    bridge.onmessage = null;
+    pendingAndroidCustomerGps = null;
+  });
+  return pendingAndroidCustomerGps;
+}
+
 function getPreciseCustomerLocation() {
+  const bridge = globalThis.WallahaCustomerGps;
+  if (bridge) return getAndroidCustomerGps(bridge);
   const gps = navigator.geolocation;
   const unavailable = 'تعذر تحديد موقعك. فعّل الموقع الدقيق أو حدد مكانك على الخريطة.';
   if (!gps) return Promise.reject(new Error(unavailable));
@@ -531,6 +572,12 @@ async function initMaps(){
           const position = await getPreciseCustomerLocation();
           if (!isCurrent()) return;
           const pos = {lat: position.coords.latitude, lng: position.coords.longitude};
+          if (position.satelliteGps && !previous && (pickup || kind !== 'delivery')) {
+            choose(pos, target);
+            if (label) label.textContent = '📍 تم تحديد موقعك من GPS · الدقة نحو ' + Math.ceil(position.coords.accuracy) + ' متر';
+            targetMap.flyTo(pos, 19, {duration: 0.7});
+            return;
+          }
           const preview = L.circle(pos, {
             radius: position.coords.accuracy, color: '#1686ef', fillOpacity: 0.25,
             interactive: false
