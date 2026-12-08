@@ -336,28 +336,13 @@ function baseMap(id,zoom=13){
     maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,attribution:'&copy; OpenStreetMap contributors'
   });
   const customerMap=['customer-map','pickup-map','tracking-map'].includes(id)||(tab==='customer'&&id==='trip-map');
+  baseLayer.addTo(map);
+  el.dataset.mapProvider='openstreetmap';
   if(customerMap){
-    const imageryPane=map.createPane('customerImagery');
-    imageryPane.style.zIndex='210';
-    const imageryPath='/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-    const imageryOptions={
-      maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,
-      pane:'customerImagery',attribution:'Imagery &copy; <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri and imagery contributors</a>'
-    };
-    const imagery=L.tileLayer('https://server.arcgisonline.com'+imageryPath,imageryOptions);
-    imagery.once('tileerror',()=>{
-      if(!isMapMounted(map))return;
-      baseLayer.addTo(map);
-      L.tileLayer('https://services.arcgisonline.com'+imageryPath,imageryOptions).addTo(map).bringToBack();
-    });
-    imagery.addTo(map);
-    el.dataset.mapProvider='satellite';
     map.whenReady(()=>requestAnimationFrame(()=>{
       if(isMapMounted(map))showCustomerStreetDetails(map);
     }));
   }else{
-    baseLayer.addTo(map);
-    el.dataset.mapProvider='openstreetmap';
     // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
     let googleUpgradeScheduled=false;
     const scheduleGoogleUpgrade=()=>{
