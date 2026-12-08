@@ -70,13 +70,30 @@ class StoreHandoffTest(unittest.TestCase):
                 db.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)',
                                [('delivery_base_km', '3'), ('delivery_base_fee', '30'), ('delivery_extra_rate', '5')])
                 order['delivery_quote'] = server.quote_delivery(db, app.customer, order)['quote_token']
-            status, result = app.request(app.customer, '/api/order', {**order, 'client_request_id': 'merchant-offer-card'})
-        self.assertEqual(status, 200, result)
+            payload = {**order, 'client_request_id': 'merchant-offer-card'}
+            status, result = app.request(app.customer, '/api/order', payload)
+            self.assertEqual(status, 200, result)
+            status, replay = app.request(app.customer, '/api/order', payload)
+            self.assertEqual(status, 200, replay)
+            self.assertTrue(replay['duplicate'])
+            self.assertEqual(replay['order_number'], result['order_number'])
+            with patch.object(server.secrets, 'choice', side_effect=min) as choose:
+                status, second = app.request(app.customer, '/api/order', {**payload, 'client_request_id': 'second-order'})
+            self.assertEqual(status, 200, second)
+            self.assertNotIn(result['order_number'], choose.call_args.args[0])
+        self.assertTrue(1000 <= result['order_number'] <= 9999)
+        self.assertNotEqual(second['order_number'], result['order_number'])
+        for user, path in [(app.owner, '/api/state'), (app.customer, '/api/state'),
+                           (self.store_user, '/api/store/orders')]:
+            status, state = app.request(user, path)
+            self.assertEqual(status, 200, state)
+            saved = next(o for o in state['orders'] if o['id'] == result['id'])
+            self.assertEqual(saved['order_number'], result['order_number'])
         with server.connect() as db:
             item = db.execute('SELECT unit_price,stock_quantity FROM order_items WHERE order_id=?',
                               (result['id'],)).fetchone()
             self.assertEqual(tuple(item), (149.5, 1))
-            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 0)
 
     def test_new_offer_notifies_only_subscribed_customers(self):
         app = self.app

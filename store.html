@@ -774,7 +774,7 @@ function render(data,force){
     const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
     const status=node('p',stage||'جاري متابعة الطلب');
     status.className='order-status';
-    card.append(node('h2','طلب #'+order.id),status,
+    card.append(node('h2','طلب #'+(order.order_number ?? order.id)),status,
       node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
       node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
       node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
@@ -816,7 +816,7 @@ function render(data,force){
       qr.make();
       const img=node('img');
       img.src=qr.createDataURL(6,24);
-      img.alt='رمز استلام طلب '+order.id;
+      img.alt='رمز استلام طلب '+(order.order_number ?? order.id);
       img.style.cssText='display:block;max-width:100%;height:auto;background:white';
       card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
     }
