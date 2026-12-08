@@ -334,33 +334,47 @@ function baseMap(id,zoom=13){
   L.control.zoom({position:'bottomleft'}).addTo(map);
   const baseLayer=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
     maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,attribution:'&copy; OpenStreetMap contributors'
-  }).addTo(map);
-  el.dataset.mapProvider='openstreetmap';
-  if(id==='customer-map'||id==='pickup-map')map.whenReady(()=>requestAnimationFrame(()=>{
-    if(isMapMounted(map))showCustomerStreetDetails(map);
-  }));
-  // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
-  let googleUpgradeScheduled=false;
-  const scheduleGoogleUpgrade=()=>{
-    if(googleUpgradeScheduled)return;
-    googleUpgradeScheduled=true;
-    setTimeout(()=>{
-      if(!isMapMounted(map))return;
-      loadGoogleMaps().then(ready=>{
-        if(!ready||!isMapMounted(map))return;
-        try{
-          const layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21});
-          map.removeLayer(baseLayer);
-          layer.addTo(map);
-          if(map._customerStreetDetails)map.removeLayer(map._customerStreetDetails);
-          el.dataset.mapProvider='google';
-          layer.on('error',()=>{if(isMapMounted(map)){map.removeLayer(layer);baseLayer.addTo(map);el.dataset.mapProvider='openstreetmap'}});
-        }catch(error){if(isMapMounted(map)&&!map.hasLayer(baseLayer))baseLayer.addTo(map)}
-      });
-    },700);
-  };
-  baseLayer.once('load',scheduleGoogleUpgrade);
-  setTimeout(scheduleGoogleUpgrade,2500);
+  });
+  const customerMap=['customer-map','pickup-map','tracking-map'].includes(id);
+  if(customerMap){
+    const imagery=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{
+      maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,
+      attribution:'Imagery &copy; <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri and imagery contributors</a>'
+    });
+    imagery.once('tileerror',()=>{
+      if(isMapMounted(map))baseLayer.addTo(map).bringToBack();
+    });
+    imagery.addTo(map);
+    el.dataset.mapProvider='satellite';
+    map.whenReady(()=>requestAnimationFrame(()=>{
+      if(isMapMounted(map))showCustomerStreetDetails(map);
+    }));
+  }else{
+    baseLayer.addTo(map);
+    el.dataset.mapProvider='openstreetmap';
+    // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
+    let googleUpgradeScheduled=false;
+    const scheduleGoogleUpgrade=()=>{
+      if(googleUpgradeScheduled)return;
+      googleUpgradeScheduled=true;
+      setTimeout(()=>{
+        if(!isMapMounted(map))return;
+        loadGoogleMaps().then(ready=>{
+          if(!ready||!isMapMounted(map))return;
+          try{
+            const layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21});
+            map.removeLayer(baseLayer);
+            layer.addTo(map);
+            if(map._customerStreetDetails)map.removeLayer(map._customerStreetDetails);
+            el.dataset.mapProvider='google';
+            layer.on('error',()=>{if(isMapMounted(map)){map.removeLayer(layer);baseLayer.addTo(map);el.dataset.mapProvider='openstreetmap'}});
+          }catch(error){if(isMapMounted(map)&&!map.hasLayer(baseLayer))baseLayer.addTo(map)}
+        });
+      },700);
+    };
+    baseLayer.once('load',scheduleGoogleUpgrade);
+    setTimeout(scheduleGoogleUpgrade,2500);
+  }
   const external=L.control({position:'bottomright'});
   external.onAdd=()=>{
     const link=L.DomUtil.create('a','map-google-open');link.textContent='فتح في خرائط Google ↗';link.target='_blank';link.rel='noopener';
