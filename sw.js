@@ -1,5 +1,5 @@
-const SHELL='wallaha-shell-v126-offer-alerts';
-const ASSETS=['/','/customer','/driver','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/icon.svg','/icon-192.png','/icon-512.png'];
+const SHELL='wallaha-shell-v127-reconnect';
+const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
@@ -54,7 +54,11 @@ self.addEventListener('fetch',event=>{
     return cached||fresh||Response.error();
   }
   if((versionedScript||stableMapAsset)&&cached)return cached;
-  return (request.mode==='navigate'||/\.(?:js|css)$/.test(url.pathname))?((await update)?.response||cached||Response.error()):(cached||(await update)?.response||Response.error());
+  if(request.mode==='navigate'||/\.(?:js|css)$/.test(url.pathname)){
+    const fresh=(await update)?.response;
+    return (fresh?.status>=500&&cached?cached:fresh)||cached||Response.error();
+  }
+  return cached||(await update)?.response||Response.error();
  })());
 });
 

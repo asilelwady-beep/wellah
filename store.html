@@ -998,6 +998,8 @@ byId('logout').onclick=async()=>{
 };
 setInterval(()=>{if(!document.hidden)refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
+window.addEventListener('online',()=>refresh(true));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js?v=live-ui-2',{updateViaCache:'none'}).catch(()=>{});
 rememberSession().then(token=>{
   savedSession=typeof token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(token)?token:'';
   sessionReady=true;

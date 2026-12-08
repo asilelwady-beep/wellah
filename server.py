@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local, dependency-free prototype for Wallaha. Not a production service."""
 import json
+import logging
 import gzip
 import base64
 import hashlib
@@ -2220,6 +2221,17 @@ class Handler(BaseHTTPRequestHandler):
                 db.commit()
                 offers = rows(db,"SELECT id,offer_until FROM orders WHERE driver_id=? AND status='offered' AND offer_until>? ORDER BY id DESC LIMIT 20",(driver["id"],int(time.time())))
                 return self.respond({"offers":offers,"notification_tone":notification_tones(db)["driver"]})
+        if path == '/api/order/submission':
+            request_id=parse_qs(urlparse(self.path).query).get('request_id',[''])[0]
+            if not request_id or len(request_id)>100:
+                return self.respond({'error':'معرف الطلب غير صالح'},400)
+            with connect() as db:
+                user=self.user(db)
+                if not user or user['role']!='customer':
+                    return self.respond({'error':'سجل الدخول بحساب العميل'},401)
+                order=db.execute('SELECT id FROM orders WHERE user_id=? AND client_request_id=?',
+                                 (user['id'],request_id)).fetchone()
+                return self.respond({'order_id':order['id'] if order else None})
         if path == '/api/order/tracking':
             raw=parse_qs(urlparse(self.path).query).get('order_id',[''])[0]
             if not raw.isdigit(): return self.respond({'error':'رقم الطلب غير صحيح'},400)
@@ -3866,7 +3878,10 @@ class Handler(BaseHTTPRequestHandler):
                     refresh_offers(db)
                 else: return self.respond({"error": "غير موجود"}, 404)
             self.respond({"ok": True})
-        except (ValueError, InvalidOperation, KeyError, TypeError, sqlite3.Error) as e:
+        except sqlite3.Error:
+            logging.exception('Database error while processing a request')
+            self.respond({'error':'تعذر تنفيذ الطلب على الخادم. حاول مرة أخرى.'},500)
+        except (ValueError, InvalidOperation, KeyError, TypeError) as e:
             self.respond({"error": str(e)}, 400)
 
 
