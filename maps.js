@@ -159,8 +159,9 @@ function getPreciseCustomerLocation() {
     const timer = setTimeout(() => finish(unavailable), 15000);
     watch = gps.watchPosition(position => {
       const {latitude, longitude, accuracy} = position.coords;
+      const age = Date.now() - position.timestamp;
       if (Number.isFinite(accuracy) && accuracy > 0 && accuracy <= 50 &&
-          Date.now() - position.timestamp <= 10000 && validMapPoint(latitude, longitude)) {
+          age >= 0 && age <= 10000 && validMapPoint(latitude, longitude)) {
         finish(null, position);
       }
     }, error => {
@@ -441,7 +442,15 @@ async function initMaps(){
     if(map||pickupMap){
       let marker=null;
       let pickupMarker=null;
+      const gpsPreviews = new Map();
+      function clearGpsPreview(map) {
+        const preview = gpsPreviews.get(map);
+        if (!preview) return;
+        map.removeLayer(preview);
+        gpsPreviews.delete(map);
+      }
       const choose=(latlng,mode='destination')=>{
+        clearGpsPreview(mode === 'pickup' ? pickupMap : map);
         if(mode==='pickup'&&pickupMap){
           chosenPickup={lat:latlng.lat,lon:latlng.lng};
           if(pickupMarker)pickupMarker.setLatLng(latlng);
@@ -459,6 +468,8 @@ async function initMaps(){
       };
       window.clearCustomerMapPoint=()=>{
         chosenPoint=null;
+        destinationRequest++;
+        clearGpsPreview(map);
         if(marker){map.removeLayer(marker);marker=null}
         const selected=document.getElementById('selected-point');
         if(selected)selected.textContent='اختر نتيجة البحث أو المس الموقع الصحيح على الخريطة';
@@ -514,18 +525,30 @@ async function initMaps(){
         const isCurrent = () => isMapMounted(targetMap) &&
           request === (pickup ? pickupRequest : destinationRequest) &&
           previous === (pickup ? chosenPickup : chosenPoint);
+        clearGpsPreview(targetMap);
         if (label) label.textContent = 'جارٍ تحديد موقعك بدقة…';
         try {
           const position = await getPreciseCustomerLocation();
           if (!isCurrent()) return;
           const pos = {lat: position.coords.latitude, lng: position.coords.longitude};
-          if (pickup || kind !== 'delivery') {
-            choose(pos, target);
-            const input = document.getElementById(pickup ? 'pickup' : 'address');
-            if (input && !input.value.trim()) input.value = 'موقعي الحالي على الخريطة';
-            if (label) label.textContent = '📍 موقعي الحالي · دقة GPS نحو ' + Math.round(position.coords.accuracy) + ' متر';
+          const preview = L.circle(pos, {
+            radius: position.coords.accuracy, color: '#1686ef', fillOpacity: 0.25,
+            interactive: false
+          }).addTo(targetMap);
+          gpsPreviews.set(targetMap, preview);
+          if (label && (pickup || kind !== 'delivery')) {
+            label.textContent = 'راجع الدائرة الزرقاء. لو مكانك مختلف، المس المكان الصحيح على الخريطة. ';
+            const confirm = document.createElement('button');
+            confirm.type = 'button';
+            confirm.textContent = 'استخدم الموقع ده';
+            confirm.addEventListener('click', () => {
+              if (!isCurrent()) return;
+              choose(pos, target);
+              if (pickup) document.getElementById('pickup').value = 'موقعي الحالي على الخريطة';
+            });
+            label.append(confirm);
           } else if (label) {
-            label.textContent = 'المس الخريطة لتحديد وجهة التسليم';
+            label.textContent = 'الدائرة الزرقاء تشير لموقع جهازك. المس مكان التسليم على الخريطة.';
           }
           targetMap.flyTo(pos, 17, {duration: 0.7});
         } catch (error) {
