@@ -53,6 +53,40 @@ OSM_SEARCH_LOCK = Lock()
 OSM_SEARCH_STATE = {'last': 0.0}
 ORDER_CALL_CLEANUP_LOCK = Lock()
 ORDER_CALL_CLEANUP_STATE = {'last': 0.0}
+def normalize_map_search(value):
+    value = unicodedata.normalize('NFKC', str(value)).casefold()
+    value = value.translate(str.maketrans('أإآةىـ', 'اااهي '))
+    return re.sub(r'[\s\W_]+', '', value)
+
+
+def nominatim_places(query):
+    params = {
+        'q': query, 'format': 'jsonv2', 'limit': 8, 'countrycodes': 'eg',
+        'viewbox': '31.10,30.02,31.50,29.70', 'bounded': 1, 'accept-language': 'ar,en',
+    }
+    request = Request('https://nominatim.openstreetmap.org/search?' + urlencode(params),
+                      headers={'User-Agent': 'Walla3ha/1.0 (+https://walla3ha.com)',
+                               'Accept': 'application/json'})
+    with urlopen(request, timeout=4) as response:
+        places = json.load(response)
+    if not isinstance(places, list):
+        raise ValueError('Unexpected Nominatim response')
+    normalized = normalize_map_search(query)
+    is_named_facility = any(term in normalized for term in ('متحف', 'مستشف', 'شرط', 'مسجد', 'مدرس'))
+    results = []
+    for place in places:
+        if is_named_facility and place.get('category') == 'highway' and not normalized.startswith(('شارع', 'طريق')):
+            continue
+        try:
+            lat, lon = float(place['lat']), float(place['lon'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        label = place.get('display_name')
+        if label and 29.70 <= lat <= 30.02 and 31.10 <= lon <= 31.50:
+            results.append({'lat': lat, 'lon': lon, 'label': label})
+    return results[:5]
+
+
 def osm_named_places(query):
     """Fallback for named map features missing from Photon; one bounded user search."""
     words=re.findall(r'[^\W_]+',query.casefold())
@@ -2029,6 +2063,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/geocode':
             query = parse_qs(urlparse(self.path).query).get('q', [''])[0].strip()
             if len(query) < 3 or len(query) > 150: return self.respond({'error':'اكتب عنوانًا واضحًا داخل البدرشين'},400)
+            normalized_query = normalize_map_search(query)
+            if normalized_query in ('متحفميترهينه', 'متحفميترهينهالمفتوح', 'متحفممفيس', 'متحفممفيسالمفتوح', 'mitrahinamuseum', 'memphisopenairmuseum'):
+                # OpenStreetMap way 653703866 provides the museum's mapped center.
+                return self.respond({'results': [{
+                    'lat': 29.8495393, 'lon': 31.2551183,
+                    'label': 'متحف ميت رهينة المفتوح، البدرشين، الجيزة',
+                }], 'source': 'OpenStreetMap'})
             cache_key = query.casefold()
             with GEOCODE_LOCK:
                 entry = GEOCODE_STATE['cache'].get(cache_key)
@@ -2036,7 +2077,6 @@ class Handler(BaseHTTPRequestHandler):
                 if time.monotonic()-GEOCODE_STATE['last'] < 1.2: return self.respond({'error':'انتظر لحظة ثم ابحث مرة أخرى'},429)
                 GEOCODE_STATE['last'] = time.monotonic()
             # Verified Google Maps place listing; keep explicit pin review for moved venues.
-            normalized_query=re.sub(r'[\s\W_]+','',query.casefold().replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي'))
             if normalized_query in ('مركزشرطهالبدرشين','قسمشرطهالبدرشين','مركزشرطهالبدراشين'):
                 return self.respond({'results':[{
                     'lat':29.8469292,'lon':31.2742704,
@@ -2070,6 +2110,12 @@ class Handler(BaseHTTPRequestHandler):
                     results = []
             if not results:
                 try:
+                    results = nominatim_places(query)
+                    provider_responded = True
+                except (OSError, ValueError):
+                    pass
+            if not results:
+                try:
                     # A street with a similar name is not a trustworthy match for a named place.
                     url = 'https://photon.komoot.io/api/?' + urlencode({'q':query,'limit':8,'countrycode':'EG','bbox':'31.10,29.70,31.50,30.02','lat':'29.8513','lon':'31.2744'})
                     request = Request(url,headers={'User-Agent':'Walla3ha/1.0 (+https://walla3ha.com)','Accept':'application/json'})
@@ -2094,6 +2140,7 @@ class Handler(BaseHTTPRequestHandler):
             if not results:
                 try:
                     results = osm_named_places(query)
+                    provider_responded = True
                 except Exception:
                     pass
             if not results and not provider_responded:
