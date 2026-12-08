@@ -339,6 +339,26 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(store_order['status'], 'on_way')
         self.assertNotIn('pickup_qr', store_order)
 
+    def test_withdrawn_pickup_is_reoffered_through_background_poll(self):
+        app = self.app
+        app.post(self.store_user, '/api/store/ready', {'id': app.oid})
+        app.action(app.driver, 'accept_offer')
+        route = '/api/driver/offers'
+        store_route = '/api/store/orders'
+        previous_qr = app.request(self.store_user, store_route)[1]['orders'][0]['pickup_qr']
+        app.action(app.driver, 'withdraw_order')
+        self.assertEqual(app.request(app.driver, route)[1]['offers'], [])
+        with server.connect() as db:
+            db.execute('UPDATE order_offer_timeouts SET retry_after=0 WHERE order_id=?',(app.oid,))
+        self.assertEqual(app.request(app.driver, route)[1]['offers'][0]['id'], app.oid)
+        app.action(app.driver, 'accept_offer')
+        new_qr = app.request(self.store_user, store_route)[1]['orders'][0]['pickup_qr']
+        self.assertNotEqual(new_qr, previous_qr)
+        scan = {'id': app.oid, 'action': 'store_qr_pickup', 'qr': previous_qr,
+                'pickup_photo': 'data:image/png;base64,iVBORw0KGgo='}
+        self.assertEqual(app.request(app.driver, '/api/order/action', scan)[0], 400)
+        app.post(app.driver, '/api/order/action', {**scan, 'qr': new_qr})
+
     def test_store_wallet_follows_pickup_and_delivery_once(self):
         app = self.app
         route = '/api/store/orders'

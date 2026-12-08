@@ -69,6 +69,15 @@ class NearestPickupDispatchTests(unittest.TestCase):
         self.db.execute('INSERT INTO order_declines VALUES(1,1)')
         self.assertEqual(self.chosen()['driver_id'],2)
 
+    def test_declined_driver_is_reoffered_after_pause_if_no_alternative(self):
+        self.db.execute("UPDATE drivers SET available=0 WHERE id=2")
+        self.db.execute('INSERT INTO order_declines VALUES(1,1)')
+        self.db.execute('INSERT INTO order_offer_timeouts VALUES(1,1,?)',(int(time.time())+30,))
+        self.assertEqual(self.chosen()['status'],'awaiting_driver')
+        self.db.execute('UPDATE order_offer_timeouts SET retry_after=0')
+        refresh_offers(self.db)
+        self.assertEqual(tuple(self.db.execute('SELECT driver_id,status FROM orders WHERE id=1').fetchone()),(1,'offered'))
+
     def test_expired_offer_moves_to_next_nearest(self):
         self.assertEqual(self.chosen()['driver_id'],1)
         self.db.execute('UPDATE orders SET offer_until=? WHERE id=1',(int(time.time())-1,))

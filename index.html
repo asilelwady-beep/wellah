@@ -2464,9 +2464,9 @@ async function openStorePickupScanner(id){
   const scanner=document.createElement('dialog');
   scanner.id='store-pickup-scanner';
   scanner.setAttribute('aria-label','مسح رمز QR للاستلام');
-  scanner.innerHTML='<h3>امسح رمز استلام الطلب</h3><p role="status">وجّه الكاميرا ناحية كود المتجر.</p><video autoplay muted playsinline style="display:block;width:min(78vw,420px);max-height:55vh;background:#222"></video><button type="button" class="secondary">إغلاق</button> <button type="button" class="secondary">التقاط صورة للكود</button>';
+  scanner.innerHTML='<h3>امسح رمز استلام الطلب</h3><p role="status">وجّه الكاميرا ناحية كود المتجر.</p><video autoplay muted playsinline style="display:block;width:min(78vw,420px);max-height:55vh;background:#222"></video><button type="button" class="secondary">إغلاق</button> <button type="button" class="secondary">التقاط صورة للكود</button> <button type="button" hidden>إعادة المسح</button>';
   const video=scanner.querySelector('video'), notice=scanner.querySelector('p');
-  const [close,snapshot]=scanner.querySelectorAll('button');
+  const [close,snapshot,retry]=scanner.querySelectorAll('button');
   let stream, frame, lastFrame=0;
   const cleanup=()=>{
     cancelAnimationFrame(frame);
@@ -2499,13 +2499,27 @@ async function openStorePickupScanner(id){
             notice.textContent='ده مش كود استلام من ولعه. وجّه الكاميرا للكود الصحيح.';
           }else{
             const photo=canvas.toDataURL('image/jpeg',.68);
-            scanner.close();
-            try{await confirmStorePickupScan(id,scan.data,photo)}
-            catch(error){alert(error.message)}
+            notice.textContent='جارٍ التحقق من كود الاستلام…';
+            snapshot.disabled=true;
+            try{
+              await confirmStorePickupScan(id,scan.data,photo);
+              if(scanner.open)scanner.close();
+            }catch(error){
+              if(scanner.open){
+                notice.textContent=error.message+' · وجّه الكاميرا للكود الصحيح واضغط إعادة المسح.';
+                snapshot.disabled=false;
+                retry.hidden=false;
+              }
+            }
             return;
           }
         }
       }
+      frame=requestAnimationFrame(read);
+    };
+    retry.onclick=()=>{
+      retry.hidden=true;
+      notice.textContent='وجّه الكاميرا ناحية كود المتجر.';
       frame=requestAnimationFrame(read);
     };
     frame=requestAnimationFrame(read);
@@ -2532,13 +2546,17 @@ async function scanStorePickup(id,input){
     const scanned=decode(data,width,height);
     if(!scanned)throw Error('الكود مش واضح. قرب الكاميرا من رمز QR وصوّره تاني.');
     await confirmStorePickupScan(id,scanned.data,photo);
-  }catch(error){alert(error.message)}
+  }catch(error){
+    if(await window.appConfirm(error.message,{title:'تعذر قراءة كود الاستلام',confirmText:'إعادة التصوير',cancelText:'رجوع للطلب'})){
+      $('pickup-photo-'+id)?.click();
+    }
+  }
 }
 function driverProofCaptured(id,action,input){
   if(action==='store_qr_pickup'){void scanStorePickup(id,input);return}
   if(input.files?.[0])act(id,action);
 }
-async function act(id,action,amount){try{let purchase_shop='',pickup_photo='',delivery_photo='',return_photo='';const order=state.orders.find(o=>o.id===id);if(action==='picked_up'){const file=$('pickup-photo-'+id)?.files?.[0];if(!file){$('pickup-photo-'+id)?.click();return}pickup_photo=await compressMerchantPhoto(file)}if(action==='delivered'){const file=$('delivery-photo-'+id)?.files?.[0];if(!file){$('delivery-photo-'+id)?.click();return}delivery_photo=await compressMerchantPhoto(file)}if(action==='picked_up'&&order?.items?.length){let selected=driverCheckedItems.get(id)||new Set();if(order.items.some(it=>!selected.has(it.product_id)))throw Error('علّم على كل منتج بعد ما تستلمه أو تشتريه');if(order.shop_anywhere){purchase_shop=$('purchase-shop')?.value.trim()||'';if(purchase_shop.length<3)throw Error('اكتب اسم أو عنوان السوبر ماركت اللي اشتريت منه')}}let cash_collected=false;if(action==='withdraw_order'&&!await window.appConfirm('تأكد إنك لسه ما استلمتش الطلب. هيتم عرضه على طيار تاني لو متاح.',{title:'الاعتذار عن الطلب',confirmText:'تأكيد الاعتذار'}))return;if(action==='returned'){const file=$('return-photo-'+id)?.files?.[0];if(!file){$('return-photo-'+id)?.click();return}return_photo=await compressMerchantPhoto(file);const due=order.payment==='cash'?order.total:order.return_fee;if(!await window.appConfirm('هل سلّمت الشحنة للمرسل وحصّلت '+money(due)+'؟'))return;cash_collected=true}if(action==='delivered'&&state.orders.find(o=>o.id===id)?.payment==='cash'){if(!await window.appConfirm('هل حصّلت المبلغ النقدي كاملًا من العميل؟',{title:'تأكيد تحصيل المبلغ',confirmText:'نعم، تم التحصيل',cancelText:'لا، رجوع',tone:'success'}))return;cash_collected=true}if(action==='accept_offer'){selectedTripId=id;driverView='trips'}let wallet_password;if(action==='settle_cash'){wallet_password=prompt('اكتب كلمة سر لوحة التحكم لتسجيل استلام الكاش');if(!wallet_password)return}await api('order/action',{id,action,amount,cash_collected,purchase_shop,wallet_password,pickup_photo,delivery_photo,return_photo});if(action==='picked_up'){
+async function act(id,action,amount){try{let purchase_shop='',pickup_photo='',delivery_photo='',return_photo='';const order=state.orders.find(o=>o.id===id);if(action==='picked_up'){const file=$('pickup-photo-'+id)?.files?.[0];if(!file){$('pickup-photo-'+id)?.click();return}pickup_photo=await compressMerchantPhoto(file)}if(action==='delivered'){const file=$('delivery-photo-'+id)?.files?.[0];if(!file){$('delivery-photo-'+id)?.click();return}delivery_photo=await compressMerchantPhoto(file)}if(action==='picked_up'&&order?.items?.length){let selected=driverCheckedItems.get(id)||new Set();if(order.items.some(it=>!selected.has(it.product_id)))throw Error('علّم على كل منتج بعد ما تستلمه أو تشتريه');if(order.shop_anywhere){purchase_shop=$('purchase-shop')?.value.trim()||'';if(purchase_shop.length<3)throw Error('اكتب اسم أو عنوان السوبر ماركت اللي اشتريت منه')}}let cash_collected=false;if(action==='withdraw_order'&&!await window.appConfirm('تأكد إنك لسه ما استلمتش الطلب. هيتعرض على طيار تاني لو متاح، وممكن يرجع لك بعد ٣٠ ثانية لو مفيش بديل.',{title:'الاعتذار عن الطلب',confirmText:'تأكيد الاعتذار'}))return;if(action==='returned'){const file=$('return-photo-'+id)?.files?.[0];if(!file){$('return-photo-'+id)?.click();return}return_photo=await compressMerchantPhoto(file);const due=order.payment==='cash'?order.total:order.return_fee;if(!await window.appConfirm('هل سلّمت الشحنة للمرسل وحصّلت '+money(due)+'؟'))return;cash_collected=true}if(action==='delivered'&&state.orders.find(o=>o.id===id)?.payment==='cash'){if(!await window.appConfirm('هل حصّلت المبلغ النقدي كاملًا من العميل؟',{title:'تأكيد تحصيل المبلغ',confirmText:'نعم، تم التحصيل',cancelText:'لا، رجوع',tone:'success'}))return;cash_collected=true}if(action==='accept_offer'){selectedTripId=id;driverView='trips'}let wallet_password;if(action==='settle_cash'){wallet_password=prompt('اكتب كلمة سر لوحة التحكم لتسجيل استلام الكاش');if(!wallet_password)return}await api('order/action',{id,action,amount,cash_collected,purchase_shop,wallet_password,pickup_photo,delivery_photo,return_photo});if(action==='picked_up'){
   driverCheckedItems.delete(id);
   driverShopDrafts.delete(id);
   const trip=state?.orders?.find(o=>o.id===id);
