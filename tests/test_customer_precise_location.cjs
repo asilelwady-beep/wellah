@@ -18,11 +18,12 @@ function fixture() {
     setTimeout(callback) { callbacks.timeout = callback; return 1; },
     clearTimeout() {},
   });
+  vm.runInContext('let pendingAndroidCustomerGps;', context);
   for (const [start, end] of [['validMapPoint', 'parseMapCoordinates'],
-                              ['getPreciseCustomerLocation', 'clearMaps']]) {
+                              ['getAndroidCustomerGps', 'clearMaps']]) {
     vm.runInContext(source.slice(source.indexOf('function ' + start), source.indexOf('function ' + end)), context);
   }
-  return {getLocation: context.getPreciseCustomerLocation, callbacks, cleared};
+  return {getLocation: context.getPreciseCustomerLocation, callbacks, cleared, context};
 }
 
 function fix(accuracy, age = 0) {
@@ -50,4 +51,23 @@ test('times out and clears the watch when Android only supplies approximate loca
   callbacks.timeout();
   await assert.rejects(pending, /الموقع الدقيق/);
   assert.deepEqual(cleared, [7]);
+});
+
+
+test('uses Android satellite GPS and shares a pending native request', async () => {
+  const {getLocation, callbacks, context} = fixture();
+  const calls = [];
+  const bridge = {postMessage(message) { calls.push(message); }};
+  context.WallahaCustomerGps = bridge;
+  const pending = getLocation();
+  assert.equal(getLocation(), pending);
+  assert.deepEqual(calls, ['locate']);
+  assert.equal(callbacks.success, undefined);
+  bridge.onmessage({data: JSON.stringify(fix(8).coords)});
+  assert.equal((await pending).satelliteGps, true);
+  assert.equal(bridge.onmessage, null);
+
+  const denied = getLocation();
+  bridge.onmessage({data: '{"error":"permission"}'});
+  await assert.rejects(denied, /الموقع الدقيق/);
 });
