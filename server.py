@@ -53,6 +53,61 @@ OSM_SEARCH_LOCK = Lock()
 OSM_SEARCH_STATE = {'last': 0.0}
 ORDER_CALL_CLEANUP_LOCK = Lock()
 ORDER_CALL_CLEANUP_STATE = {'last': 0.0}
+NEARBY_PLACE_FILTERS = {
+    'cafe': ('amenity', ('cafe','ice_cream')),
+    'food': ('amenity', ('restaurant','fast_food','food_court')),
+    'shops': ('shop', ('supermarket','convenience','mall','department_store')),
+    'landmarks': ('amenity', ('place_of_worship','school','hospital','clinic','pharmacy','police','bank','post_office')),
+}
+
+def nearby_partner_places(db, category, lat, lon):
+    categories = {'shops':'سوبر ماركت', 'food':'مطاعم'}
+    allowed = categories.get(category)
+    if not allowed:
+        return []
+    return [dict(row) for row in db.execute(
+        """SELECT name AS label,address,lat,lon FROM merchants
+        WHERE active=1 AND deleted=0 AND category=? AND (lat-?)*(lat-?)+(lon-?)*(lon-?)<=0.000484""",
+        (allowed,lat,lat,lon,lon))]
+
+def osm_nearby_places(category, lat, lon):
+    key, values = NEARBY_PLACE_FILTERS[category]
+    params = {'lat':lat, 'lon':lon, 'radius':2.5, 'limit':25,
+              'osm_tag':[f'{key}:{value}' for value in values]}
+    request = Request('https://photon.komoot.io/reverse?'+urlencode(params,doseq=True),
+                      headers={'User-Agent':'Walla3ha/1.0 (+https://walla3ha.com)','Accept':'application/json'})
+    with urlopen(request,timeout=8) as response:
+        payload = json.load(response)
+    candidates = []
+    for item in payload.get('features', []):
+        tags = item.get('properties') or {}
+        if tags.get('osm_key')!=key or tags.get('osm_value') not in values:
+            continue
+        name = str(tags.get('name') or '').strip()
+        coordinates = (item.get('geometry') or {}).get('coordinates') or []
+        if len(coordinates)<2:
+            continue
+        x, y = coordinates[:2]
+        if not name or not isinstance(y,(int,float)) or not isinstance(x,(int,float)):
+            continue
+        if not (29.68<=y<=30.04 and 31.08<=x<=31.52):
+            continue
+        address = '، '.join(str(tags[k]) for k in ('street','district','locality','city') if tags.get(k))
+        distance = (y-lat)**2+((x-lon)*math.cos(math.radians(lat)))**2
+        candidates.append((distance, {'lat':y,'lon':x,'label':name,'address':address}))
+    candidates.sort(key=lambda row:row[0])
+    results = []
+    seen = set()
+    for _, place in candidates:
+        key = (place['label'].casefold(),round(place['lat'],4),round(place['lon'],4))
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(place)
+        if len(results)==12:
+            break
+    return results
+
 def osm_named_places(query):
     """Fallback for named map features missing from Photon; one bounded user search."""
     words=re.findall(r'[\\w\\u0600-\\u06ff]+',query.casefold())
@@ -2026,6 +2081,44 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({'roads':roads,'source':'OpenStreetMap'})
             except Exception:
                 return self.respond({'error':'تعذر تحميل شوارع المنطقة الآن؛ كبّر الخريطة وحدد النقطة يدويًا'},502)
+        if path == '/api/map-nearby':
+            params = parse_qs(urlparse(self.path).query)
+            category = params.get('category',[''])[0]
+            try:
+                lat = round(float(params.get('lat',[''])[0]),3)
+                lon = round(float(params.get('lon',[''])[0]),3)
+            except (ValueError, TypeError):
+                return self.respond({'error':'حدد المنطقة على الخريطة أولًا'},400)
+            if category not in NEARBY_PLACE_FILTERS or not (29.68<=lat<=30.04 and 31.08<=lon<=31.52):
+                return self.respond({'error':'حرّك الخريطة داخل منطقة خدمة ولعه أولًا'},400)
+            key = ('nearby', category, lat, lon)
+            with GEOCODE_LOCK:
+                entry = GEOCODE_STATE['cache'].get(key)
+                if entry and time.monotonic()-entry[0]<900:
+                    return self.respond({'results':entry[1],'source':'OpenStreetMap + Walla3ha'})
+            with OSM_SEARCH_LOCK:
+                if time.monotonic()-OSM_SEARCH_STATE['last']<5:
+                    return self.respond({'error':'استنى ثواني وجرب تاني'},429)
+                OSM_SEARCH_STATE['last'] = time.monotonic()
+            with connect() as db:
+                partners = nearby_partner_places(db,category,lat,lon)
+            try:
+                places = osm_nearby_places(category,lat,lon)
+            except Exception:
+                if not partners:
+                    return self.respond({'error':'تعذر تحميل الأماكن القريبة حاليًا'},502)
+                places = []
+            places = sorted(partners+places,key=lambda p:(p['lat']-lat)**2+(p['lon']-lon)**2)
+            unique = {}
+            for place in places:
+                identity = (place['label'], round(place['lat'],4), round(place['lon'],4))
+                unique.setdefault(identity, place)
+            places = list(unique.values())[:12]
+            with GEOCODE_LOCK:
+                cache = GEOCODE_STATE['cache']
+                if len(cache)>400: cache.clear()
+                cache[key] = (time.monotonic(),places)
+            return self.respond({'results':places,'source':'OpenStreetMap + Walla3ha'})
         if path == '/api/geocode':
             query = parse_qs(urlparse(self.path).query).get('q', [''])[0].strip()
             if len(query) < 3 or len(query) > 150: return self.respond({'error':'اكتب عنوانًا واضحًا داخل البدرشين'},400)
