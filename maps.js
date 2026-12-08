@@ -339,19 +339,16 @@ function baseMap(id,zoom=13){
   if(customerMap){
     const imageryPane=map.createPane('customerImagery');
     imageryPane.style.zIndex='210';
-    const imagery=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{
+    const imageryPath='/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    const imageryOptions={
       maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,
       pane:'customerImagery',attribution:'Imagery &copy; <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri and imagery contributors</a>'
-    });
-    imagery.once('tileerror',async()=>{
+    };
+    const imagery=L.tileLayer('https://server.arcgisonline.com'+imageryPath,imageryOptions);
+    imagery.once('tileerror',()=>{
       if(!isMapMounted(map))return;
       baseLayer.addTo(map);
-      if(!await loadGoogleMaps()||!isMapMounted(map))return;
-      try{
-        L.gridLayer.googleMutant({type:'satellite',maxZoom:21}).addTo(map);
-      }catch(error){
-        // Streets remain visible wherever satellite tiles are unavailable.
-      }
+      L.tileLayer('https://services.arcgisonline.com'+imageryPath,imageryOptions).addTo(map).bringToBack();
     });
     imagery.addTo(map);
     el.dataset.mapProvider='satellite';
