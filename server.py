@@ -1162,13 +1162,13 @@ def assign(db, oid):
         return
     merchant = db.execute('SELECT area,lat,lon FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone() if o['merchant_id'] else None
     # Area labels and featured status must not override distance from pickup.
-    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
+    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,
+        EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
             AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
-        AND NOT EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id)
         AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
         AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))""",
-        (int(time.time()),oid,oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))).fetchall()
+        (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))).fetchall()
     if o['kind']=='ride':
         candidates=[d for d in candidates if d['vehicle_type']==o['vehicle']]
     candidates=[d for d in candidates if dispatch_driver_has_fresh_gps(d)]
@@ -1182,13 +1182,16 @@ def assign(db, oid):
         a,b=map(math.radians,(origin[0],d['lat']))
         da=math.radians(d['lat']-origin[0]);dl=math.radians(d['lon']-origin[1])
         return 6371*2*math.asin(min(1,math.sqrt(math.sin(da/2)**2+math.cos(a)*math.cos(b)*math.sin(dl/2)**2)))
-    d=min(candidates,key=lambda x:(distance(x),x['id'])) if candidates else None
+    d=min(candidates,key=lambda x:(x['declined'],distance(x),x['id'])) if candidates else None
     if d:
         if not o['commission_locked']:
             percent,share,net=order_commission_split(db,o,d['vehicle_type'])
             db.execute('UPDATE orders SET commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?',(percent,share,net,oid))
         db.execute("UPDATE orders SET driver_id=?,status='offered',offer_until=? WHERE id=?", (d['id'],int(time.time())+90,oid))
-        log(db, oid, "عُرض الطلب تلقائيًا على أقرب طيار متاح إلى "+("المحل" if o['kind']=='products' and not o['shop_anywhere'] else "مكان المرسل" if o['kind']=='delivery' else "نقطة الاستلام"))
+        if d['declined']:
+            log(db, oid, 'أُعيد عرض الطلب على طيار سبق له الاعتذار لعدم توفر بديل')
+        else:
+            log(db, oid, "عُرض الطلب تلقائيًا على أقرب طيار متاح إلى "+("المحل" if o['kind']=='products' and not o['shop_anywhere'] else "مكان المرسل" if o['kind']=='delivery' else "نقطة الاستلام"))
     else:
         db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?", (oid,))
         if o['status']!='awaiting_driver': log(db, oid, "بانتظار طيار متاح بشيفت نشط وموقع GPS حديث")
@@ -2213,6 +2216,8 @@ class Handler(BaseHTTPRequestHandler):
                 if user["role"] != "driver": return self.respond({"error":"خاص بالطيار فقط"},403)
                 driver = db.execute("SELECT id FROM drivers WHERE user_id=?",(user["id"],)).fetchone()
                 if not driver: return self.respond({"error":"حساب الطيار غير موجود"},404)
+                refresh_offers(db)
+                db.commit()
                 offers = rows(db,"SELECT id,offer_until FROM orders WHERE driver_id=? AND status='offered' AND offer_until>? ORDER BY id DESC LIMIT 20",(driver["id"],int(time.time())))
                 return self.respond({"offers":offers,"notification_tone":notification_tones(db)["driver"]})
         if path == '/api/order/tracking':
@@ -3718,6 +3723,7 @@ class Handler(BaseHTTPRequestHandler):
                         action=='withdraw_order' and o['status'] in ('assigned','ready')
                     ):
                         db.execute('INSERT OR IGNORE INTO order_declines VALUES (?,?)',(oid,o['driver_id']))
+                        db.execute('INSERT INTO order_offer_timeouts(order_id,driver_id,retry_after) VALUES (?,?,?) ON CONFLICT(order_id,driver_id) DO UPDATE SET retry_after=excluded.retry_after',(oid,o['driver_id'],int(time.time())+30))
                         if action=='withdraw_order':
                             watch_cancelled_trip(db,o,'driver_withdrawal')
                             db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?",(oid,))
