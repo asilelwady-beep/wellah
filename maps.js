@@ -283,6 +283,7 @@ async function showCustomerStreetDetails(map){
     pane.style.zIndex='250';
     pane.style.pointerEvents='none';
     const labelProps=['name:ar','name','name:en'];
+    const hasName=feature=>labelProps.some(key=>typeof feature.props[key]==='string'&&feature.props[key].trim());
     const placeLabel=new renderer.CenteredTextSymbolizer({
       labelProps,font:'600 13px sans-serif',fill:'#263747',stroke:'#fff',width:3
     });
@@ -293,16 +294,27 @@ async function showCustomerStreetDetails(map){
     const landmarkLabel=new renderer.CenteredTextSymbolizer({
       labelProps,font:'600 12px sans-serif',fill:'#075d50',stroke:'#fff',width:3
     });
+    const usefulLandmarkTypes=new Set([
+      'place_of_worship','religious','mosque','church','school','college',
+      'hospital','clinic','doctors','pharmacy','station','railway',
+      'townhall','police','post','post_office','community_centre','archaeological_site',
+      'historic','monument','museum','attraction'
+    ]);
+    const isUsefulLandmark=feature=>hasName(feature)&&(
+      usefulLandmarkTypes.has(feature.props.class)||usefulLandmarkTypes.has(feature.props.subclass)
+    );
     const layer=renderer.leafletLayer({
       url:tiles.tiles[0],maxDataZoom:tiles.maxzoom,levelDiff:0,
       minZoom:13,maxZoom:21,pane:'customerStreetDetails',
       attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       labelRules:[
-        {dataLayer:'place',minzoom:13,maxzoom:16,symbolizer:placeLabel},
-        {dataLayer:'poi',minzoom:16,symbolizer:landmarkLabel,
-          filter:(zoom,feature)=>feature.props.subclass==='place_of_worship'||feature.props.class==='place_of_worship'||(zoom>=17&&feature.props.rank<=12)||zoom>=19},
+        {dataLayer:'place',minzoom:13,maxzoom:17,symbolizer:placeLabel},
+        {dataLayer:'poi',minzoom:15,symbolizer:landmarkLabel,
+          filter:(_zoom,feature)=>isUsefulLandmark(feature)},
         {dataLayer:'transportation_name',minzoom:15,symbolizer:streetLabel,
-          filter:(zoom,feature)=>zoom>=17||isMajorStreet(feature)}
+          filter:(zoom,feature)=>hasName(feature)&&(zoom>=16||isMajorStreet(feature))},
+        {dataLayer:'poi',minzoom:17,symbolizer:landmarkLabel,
+          filter:(_zoom,feature)=>hasName(feature)&&!isUsefulLandmark(feature)}
       ]
     });
     layer.addTo(map);
