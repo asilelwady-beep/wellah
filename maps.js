@@ -45,7 +45,7 @@ function expandMap(map){
     const pickup=el.id==='pickup-map';
     const form=document.querySelector(pickup?'.map-search:has(#pickup-map-search)':'.map-search:has(#map-search)');
     const results=document.getElementById(pickup?'pickup-map-search-results':'map-search-results');
-    const categories=el.previousElementSibling?.matches('.map-nearby-categories')?el.previousElementSibling:null;
+    const categories=el.previousElementSibling?.matches('.map-nearby-tools')?el.previousElementSibling:null;
     if(form&&results){
       const panel=document.createElement('section');
       panel.className='map-search-panel';
@@ -120,14 +120,28 @@ function addMapSearchResults(results,status,places,setPoint,query){
     results.appendChild(button);
   }
 }
+function googlePlaceSearchUrl(query){
+  const url=new URL('https://www.google.com/maps/search/');
+  url.searchParams.set('api','1');
+  url.searchParams.set('query',query);
+  return url.href;
+}
+function updateGooglePlaceLink(link,mode){
+  const pickup=mode==='pickup';
+  const input=document.getElementById(pickup?'pickup-map-search':'map-search');
+  const map=mapViews.find(item=>item.getContainer().id===(pickup?'pickup-map':'customer-map'));
+  const center=map?.getCenter();
+  const typed=input?.value.trim();
+  const query=typed&&!/^https?:/i.test(typed)?typed+' البدرشين الجيزة':
+    center?'أماكن قريبة من '+center.lat+','+center.lng:'البدرشين الجيزة';
+  link.href=googlePlaceSearchUrl(query);
+}
+window.updateGooglePlaceLink=updateGooglePlaceLink;
 function addGooglePlaceSearch(results,query){
   const link=document.createElement('a');
   link.className='map-place-result';
   link.textContent='ابحث عن المكان في Google Maps ↗';
-  const url=new URL('https://www.google.com/maps/search/');
-  url.searchParams.set('api','1');
-  url.searchParams.set('query',query);
-  link.href=url.href;
+  link.href=googlePlaceSearchUrl(query);
   link.target='_blank';
   link.rel='noopener';
   const hint=document.createElement('p');
@@ -147,6 +161,8 @@ window.searchNearbyMapPlaces=async(mode,category)=>{
   const status=document.createElement('p');
   status.textContent='جارٍ تحميل الأماكن حوالين منتصف الخريطة…';
   results.replaceChildren(status);
+  addGooglePlaceSearch(results,googleQuery);
+  results.scrollIntoView({block:'nearest'});
   try{
     const params=new URLSearchParams({category,lat:center.lat,lon:center.lng});
     const response=await (window.appFetchWithTimeout||fetch)('/api/map-nearby?'+params,{},11000);
@@ -175,7 +191,6 @@ window.searchNearbyMapPlaces=async(mode,category)=>{
     if(!status.isConnected)return;
     status.textContent=error.message||'تعذر تحميل الأماكن القريبة.';
   }
-  if(status.isConnected)addGooglePlaceSearch(results,googleQuery);
 };
 
 async function searchMapAddress(mode='destination'){
