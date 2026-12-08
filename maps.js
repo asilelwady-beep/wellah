@@ -254,61 +254,63 @@ function loadGoogleMaps(){
   }).catch(()=>false);
   return googleMapsReadyPromise;
 }
-let customerMapRenderer;
-function loadCustomerMapRenderer(){
-  if(customerMapRenderer)return customerMapRenderer;
-  const loadScript=src=>new Promise((resolve,reject)=>{
+let customerMapLabels;
+function loadCustomerMapLabels(){
+  if(customerMapLabels)return customerMapLabels;
+  const library=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    script.src=src;
-    script.onload=resolve;
-    script.onerror=()=>{script.remove();reject(new Error('Map renderer unavailable'))};
+    script.src='https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js';
+    script.onload=()=>resolve(window.protomapsL);
+    script.onerror=()=>{script.remove();reject(new Error('Map labels unavailable'))};
     document.head.appendChild(script);
   });
-  const css=document.createElement('link');
-  css.rel='stylesheet';
-  css.href='https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css';
-  document.head.appendChild(css);
-  customerMapRenderer=loadScript('https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js')
-    .then(()=>loadScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'))
-    .catch(error=>{css.remove();customerMapRenderer=null;throw error});
-  return customerMapRenderer;
+  const tiles=fetch('https://tiles.openfreemap.org/planet').then(response=>{
+    if(!response.ok)throw new Error('Map tiles unavailable');
+    return response.json();
+  });
+  customerMapLabels=Promise.all([library,tiles]).catch(error=>{
+    customerMapLabels=null;
+    throw error;
+  });
+  return customerMapLabels;
 }
 
-function showCustomerStreetDetails(map, baseLayer){
-  const el=map.getContainer();
-  let layer;
-  let timer;
-  const fallback=()=>{
-    clearTimeout(timer);
-    if(!isMapMounted(map)||!layer)return;
-    if(!map.hasLayer(baseLayer))baseLayer.addTo(map);
-    map.removeLayer(layer);
-    el.dataset.mapProvider='openstreetmap';
-  };
-  loadCustomerMapRenderer().then(()=>{
-    if(!isMapMounted(map)||el.dataset.mapProvider==='google')return;
+async function showCustomerStreetDetails(map){
+  try{
+    const [renderer,tiles]=await loadCustomerMapLabels();
+    if(!isMapMounted(map)||map.getContainer().dataset.mapProvider==='google')return;
     const pane=map.createPane('customerStreetDetails');
-    pane.style.zIndex='210';
+    pane.style.zIndex='250';
     pane.style.pointerEvents='none';
-    layer=L.maplibreGL({pane:'customerStreetDetails',style:'https://tiles.openfreemap.org/styles/liberty',interactive:false,attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'});
-    const removeLayer=layer.onRemove;
-    layer.onRemove=function(leafletMap){
-      if(this.getMaplibreMap())return removeLayer.call(this,leafletMap);
-      pane.replaceChildren();
-    };
-    layer.addTo(map);
-    const details=layer.getMaplibreMap();
-    timer=setTimeout(fallback,15000);
-    map.once('unload',()=>clearTimeout(timer));
-    details.once('load',()=>{
-      clearTimeout(timer);
-      if(!isMapMounted(map)||!map.hasLayer(layer))return;
-      if(el.dataset.mapProvider==='google'){map.removeLayer(layer);return}
-      map.removeLayer(baseLayer);
-      el.dataset.mapProvider='openfreemap';
-      map._customerStreetDetails=layer;
+    const labelProps=['name:ar','name','name:en'];
+    const placeLabel=new renderer.CenteredTextSymbolizer({
+      labelProps,font:'600 13px sans-serif',fill:'#263747',stroke:'#fff',width:3
     });
-  }).catch(fallback);
+    const streetLabel=new renderer.LineLabelSymbolizer({
+      labelProps,font:'500 12px sans-serif',fill:'#324351',stroke:'#fff',width:3
+    });
+    const isMajorStreet=feature=>['motorway','trunk','primary','secondary','tertiary'].includes(feature.props.class);
+    const landmarkLabel=new renderer.CenteredTextSymbolizer({
+      labelProps,font:'600 12px sans-serif',fill:'#075d50',stroke:'#fff',width:3
+    });
+    const layer=renderer.leafletLayer({
+      url:tiles.tiles[0],maxDataZoom:tiles.maxzoom,levelDiff:0,
+      minZoom:13,maxZoom:21,pane:'customerStreetDetails',
+      attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      labelRules:[
+        {dataLayer:'place',minzoom:13,maxzoom:16,symbolizer:placeLabel},
+        {dataLayer:'poi',minzoom:16,symbolizer:landmarkLabel,
+          filter:(zoom,feature)=>feature.props.subclass==='place_of_worship'||feature.props.class==='place_of_worship'||(zoom>=17&&feature.props.rank<=12)||zoom>=19},
+        {dataLayer:'transportation_name',minzoom:15,symbolizer:streetLabel,
+          filter:(zoom,feature)=>zoom>=17||isMajorStreet(feature)}
+      ]
+    });
+    layer.addTo(map);
+    map._customerStreetDetails=layer;
+    layer.once('tileload',()=>{map.getContainer().dataset.mapLabels='active'});
+  }catch(error){
+    // The standard map and delivery pin remain usable while labels are unavailable.
+  }
 }
 
 function baseMap(id,zoom=13){
@@ -323,7 +325,7 @@ function baseMap(id,zoom=13){
   }).addTo(map);
   el.dataset.mapProvider='openstreetmap';
   if(id==='customer-map'||id==='pickup-map')map.whenReady(()=>requestAnimationFrame(()=>{
-    if(isMapMounted(map))showCustomerStreetDetails(map,baseLayer);
+    if(isMapMounted(map))showCustomerStreetDetails(map);
   }));
   // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
   let googleUpgradeScheduled=false;
