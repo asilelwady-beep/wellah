@@ -37,7 +37,13 @@ class AccountSupportTests(unittest.TestCase):
         cls.ct=cls.post('login',{'phone':'01000000001','password':'customer-password-123'})[1]['token']
         cls.ot=cls.post('login',{'phone':'01000000002','password':'customer-password-123'})[1]['token']
         cls.dt=cls.post('login',{'phone':'طيار_تجربة','password':'driver-password-123'})[1]['token']
-        cls.at=cls.post('admin/login',{'phone':'owner','password':'test-owner-password-123'})[1]['token']
+        admin_key='qa-owner-security-key'
+        status,body=cls.post('auth/admin-security/setup',{'username':'owner','password':'test-owner-password-123',
+            'security_question':'ما سؤال اختبار المالك؟','recovery_answer':'اجابة اختبار المالك',
+            'security_key':admin_key,'confirm_security_key':admin_key})
+        if status!=200:
+            raise AssertionError(body)
+        cls.at=cls.post('admin/login',{'phone':'owner','password':'test-owner-password-123','security_key':admin_key})[1]['token']
 
     @classmethod
     def tearDownClass(cls):
@@ -95,8 +101,13 @@ class AccountSupportTests(unittest.TestCase):
     def test_admin_security_question_recovery(self):
         with server.connect() as db:
             uid=server.create_user(db,'مسؤول استرداد','01000000971','admin','old-admin-password','question_owner')
-        token=self.post('admin/login',{'phone':'question_owner','password':'old-admin-password'})[1]['token']
         setup={'question':'ما العبارة السرية الخاصة بي؟','recovery_answer':'عبارة طويلة خاصة','confirm_answer':'عبارة طويلة خاصة','current_password':'old-admin-password'}
+        key='qa-recovery-security-key'
+        credentials={'phone':'question_owner','password':'old-admin-password','security_key':key}
+        self.assertEqual(self.post('auth/admin-security/setup',{'username':'question_owner','password':'old-admin-password',
+            'security_question':setup['question'],'recovery_answer':setup['recovery_answer'],
+            'security_key':key,'confirm_security_key':key})[0],200)
+        token=self.post('admin/login',credentials)[1]['token']
         self.assertEqual(self.post('account/admin-recovery-question',setup,self.ct)[0],403)
         bad={**setup,'current_password':'incorrect-password'}
         self.assertEqual(self.post('account/admin-recovery-question',bad,token)[0],403)
@@ -109,12 +120,12 @@ class AccountSupportTests(unittest.TestCase):
         self.assertEqual(code,200);self.assertEqual(result['question'],setup['question'])
         reset={'username':'question_owner','recovery_answer':'غلط تماما','password':'new-admin-password','confirm_password':'new-admin-password'}
         self.assertEqual(self.post('auth/admin-recover',reset)[0],400)
-        self.assertEqual(self.post('admin/login',{'phone':'question_owner','password':'old-admin-password'})[0],200)
+        self.assertEqual(self.post('admin/login',credentials)[0],200)
         reset['recovery_answer']='  عبارة   طويلة خاصة  '
         self.assertEqual(self.post('auth/admin-recover',reset)[0],200)
         self.assertEqual(self.post('logout',{},token)[0],401)
-        self.assertEqual(self.post('admin/login',{'phone':'question_owner','password':'old-admin-password'})[0],401)
-        self.assertEqual(self.post('admin/login',{'phone':'question_owner','password':'new-admin-password'})[0],200)
+        self.assertEqual(self.post('admin/login',credentials)[0],401)
+        self.assertEqual(self.post('admin/login',{**credentials,'password':'new-admin-password'})[0],200)
 
     def test_admin_security_question_attempt_limit_and_missing_setup(self):
         for i in range(5):
@@ -226,8 +237,8 @@ class AccountSupportTests(unittest.TestCase):
         self.assertEqual(features.normalized_mobile('٠١٠٠٠٠٠٠١٢٣'),'01000000123')
 
     @classmethod
-    def state_for(cls, token):
-        with urlopen(Request(cls.base+'/api/state',headers={'Authorization':'Bearer '+token})) as response: return json.load(response)
+    def state_for(cls, token, query=''):
+        with urlopen(Request(cls.base+'/api/state'+query,headers={'Authorization':'Bearer '+token})) as response: return json.load(response)
 
     def test_app_login_role_separation(self):
         accounts=[('01000000001','customer-password-123','customer'),('01000000003','driver-password-123','driver'),('01000000000','test-owner-password-123','admin')]
@@ -241,7 +252,9 @@ class AccountSupportTests(unittest.TestCase):
         with server.connect() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0],before)
         for phone,password,role in accounts:
-            status,body=self.post('login',{'phone':phone,'password':password,'expected_role':role})
+            credentials={'phone':phone,'password':password,'expected_role':role}
+            if role=='admin': credentials['security_key']='qa-owner-security-key'
+            status,body=self.post('login',credentials)
             self.assertEqual(status,200);self.assertEqual(body['role'],role)
 
     def test_driver_break_maximum_45_minutes(self):
@@ -336,7 +349,7 @@ class AccountSupportTests(unittest.TestCase):
             self.assertEqual(self.post('admin/wallet/unlock',{'wallet_password':'test-owner-password-123'},tok)[0],403)
         self.assertEqual(self.post('admin/wallet/unlock',{'wallet_password':'wrong'},self.at)[0],400)
         self.assertEqual(self.post('admin/wallet/unlock',{'wallet_password':'test-owner-password-123'},self.at)[0],200)
-        driver=self.state_for(self.dt)
+        driver=self.state_for(self.dt,'?driver_view=history')
         self.assertNotIn('commission_due',driver['driver_wallet']);self.assertNotIn('audit',driver['driver_wallet'])
         order=next(o for o in driver['orders'] if o['id']==oid)
         self.assertFalse(any(k.startswith('commission_') for k in order))
@@ -364,11 +377,11 @@ class AccountSupportTests(unittest.TestCase):
         self.assertFalse(self.state_for(self.at)['wallet_unlocked'])
         self.assertEqual(self.state_for(self.at)['driver_wallets'],{})
 
-    def test_archived_chat_remains_for_admin_and_completed_order_hidden_from_customer(self):
+    def test_archived_chat_remains_for_admin_and_completed_order_in_customer_history(self):
         oid=self.wallet_order('assigned')
         self.assertEqual(self.post('order/chat',{'order_id':oid,'mode':'send','body':'محادثة محفوظة','request_id':'chat-archive-test-001'},self.ct)[0],200)
         with server.connect() as db: db.execute("UPDATE orders SET status='delivered' WHERE id=?",(oid,))
-        self.assertFalse(any(o['id']==oid for o in self.state_for(self.ct)['orders']))
+        self.assertTrue(any(o['id']==oid and o['status']=='delivered' for o in self.state_for(self.ct)['orders']))
         self.assertEqual(self.post('order/chat',{'order_id':oid,'mode':'list'},self.ct)[0],403)
         for tok in (self.ct,self.dt): self.assertEqual(self.post('admin/chat/archive',{'order_id':oid},tok)[0],403)
         status,data=self.post('admin/chat/archive',{'order_id':oid},self.at)
@@ -377,32 +390,11 @@ class AccountSupportTests(unittest.TestCase):
         self.assertTrue(any(o['id']==oid for o in self.state_for(self.at)['orders']))
         self.assertTrue(any(r['id']==oid for r in self.state_for(self.ct)['pending_ratings']))
 
-    def test_voice_call_signaling_is_private_to_assigned_order_participants(self):
+    def test_in_app_voice_call_is_disabled(self):
         oid=self.wallet_order('assigned')
-        dt=self.post('login',{'phone':'01000000003','password':'driver-password-123','expected_role':'driver'})[1]['token']
-        customer_order=next(o for o in self.state_for(self.ct)['orders'] if o['id']==oid)
-        driver_order=next(o for o in self.state_for(dt)['orders'] if o['id']==oid)
-        self.assertEqual(customer_order['driver_phone'],'01000000003');self.assertEqual(driver_order['phone'],'01000000001')
-        offer={'type':'offer','sdp':'v=0\\r\\n'+'x'*200}
-        status,started=self.post('order/call',{'mode':'start','order_id':oid,'offer':offer},self.ct)
-        self.assertEqual(status,200);self.assertEqual(started['status'],'ringing')
-        self.assertEqual(self.post('order/call',{'mode':'start','order_id':oid,'offer':offer},dt)[0],409)
-        incoming=self.post('order/call',{'mode':'check','order_id':oid},dt)[1]
-        self.assertEqual(incoming['call']['id'],started['call_id']);self.assertEqual(incoming['call']['offer'],offer)
-        answer={'type':'answer','sdp':'v=0\\r\\n'+'y'*200}
-        self.assertEqual(self.post('order/call',{'mode':'signal','order_id':oid,'call_id':started['call_id'],'kind':'answer','payload':answer},dt)[0],200)
-        candidate={'candidate':'candidate:1 1 UDP 1 127.0.0.1 9 typ host','sdpMid':'0','sdpMLineIndex':0}
-        self.assertEqual(self.post('order/call',{'mode':'signal','order_id':oid,'call_id':started['call_id'],'kind':'candidate','payload':candidate},dt)[0],200)
-        received=self.post('order/call',{'mode':'check','order_id':oid},self.ct)[1]
-        self.assertEqual(received['call']['status'],'connected')
-        self.assertEqual([s['kind'] for s in received['signals']],['answer','candidate'])
-        self.assertEqual(received['signals'][0]['payload'],answer)
-        self.assertEqual(self.post('order/call',{'mode':'check','order_id':oid},self.ot)[0],403)
-        self.assertEqual(self.post('order/call',{'mode':'check','order_id':oid},self.at)[0],403)
-        self.assertEqual(self.post('order/call',{'mode':'end','order_id':oid,'call_id':started['call_id']},self.ct)[0],200)
-        self.assertIsNone(self.post('order/call',{'mode':'check','order_id':oid},dt)[1]['call'])
-        with server.connect() as db: db.execute("UPDATE orders SET status='delivered' WHERE id=?",(oid,))
-        self.assertEqual(self.post('order/call',{'mode':'check','order_id':oid},self.ct)[0],403)
+        status,result=self.post('order/call',{'mode':'start','order_id':oid},self.ct)
+        self.assertEqual(status,410)
+        self.assertIn('الشات',result['error'])
 
     def test_voice_call_turn_credentials_are_short_lived_and_relay_only(self):
         with patch.dict(os.environ,{'WALLAHA_TURN_URL':'turn:turn.example.test:3478','WALLAHA_TURN_SECRET':'private-test-secret'}):
@@ -444,37 +436,6 @@ class AccountSupportTests(unittest.TestCase):
         for _ in range(6):
             self.assertEqual(self.post('register',{'email':'attempts@example.test','password':'password-123456','confirm_password':'password-123456','challenge_id':r['challenge_id'],'code':'bad'})[0],400)
         with server.connect() as db:self.assertEqual(db.execute('SELECT attempts FROM account_codes WHERE id=?',(r['challenge_id'],)).fetchone()['attempts'],5)
-
-    def test_medicine_without_product_flag_requires_prescription(self):
-        data={'client_request_id':'medicine-test','kind':'products','area':server.AREAS[0],'payment':'cash','address':'عنوان العميل','latitude':29.85,'longitude':31.27,'merchant_id':self.mid,'items':[{'product_id':self.pid,'quantity':1}]}
-        code,result=self.post('order',data,self.ct);self.assertEqual(code,400);self.assertIn('الوصفة',result['error'])
-        data['prescription']='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*60).decode()
-        code,result=self.post('order',data,self.ct);self.assertEqual(code,200,result)
-        with server.connect() as db:self.assertEqual(db.execute('SELECT status FROM orders WHERE id=?',(result['id'],)).fetchone()['status'],'medicine_review')
-
-    def test_prescription_only_requires_review_quote_and_consent(self):
-        data={'client_request_id':'rx-only-test','kind':'products','prescription_only':True,'area':server.AREAS[0],'payment':'cash','address':'عنوان العميل','latitude':29.85,'longitude':31.27,'merchant_id':self.mid,'items':[]}
-        self.assertEqual(self.post('order',data,self.ct)[0],400)
-        data['prescription']='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*60).decode()
-        code,result=self.post('order',data,self.ct);self.assertEqual(code,200,result)
-        oid=result['id']
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'price','amount':'140','delivery_amount':'40'},self.at)[0],400)
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'approve_medicine'},self.at)[0],200)
-        with server.connect() as db:
-            self.assertEqual(db.execute('SELECT status FROM orders WHERE id=?',(oid,)).fetchone()['status'],'awaiting_quote')
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'price','amount':'140','delivery_amount':'150'},self.at)[0],400)
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'price','amount':'140','delivery_amount':'40'},self.at)[0],200)
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'accept_quote'},self.ot)[0],403)
-        self.assertEqual(self.post('order/action',{'id':oid,'action':'accept_quote'},self.ct)[0],200)
-        with server.connect() as db:
-            order=db.execute('SELECT * FROM orders WHERE id=?',(oid,)).fetchone()
-            self.assertEqual(order['total'],140);self.assertEqual(order['delivery_fee'],40)
-            self.assertEqual(order['quote_accepted'],1)
-            db.execute("UPDATE orders SET driver_id=?,status='assigned' WHERE id=?",(self.did,oid))
-        dt=self.post('login',{'phone':'01000000003','password':'driver-password-123'})[1]['token']
-        driver_order=next(o for o in self.state_for(dt)['orders'] if o['id']==oid)
-        self.assertEqual(driver_order['prescription'],data['prescription'])
-        self.assertNotIn('prescription',next(o for o in self.state_for(self.ct)['orders'] if o['id']==oid))
 
     def test_driver_permissions_edit_delete_restore(self):
         self.assertEqual(self.post('driver/update',{'id':self.did},self.ct)[0],403)

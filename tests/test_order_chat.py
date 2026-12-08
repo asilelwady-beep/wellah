@@ -1,4 +1,6 @@
 import hashlib
+from unittest.mock import patch
+import os
 import json
 import sqlite3
 import tempfile
@@ -17,27 +19,19 @@ class ChatIntegrationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.previous_db = server.DB
         server.DB = Path(self.temp.name) / 'chat.sqlite3'
+        with patch.dict(os.environ, {'WALLAHA_ADMIN_PASSWORD':'chat-local-test-password'}):
+            server.init()
         with server.connect() as db:
-            db.executescript('''
-                CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,phone TEXT,role TEXT,username TEXT,email TEXT,disabled INTEGER DEFAULT 0);
-                CREATE TABLE staff_members(user_id INTEGER,permissions TEXT);
-                CREATE TABLE sessions(token_hash TEXT,user_id INTEGER,expires INTEGER);
-                CREATE TABLE drivers(id INTEGER PRIMARY KEY,user_id INTEGER,identity_blocked_shift INTEGER);
-                CREATE TABLE orders(id INTEGER PRIMARY KEY,user_id INTEGER,driver_id INTEGER,status TEXT);
-                CREATE TABLE order_messages(id INTEGER PRIMARY KEY,order_id INTEGER,driver_id INTEGER,sender_id INTEGER,request_id TEXT,body TEXT,at TEXT,UNIQUE(sender_id,request_id));
-                INSERT INTO users(id,name,phone,role) VALUES(1,'Customer','01','customer'),(2,'Driver','02','driver'),(3,'Other','03','customer'),(4,'Owner','04','admin');
-                INSERT INTO drivers VALUES(7,2,NULL);
-                INSERT INTO orders VALUES(61,1,7,'assigned');
-            ''')
-            for uid in range(1, 5):
-                db.execute('INSERT INTO sessions VALUES(?,?,?)', (hashlib.sha256(('test-token-'+str(uid)).encode()).hexdigest(),uid,int(time.time())+3600))
-        with server.connect() as db:
-            for name in ('pickup_lat','pickup_lon','latitude','longitude'):
-                db.execute('ALTER TABLE orders ADD COLUMN '+name+' REAL')
-            for name in ('lat','lon'):
-                db.execute('ALTER TABLE drivers ADD COLUMN '+name+' REAL')
-            db.execute('ALTER TABLE drivers ADD COLUMN location_at TEXT')
-            db.execute("UPDATE drivers SET lat=29.8513,lon=31.2744,location_at=?", (server.now(),))
+            for uid, name, role in [(101,'Customer','customer'),(102,'Driver','driver'),
+                                    (103,'Other','customer'),(104,'Owner','admin')]:
+                db.execute('''INSERT INTO users(id,name,phone,role,salt,password_hash)
+                    VALUES(?,?,?,?,?,?)''',(uid,name,str(uid),role,'',''))
+                db.execute('INSERT INTO sessions VALUES(?,?,?)',
+                           (hashlib.sha256(f'test-token-{uid-100}'.encode()).hexdigest(),uid,int(time.time())+3600))
+            db.execute("INSERT INTO drivers(id,user_id,name,area,lat,lon,location_at) VALUES(7,102,'Driver','A',29.8513,31.2744,?)",(server.now(),))
+            db.execute("""INSERT INTO orders(id,user_id,driver_id,status,kind,customer,phone,area,address,payment,
+                payment_status,created_at) VALUES(61,101,7,'assigned','products','Customer','01','A','Street','cash','confirmed',?)""",
+                (server.now(),))
         class Handler(server.Handler):
             def log_message(self, *args): pass
         self.http = server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)

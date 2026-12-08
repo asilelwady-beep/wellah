@@ -717,11 +717,14 @@ def admin_daily_stats(db):
         FROM users u LEFT JOIN orders o ON o.user_id=u.id AND o.created_at>=? AND o.created_at<?
         WHERE u.role='customer' GROUP BY u.id ORDER BY orders_today DESC,u.id""", (start,end))
     drivers = rows(db, """SELECT d.id,d.name,d.area,d.vehicle_type,
-        COUNT(DISTINCT CASE WHEN e.id IS NOT NULL THEN o.id END) AS delivered_today,
-        COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN o.total ELSE 0 END),0) AS amount_today,
+        COUNT(o.id) AS delivered_today,
+        COALESCE(SUM(o.total),0) AS amount_today,
         COALESCE(k.meters,0) AS meters_today
-        FROM drivers d LEFT JOIN orders o ON o.driver_id=d.id
-        LEFT JOIN events e ON e.order_id=o.id AND e.action='تم التسليم' AND e.at>=? AND e.at<?
+        FROM drivers d LEFT JOIN orders o ON o.driver_id=d.id AND EXISTS (
+            SELECT 1 FROM events e WHERE e.order_id=o.id
+            AND e.action IN ('تم التسليم','تم التسليم وأرفق الطيار صورة المكان')
+            AND e.at>=? AND e.at<?
+        )
         LEFT JOIN driver_distance_daily k ON k.driver_id=d.id AND k.day=?
         GROUP BY d.id ORDER BY delivered_today DESC,d.id""", (start,end,str(today)))
     return {'day':str(today),'customers':customers,'drivers':drivers}
@@ -3772,6 +3775,9 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET status='returned',return_photo=?,cash_collected=1,commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?",(return_photo,percent,share,earning,oid))
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         log(db,oid,'تم إرجاع الشحنة للمرسل والتحصيل وإرفاق صورة المرتجع')
+                    elif action=='delivered' and o['status']=='delivered' and o['delivery_photo']:
+                        # The courier may have lost the response after the first commit.
+                        return self.respond({'ok':True})
                     elif action in ('picked_up','on_way') and o['status']=='on_way' and o['pickup_photo']:
                         # A repeated pickup or an older client's departure tap has already been applied.
                         return self.respond({'ok':True})
