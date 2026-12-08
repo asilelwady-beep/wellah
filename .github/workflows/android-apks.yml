@@ -45,6 +45,21 @@ jobs:
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/wallah.jks" --ks-key-alias wallah --ks-pass env:SIGN_PASS --key-pass env:SIGN_PASS --out "signed-apks/wallah-$role-release.apk" "$aligned"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "signed-apks/wallah-$role-release.apk"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wallah-signed-release-apks
+          path: signed-apks/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wallah-android-apps
+          path: android-app/app/build/outputs/apk/*/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wallah-play-store-aabs-unsigned
+          path: android-app/app/build/outputs/bundle/*Release/*.aab
+          if-no-files-found: error
       - name: Enable Android emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -69,33 +84,22 @@ jobs:
             adb install signed-apks/wallah-store-release.apk
             adb shell am start -W -n com.wallah.store/com.wallah.app.MainActivity
             adb shell am start -n com.wallah.management/com.wallah.app.MainActivity
-            adb shell am start -n com.wallah.courier/com.wallah.app.MainActivity
-            adb shell am start -n com.wallah.customer/com.wallah.app.MainActivity
+            adb shell am start -W -n com.wallah.courier/com.wallah.app.MainActivity
+            adb shell am start -W -n com.wallah.customer/com.wallah.app.MainActivity
             adb shell am force-stop com.wallah.courier
-            adb shell am start -n com.wallah.courier/com.wallah.app.MainActivity
+            adb shell am start -W -n com.wallah.courier/com.wallah.app.MainActivity
             sleep 8
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'
             adb shell input keyevent 4
             sleep 1
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -Fq 'com.wallah.courier/com.wallah.app.MainActivity'
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee /tmp/wallah-resumed.txt
+            grep -Fq 'com.wallah.courier/com.wallah.app.MainActivity' /tmp/wallah-resumed.txt
             adb shell am force-stop com.wallah.customer
-            adb shell am start -n com.wallah.customer/com.wallah.app.MainActivity
+            adb shell am start -W -n com.wallah.customer/com.wallah.app.MainActivity
             sleep 8
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'
             adb shell input keyevent 4
             sleep 1
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -Fq 'com.wallah.customer/com.wallah.app.MainActivity'
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee /tmp/wallah-resumed.txt
+            grep -Fq 'com.wallah.customer/com.wallah.app.MainActivity' /tmp/wallah-resumed.txt
             adb shell pm list packages | grep -E 'com.wallah.(customer.debug|customer|management|courier)'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wallah-signed-release-apks
-          path: signed-apks/*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wallah-android-apps
-          path: android-app/app/build/outputs/apk/*/debug/*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wallah-play-store-aabs-unsigned
-          path: android-app/app/build/outputs/bundle/*Release/*.aab
-          if-no-files-found: error
