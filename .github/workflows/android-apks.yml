@@ -71,17 +71,18 @@ jobs:
           api-level: 33
           arch: x86_64
           script: |
-            adb install android-app/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+            adb install -g android-app/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+            adb shell cmd location set-location-enabled true
             adb shell am start -W -a android.intent.action.VIEW -d geo:29.85,31.28 com.wallah.customer.debug | tee /tmp/wallah-geo-intent.txt
             grep -q 'com.wallah.customer.debug/com.wallah.app.MainActivity' /tmp/wallah-geo-intent.txt
-            adb install android-app/app/build/outputs/apk/admin/debug/app-admin-debug.apk
-            adb install android-app/app/build/outputs/apk/driver/debug/app-driver-debug.apk
-            adb install android-app/app/build/outputs/apk/store/debug/app-store-debug.apk
+            adb install -g android-app/app/build/outputs/apk/admin/debug/app-admin-debug.apk
+            adb install -g android-app/app/build/outputs/apk/driver/debug/app-driver-debug.apk
+            adb install -g android-app/app/build/outputs/apk/store/debug/app-store-debug.apk
             adb shell am start -W -n com.wallah.store.debug/com.wallah.app.MainActivity
-            adb install signed-apks/wallah-admin-release.apk
-            adb install signed-apks/wallah-driver-release.apk
-            adb install signed-apks/wallah-customer-release.apk
-            adb install signed-apks/wallah-store-release.apk
+            adb install -g signed-apks/wallah-admin-release.apk
+            adb install -g signed-apks/wallah-driver-release.apk
+            adb install -g signed-apks/wallah-customer-release.apk
+            adb install -g signed-apks/wallah-store-release.apk
             adb shell am start -W -n com.wallah.store/com.wallah.app.MainActivity
             adb shell am start -n com.wallah.management/com.wallah.app.MainActivity
             adb shell am start -W -n com.wallah.courier/com.wallah.app.MainActivity
