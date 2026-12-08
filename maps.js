@@ -335,6 +335,53 @@ async function showCustomerStreetDetails(map){
   }
 }
 
+// Settlement centers: Open Admin Data (CC BY 4.0). Landmarks: OpenStreetMap.
+const localCustomerMapPlaces=[
+  ['البدرشين',29.8513,31.2744],
+  ['أبو رجوان البحري',29.812,31.279],
+  ['أبو رجوان القبلي',29.78,31.262],
+  ['أبو صير',29.899,31.215],
+  ['الشنباب',29.821,31.241],
+  ['الشوبك الغربي',29.79166,31.27562],
+  ['الطرفاية',29.828,31.277],
+  ['العزيزية',29.873,31.25],
+  ['المرازيق',29.81135,31.26547],
+  ['دهشور',29.7513,31.2408],
+  ['زاوية دهشور',29.7496,31.23194],
+  ['زهران وجابر',29.796,31.276],
+  ['سقارة',29.8503,31.2283],
+  ['قلعة المرازيق',29.804,31.246],
+  ['مزغونة',29.739,31.256],
+  ['منشأة دهشور',29.789,31.238],
+  ['منشأة كاسب',29.731,31.238],
+  ['ميت رهينة',29.85377,31.25381],
+  ['نزلة الشوبك',29.771,31.276],
+  ['متحف ميت رهينة المفتوح',29.8495393,31.2551183,16],
+  ['هرم زوسر المدرج',29.87122,31.21657,16],
+  ['سرابيوم سقارة',29.87602,31.20959,16]
+];
+
+function showLocalCustomerMapPlaces(map){
+  const labels=L.layerGroup();
+  const source='<a href="https://openadmindata.org/eg/districts/badrashain-eg2110/">Open Admin Data</a> · &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  const update=()=>{
+    labels.clearLayers();
+    const zoom=map.getZoom();
+    if(zoom<14)return;
+    const bounds=map.getBounds();
+    for(const [name,lat,lon,minZoom=14] of localCustomerMapPlaces){
+      const position=[lat,lon];
+      if(zoom<minZoom||!bounds.contains(position))continue;
+      L.tooltip({permanent:true,interactive:false,direction:'center',opacity:0.94})
+        .setLatLng(position).setContent(name).addTo(labels);
+    }
+  };
+  labels.addTo(map);
+  map.attributionControl?.addAttribution(source);
+  map.on('moveend',update);
+  update();
+}
+
 function baseMap(id,zoom=13){
   const el=document.getElementById(id);
   if(!el)return null;
@@ -349,6 +396,7 @@ function baseMap(id,zoom=13){
   baseLayer.addTo(map);
   el.dataset.mapProvider='openstreetmap';
   if(customerMap){
+    showLocalCustomerMapPlaces(map);
     map.whenReady(()=>requestAnimationFrame(()=>{
       if(isMapMounted(map))showCustomerStreetDetails(map);
     }));
