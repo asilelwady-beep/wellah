@@ -53,6 +53,67 @@ OSM_SEARCH_LOCK = Lock()
 OSM_SEARCH_STATE = {'last': 0.0}
 ORDER_CALL_CLEANUP_LOCK = Lock()
 ORDER_CALL_CLEANUP_STATE = {'last': 0.0}
+MAP_DETAILS_LOCK = Lock()
+MAP_DETAILS_CACHE = {}
+MAP_DETAILS_LAST_REQUEST = 0.0
+
+
+def osm_map_details(lat, lon):
+    params = {'lat': lat, 'lon': lon, 'radius': 0.8, 'limit': 50, 'lang': 'ar'}
+    request = Request('https://photon.komoot.io/reverse?' + urlencode(params),
+                      headers={'User-Agent': 'Walla3ha/1.0 (+https://walla3ha.com)',
+                               'Accept': 'application/json'})
+    with urlopen(request, timeout=10) as response:
+        payload = json.load(response)
+    if not isinstance(payload.get('features'), list):
+        raise ValueError('Invalid map data')
+    details = []
+    for feature in payload['features']:
+        tags = feature.get('properties') or {}
+        coordinates = (feature.get('geometry') or {}).get('coordinates') or []
+        if len(coordinates) != 2:
+            continue
+        x, y = coordinates
+        osm_key = tags.get('osm_key')
+        category = 'street' if osm_key == 'highway' or tags.get('type') == 'street' else 'place'
+        name = str(tags.get('name') or '').strip()
+        if not name and tags.get('housenumber') and tags.get('street'):
+            name = f"{tags['street']}، {tags['housenumber']}"
+            category = 'address'
+        if not name or not isinstance(y, (int, float)) or not isinstance(x, (int, float)):
+            continue
+        distance = (y-lat)**2 + ((x-lon)*math.cos(math.radians(lat)))**2
+        if distance > .008**2:
+            continue
+        details.append((distance, {'lat': y, 'lon': x, 'name': name[:120], 'category': category}))
+    results = {}
+    for _, detail in sorted(details, key=lambda entry: entry[0]):
+        identity = (detail['name'].casefold(), detail['category'],
+                    round(detail['lat'], 3), round(detail['lon'], 3))
+        results.setdefault(identity, detail)
+    return list(results.values())[:100]
+
+
+def map_details_response(lat, lon):
+    global MAP_DETAILS_LAST_REQUEST
+    key = (round(lat * 200) / 200, round(lon * 200) / 200)
+    now = time.monotonic()
+    with MAP_DETAILS_LOCK:
+        entry = MAP_DETAILS_CACHE.get(key)
+        if entry and now - entry[0] < 86400:
+            return {'details': entry[1]}, 200
+        if now - MAP_DETAILS_LAST_REQUEST < 5:
+            return {'error': 'انتظر لحظة لتحديث تفاصيل الخريطة'}, 429
+        MAP_DETAILS_LAST_REQUEST = now
+    try:
+        details = osm_map_details(*key)
+    except (OSError, ValueError):
+        return ({'details': entry[1]}, 200) if entry else ({'error': 'تعذر تحميل تفاصيل الخريطة'}, 502)
+    with MAP_DETAILS_LOCK:
+        MAP_DETAILS_CACHE[key] = (time.monotonic(), details)
+    return {'details': details}, 200
+
+
 def osm_named_places(query):
     """Fallback for named map features missing from Photon; one bounded user search."""
     words=re.findall(r'[\\w\\u0600-\\u06ff]+',query.casefold())
@@ -1981,6 +2042,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(row['jpeg'])
             return
+        if path == '/api/map-details':
+            params = parse_qs(urlparse(self.path).query)
+            try:
+                lat = float(params.get('lat', [''])[0])
+                lon = float(params.get('lon', [''])[0])
+            except ValueError:
+                return self.respond({'error': 'حدد منطقة على الخريطة أولًا'}, 400)
+            if not (29.68 <= lat <= 30.04 and 31.08 <= lon <= 31.52):
+                return self.respond({'error': 'المكان خارج نطاق خريطة البدرشين'}, 400)
+            return self.respond(*map_details_response(lat, lon))
         if path == '/api/map-roads':
             params = parse_qs(urlparse(self.path).query)
             try:
