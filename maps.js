@@ -254,6 +254,58 @@ function loadGoogleMaps(){
   }).catch(()=>false);
   return googleMapsReadyPromise;
 }
+let customerMapRenderer;
+function loadCustomerMapRenderer(){
+  if(customerMapRenderer)return customerMapRenderer;
+  const loadScript=src=>new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=src;
+    script.onload=resolve;
+    script.onerror=()=>{script.remove();reject(new Error('Map renderer unavailable'))};
+    document.head.appendChild(script);
+  });
+  const css=document.createElement('link');
+  css.rel='stylesheet';
+  css.href='https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css';
+  document.head.appendChild(css);
+  customerMapRenderer=loadScript('https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js')
+    .then(()=>loadScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js'))
+    .catch(error=>{css.remove();customerMapRenderer=null;throw error});
+  return customerMapRenderer;
+}
+
+function showCustomerStreetDetails(map, baseLayer){
+  const el=map.getContainer();
+  let layer;
+  let timer;
+  const fallback=()=>{
+    clearTimeout(timer);
+    if(!isMapMounted(map)||!layer)return;
+    if(!map.hasLayer(baseLayer))baseLayer.addTo(map);
+    map.removeLayer(layer);
+    el.dataset.mapProvider='openstreetmap';
+  };
+  loadCustomerMapRenderer().then(()=>{
+    if(!isMapMounted(map)||el.dataset.mapProvider==='google')return;
+    const pane=map.createPane('customerStreetDetails');
+    pane.style.zIndex='210';
+    pane.style.pointerEvents='none';
+    layer=L.maplibreGL({pane:'customerStreetDetails',style:'https://tiles.openfreemap.org/styles/liberty',interactive:false,attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'});
+    layer.addTo(map);
+    const details=layer.getMaplibreMap();
+    timer=setTimeout(fallback,15000);
+    map.once('unload',()=>clearTimeout(timer));
+    details.once('load',()=>{
+      clearTimeout(timer);
+      if(!isMapMounted(map)||!map.hasLayer(layer))return;
+      if(el.dataset.mapProvider==='google'){map.removeLayer(layer);return}
+      map.removeLayer(baseLayer);
+      el.dataset.mapProvider='openfreemap';
+      map._customerStreetDetails=layer;
+    });
+  }).catch(fallback);
+}
+
 function baseMap(id,zoom=13){
   const el=document.getElementById(id);
   if(!el)return null;
@@ -265,6 +317,9 @@ function baseMap(id,zoom=13){
     maxNativeZoom:19,maxZoom:21,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,attribution:'&copy; OpenStreetMap contributors'
   }).addTo(map);
   el.dataset.mapProvider='openstreetmap';
+  if(id==='customer-map'||id==='pickup-map')map.whenReady(()=>requestAnimationFrame(()=>{
+    if(isMapMounted(map))showCustomerStreetDetails(map,baseLayer);
+  }));
   // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
   let googleUpgradeScheduled=false;
   const scheduleGoogleUpgrade=()=>{
@@ -278,6 +333,7 @@ function baseMap(id,zoom=13){
           const layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21});
           map.removeLayer(baseLayer);
           layer.addTo(map);
+          if(map._customerStreetDetails)map.removeLayer(map._customerStreetDetails);
           el.dataset.mapProvider='google';
           layer.on('error',()=>{if(isMapMounted(map)){map.removeLayer(layer);baseLayer.addTo(map);el.dataset.mapProvider='openstreetmap'}});
         }catch(error){if(isMapMounted(map)&&!map.hasLayer(baseLayer))baseLayer.addTo(map)}
