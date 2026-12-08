@@ -55,7 +55,7 @@ ORDER_CALL_CLEANUP_LOCK = Lock()
 ORDER_CALL_CLEANUP_STATE = {'last': 0.0}
 def osm_named_places(query):
     """Fallback for named map features missing from Photon; one bounded user search."""
-    words=re.findall(r'[\\w\\u0600-\\u06ff]+',query.casefold())
+    words=re.findall(r'[^\W_]+',query.casefold())
     stop={'شارع','طريق','مركز','قسم','جامع','مسجد','قرية','مدينه','مدينة','البدرشين','البدراشين','الجيزة','صيدلية','سوبر','ماركت','محل','مدرسة'}
     terms=[w for w in words if len(w)>=3 and w not in stop]
     if not terms: return []
@@ -63,14 +63,14 @@ def osm_named_places(query):
     with OSM_SEARCH_LOCK:
         if time.monotonic()-OSM_SEARCH_STATE['last']<5: return []
         OSM_SEARCH_STATE['last']=time.monotonic()
-    statement='[out:json][timeout:12];nwr[~"^name(:ar)?$"~"%s",i](29.70,31.10,30.02,31.50);out center 60;' % token
+    statement='[out:json][timeout:4];nwr[~"^name(:ar)?$"~"%s",i](29.70,31.10,30.02,31.50);out center 60;' % token
     request=Request('https://overpass-api.de/api/interpreter',
                     data=urlencode({'data':statement}).encode(),
                     headers={'User-Agent':'Walla3ha/1.0 (+https://walla3ha.com)',
                              'Content-Type':'application/x-www-form-urlencoded',
                              'Accept':'application/json'})
-    with urlopen(request,timeout=16) as response: payload=json.load(response)
-    normalized=lambda value: re.sub(r'[\\s\\W_]+','',str(value).casefold().replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي'))
+    with urlopen(request,timeout=6) as response: payload=json.load(response)
+    normalized=lambda value: re.sub(r'[\s\W_]+','',str(value).casefold().replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي'))
     required=[normalized(w) for w in terms]
     results=[]
     seen=set()
@@ -854,13 +854,13 @@ def delivery_points(db,data):
     return points
 
 
-def google_maps_request(url, body, field_mask):
+def google_maps_request(url, body, field_mask, *, timeout=12):
     key = os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip()
     request = Request(url, data=json.dumps(body).encode('utf-8'), headers={
         'Content-Type': 'application/json', 'X-Goog-Api-Key': key,
         'X-Goog-FieldMask': field_mask,
     }, method='POST')
-    with urlopen(request, timeout=12) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read(1_000_000))
 
 
@@ -2042,9 +2042,11 @@ class Handler(BaseHTTPRequestHandler):
                     'lat':29.8469292,'lon':31.2742704,
                     'label':'مركز شرطة البدرشين، مدينة البدراشين، الجيزة — راجع الدبوس عند المدخل',
                 }],'source':'Google Maps place listing'})
-            google_key=os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY','').strip()
-            try:
-                if google_key:
+            results = []
+            source = 'OpenStreetMap'
+            provider_responded = False
+            if os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip():
+                try:
                     payload=google_maps_request('https://places.googleapis.com/v1/places:searchText', {
                         'textQuery':query, 'languageCode':'ar', 'regionCode':'EG',
                         'pageSize':8,
@@ -2052,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
                             'low': {'latitude':29.70,'longitude':31.10},
                             'high': {'latitude':30.02,'longitude':31.50},
                         }},
-                    }, 'places.id,places.displayName,places.formattedAddress,places.location,places.types')
+                    }, 'places.id,places.displayName,places.formattedAddress,places.location,places.types', timeout=5)
                     results=[]
                     for place in payload.get('places',[]):
                         location=place.get('location') or {}
@@ -2061,11 +2063,17 @@ class Handler(BaseHTTPRequestHandler):
                         title=(place.get('displayName') or {}).get('text','')
                         address=place.get('formattedAddress','')
                         results.append({'lat':lat,'lon':lon,'label':(title+'، '+address).strip('، '),'place_id':place.get('id')})
-                else:
+                    provider_responded = True
+                    if results:
+                        source = 'Google Maps'
+                except Exception:
+                    results = []
+            if not results:
+                try:
                     # A street with a similar name is not a trustworthy match for a named place.
-                    url = 'https://photon.komoot.io/api/?' + urlencode({'q':query,'limit':8,'lang':'default','countrycode':'EG','bbox':'31.10,29.70,31.50,30.02','lat':'29.8513','lon':'31.2744'})
+                    url = 'https://photon.komoot.io/api/?' + urlencode({'q':query,'limit':8,'countrycode':'EG','bbox':'31.10,29.70,31.50,30.02','lat':'29.8513','lon':'31.2744'})
                     request = Request(url,headers={'User-Agent':'Walla3ha/1.0 (+https://walla3ha.com)','Accept':'application/json'})
-                    with urlopen(request,timeout=8) as response: payload=json.load(response)
+                    with urlopen(request,timeout=5) as response: payload=json.load(response)
                     results=[]
                     for feature in payload.get('features',[])[:8]:
                         lon,lat=feature.get('geometry',{}).get('coordinates',[None,None])[:2]
@@ -2074,22 +2082,28 @@ class Handler(BaseHTTPRequestHandler):
                         name=str(props.get('name') or '')
                         normalized=lambda value: re.sub(r'[\s\W_]+','',str(value).casefold().replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي'))
                         terms=[normalized(word) for word in query.split() if len(normalized(word))>2 and normalized(word) not in ('شارع','طريق','مركز','مدينه')]
-                        context=' '.join(str(props.get(k) or '') for k in ('name','district','city','county'))
+                        context=' '.join(str(props.get(k) or '') for k in ('name','street','housenumber','district','city','county','state'))
                         if terms and not all(term in normalized(context) for term in terms): continue
                         if ('شرط' in normalized(query) or 'مستشف' in normalized(query)) and (props.get('osm_key')=='highway' or name.strip().startswith('شارع ')): continue
                         label='، '.join(str(props[k]) for k in ('name','street','housenumber','district','city','county','state') if props.get(k))
                         results.append({'lat':lat,'lon':lon,'label':label or query})
                     results=results[:5]
-                    if not results:
-                        try: results=osm_named_places(query)
-                        except Exception: results=[]
-                with GEOCODE_LOCK:
-                    cache=GEOCODE_STATE['cache']
-                    if len(cache)>400: cache.clear()
-                    cache[cache_key]=(time.monotonic(),results)
-                return self.respond({'results':results,'source':'Google Maps' if google_key else 'OpenStreetMap'})
-            except Exception:
+                    provider_responded = True
+                except Exception:
+                    results = []
+            if not results:
+                try:
+                    results = osm_named_places(query)
+                except Exception:
+                    pass
+            if not results and not provider_responded:
                 return self.respond({'error':'البحث غير متاح الآن؛ حدد المكان بلمسة على الخريطة أو الصق رابط اللوكيشن'},502)
+            with GEOCODE_LOCK:
+                cache = GEOCODE_STATE['cache']
+                if len(cache) > 400:
+                    cache.clear()
+                cache[cache_key] = (time.monotonic(), results)
+            return self.respond({'results':results,'source':source})
         if path == '/api/resolve-map-link':
             link=parse_qs(urlparse(self.path).query).get('url',[''])[0].strip()
             parsed=urlparse(link)
