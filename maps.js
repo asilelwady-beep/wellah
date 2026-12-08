@@ -367,7 +367,7 @@ function showLocalCustomerMapPlaces(map){
   const update=()=>{
     labels.clearLayers();
     const zoom=map.getZoom();
-    if(zoom<14)return;
+    if(zoom<14||!map.hasLayer(labels))return;
     const bounds=map.getBounds();
     for(const [name,lat,lon,minZoom=14] of localCustomerMapPlaces){
       const position=[lat,lon];
@@ -380,6 +380,7 @@ function showLocalCustomerMapPlaces(map){
   map.attributionControl?.addAttribution(source);
   map.on('moveend',update);
   update();
+  return {labels, source, update};
 }
 
 function baseMap(id,zoom=13){
@@ -395,35 +396,58 @@ function baseMap(id,zoom=13){
   const customerMap=['customer-map','pickup-map','tracking-map'].includes(id)||(tab==='customer'&&id==='trip-map');
   baseLayer.addTo(map);
   el.dataset.mapProvider='openstreetmap';
+  const localPlaces=customerMap?showLocalCustomerMapPlaces(map):null;
   if(customerMap){
-    showLocalCustomerMapPlaces(map);
     map.whenReady(()=>requestAnimationFrame(()=>{
       if(isMapMounted(map))showCustomerStreetDetails(map);
     }));
-  }else{
-    // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
-    let googleUpgradeScheduled=false;
-    const scheduleGoogleUpgrade=()=>{
-      if(googleUpgradeScheduled)return;
-      googleUpgradeScheduled=true;
-      setTimeout(()=>{
-        if(!isMapMounted(map))return;
-        loadGoogleMaps().then(ready=>{
-          if(!ready||!isMapMounted(map))return;
-          try{
-            const layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21});
-            map.removeLayer(baseLayer);
-            layer.addTo(map);
-            if(map._customerStreetDetails)map.removeLayer(map._customerStreetDetails);
-            el.dataset.mapProvider='google';
-            layer.on('error',()=>{if(isMapMounted(map)){map.removeLayer(layer);baseLayer.addTo(map);el.dataset.mapProvider='openstreetmap'}});
-          }catch(error){if(isMapMounted(map)&&!map.hasLayer(baseLayer))baseLayer.addTo(map)}
-        });
-      },700);
-    };
-    baseLayer.once('load',scheduleGoogleUpgrade);
-    setTimeout(scheduleGoogleUpgrade,2500);
   }
+  // Keep the street map visible until Google imagery has actually loaded.
+  let googleUpgradeScheduled=false;
+  const scheduleGoogleUpgrade=()=>{
+    if(googleUpgradeScheduled)return;
+    googleUpgradeScheduled=true;
+    setTimeout(async()=>{
+      if(!isMapMounted(map)||!await loadGoogleMaps()||!isMapMounted(map))return;
+      let layer;
+      try{layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21})}catch{return}
+      const fallback=()=>{
+        clearTimeout(timeout);
+        if(!isMapMounted(map))return;
+        layer.off('tileload',activate);
+        if(!map.hasLayer(baseLayer))baseLayer.addTo(map);
+        layer.remove();
+        el.dataset.mapProvider='openstreetmap';
+        if(localPlaces&&!map.hasLayer(localPlaces.labels)){
+          localPlaces.labels.addTo(map);
+          localPlaces.update();
+          map.attributionControl?.addAttribution(localPlaces.source);
+        }
+        if(customerMap){
+          if(map._customerStreetDetails)map._customerStreetDetails.addTo(map);
+          else showCustomerStreetDetails(map);
+        }
+      };
+      const activate=()=>{
+        clearTimeout(timeout);
+        if(!isMapMounted(map))return;
+        el.dataset.mapProvider='google';
+        baseLayer.remove();
+        map._customerStreetDetails?.remove();
+        if(localPlaces){
+          localPlaces.labels.remove();
+          map.attributionControl?.removeAttribution(localPlaces.source);
+        }
+      };
+      const timeout=setTimeout(fallback,8000);
+      layer.once('tileload',activate);
+      layer.once('error',fallback);
+      map.once('unload',()=>clearTimeout(timeout));
+      try{layer.addTo(map)}catch{fallback()}
+    },700);
+  };
+  baseLayer.once('load',scheduleGoogleUpgrade);
+  setTimeout(scheduleGoogleUpgrade,2500);
   const external=L.control({position:'bottomright'});
   external.onAdd=()=>{
     const link=L.DomUtil.create('a','map-google-open');link.textContent='فتح في خرائط Google ↗';link.target='_blank';link.rel='noopener';
