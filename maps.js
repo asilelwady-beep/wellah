@@ -23,8 +23,9 @@ function closeExpandedMap(){
   const el=document.querySelector('.map.map-expanded');
   if(!el)return;
   if(el._searchPanel){
-    const {panel,form,results}=el._searchPanel;
+    const {panel,form,results,categories}=el._searchPanel;
     el.before(form);
+    if(categories)el.before(categories);
     el.after(results);
     panel.remove();
     el._searchPanel=null;
@@ -44,6 +45,7 @@ function expandMap(map){
     const pickup=el.id==='pickup-map';
     const form=document.querySelector(pickup?'.map-search:has(#pickup-map-search)':'.map-search:has(#map-search)');
     const results=document.getElementById(pickup?'pickup-map-search-results':'map-search-results');
+    const categories=el.previousElementSibling?.matches('.map-nearby-categories')?el.previousElementSibling:null;
     if(form&&results){
       const panel=document.createElement('section');
       panel.className='map-search-panel';
@@ -57,11 +59,13 @@ function expandMap(map){
       done.className='map-panel-done';
       done.textContent='تأكيد الدبوس والعودة';
       done.addEventListener('click',closeExpandedMap);
-      panel.append(title,hint,form,results,done);
+      panel.append(title,hint,form);
+      if(categories)panel.append(categories);
+      panel.append(results,done);
       L.DomEvent.disableClickPropagation(panel);
       L.DomEvent.disableScrollPropagation(panel);
       el.append(panel);
-      el._searchPanel={panel,form,results};
+      el._searchPanel={panel,form,results,categories};
     }
   }
   const refresh=()=>{if(isMapMounted(map))map.invalidateSize({pan:false})};
@@ -91,6 +95,89 @@ function parseMapCoordinates(raw){
   const at=url.href.match(/@(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
   return at?validMapPoint(at[1],at[2]):null;
 }
+function addMapSearchResults(results,status,places,setPoint,query){
+  status.textContent='اختار المكان الصحيح من النتائج:';
+  for(const place of places){
+    const point=validMapPoint(place.lat,place.lon);
+    if(!point)continue;
+    const name=place.label||query;
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='map-place-result';
+    const icon=document.createElement('span');icon.className='map-place-icon';icon.textContent='📍';
+    const label=document.createElement('span');label.textContent=name;
+    if(place.address){
+      const address=document.createElement('small');
+      address.textContent=place.address;
+      label.append(document.createElement('br'),address);
+    }
+    button.append(icon,label);
+    button.addEventListener('click',()=>{
+      setPoint(point.lat,point.lon,[name,place.address].filter(Boolean).join('، '));
+      status.textContent='تم اختيار '+name+' — راجع الدبوس عند مدخل المكان قبل حساب السعر.';
+      for(const item of results.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item===button));
+    });
+    results.appendChild(button);
+  }
+}
+function addGooglePlaceSearch(results,query){
+  const link=document.createElement('a');
+  link.className='map-place-result';
+  link.textContent='ابحث عن المكان في Google Maps ↗';
+  const url=new URL('https://www.google.com/maps/search/');
+  url.searchParams.set('api','1');
+  url.searchParams.set('query',query);
+  link.href=url.href;
+  link.target='_blank';
+  link.rel='noopener';
+  const hint=document.createElement('p');
+  hint.textContent='لو لقيت المكان، انسخ رابط المشاركة والصقه في البحث هنا.';
+  results.append(link,hint);
+}
+const nearbyPlaceLabels={cafe:'كافيهات',food:'مطاعم',shops:'سوبر ماركت',landmarks:'معالم وخدمات'};
+window.searchNearbyMapPlaces=async(mode,category)=>{
+  const pickup=mode==='pickup';
+  const map=mapViews.find(m=>m.getContainer().id===(pickup?'pickup-map':'customer-map'));
+  const results=document.getElementById(pickup?'pickup-map-search-results':'map-search-results');
+  const setPoint=pickup?window.setCustomerPickupPoint:window.setCustomerMapPoint;
+  if(!map||!results||!setPoint||!nearbyPlaceLabels[category])return;
+  if(map._nearbyPlaceLayer){map.removeLayer(map._nearbyPlaceLayer);map._nearbyPlaceLayer=null}
+  const center=map.getCenter();
+  const googleQuery=nearbyPlaceLabels[category]+' بالقرب من '+center.lat+','+center.lng;
+  const status=document.createElement('p');
+  status.textContent='جارٍ تحميل الأماكن حوالين منتصف الخريطة…';
+  results.replaceChildren(status);
+  try{
+    const params=new URLSearchParams({category,lat:center.lat,lon:center.lng});
+    const response=await (window.appFetchWithTimeout||fetch)('/api/map-nearby?'+params,{},11000);
+    const data=await response.json();
+    if(!status.isConnected)return;
+    if(!response.ok)throw Error(data.error);
+    if(data.results?.length){
+      const select=(lat,lon,label)=>{
+        if(map._nearbyPlaceLayer){map.removeLayer(map._nearbyPlaceLayer);map._nearbyPlaceLayer=null}
+        setPoint(lat,lon,label);
+      };
+      addMapSearchResults(results,status,data.results,select,'');
+      if(isMapMounted(map)){
+        map._nearbyPlaceLayer=L.layerGroup().addTo(map);
+        for(const place of data.results){
+          const coords=validMapPoint(place.lat,place.lon);
+          if(!coords)continue;
+          const name=document.createElement('span');
+          name.textContent=place.label;
+          L.circleMarker([coords.lat,coords.lon],{radius:7,color:'#fff',weight:2,fillColor:'#6538ad',fillOpacity:1,bubblingMouseEvents:false})
+            .addTo(map._nearbyPlaceLayer).bindTooltip(name).on('click',()=>select(coords.lat,coords.lon,[place.label,place.address].filter(Boolean).join('، ')));
+        }
+      }
+    }else status.textContent='مفيش أماكن مسجلة من النوع ده حوالين منتصف الخريطة.';
+  }catch(error){
+    if(!status.isConnected)return;
+    status.textContent=error.message||'تعذر تحميل الأماكن القريبة.';
+  }
+  if(status.isConnected)addGooglePlaceSearch(results,googleQuery);
+};
+
 async function searchMapAddress(mode='destination'){
   const pickup=mode==='pickup';
   const input=document.getElementById(pickup?'pickup-map-search':'map-search'),results=document.getElementById(pickup?'pickup-map-search-results':'map-search-results');
@@ -102,6 +189,8 @@ async function searchMapAddress(mode='destination'){
   if(!query){status.textContent='اكتب اسم مكان أو شارع، أو الصق رابط لوكيشن';return}
   let point=parseMapCoordinates(query);
   if(point){setPoint(point.lat,point.lon,'المكان من رابط اللوكيشن');status.textContent='تم تحديد المكان من اللوكيشن. راجع العلامة على الخريطة.';return}
+  const venueMap=mapViews.find(m=>m.getContainer().id===(pickup?'pickup-map':'customer-map'));
+  if(venueMap?._nearbyPlaceLayer){venueMap.removeLayer(venueMap._nearbyPlaceLayer);venueMap._nearbyPlaceLayer=null}
   let address=query;
   if(/^https?:\/\//i.test(query)){
     status.textContent='جارٍ قراءة رابط اللوكيشن…';
@@ -119,24 +208,15 @@ async function searchMapAddress(mode='destination'){
   try{
     const response=await (window.appFetchWithTimeout||fetch)('/api/geocode?q='+encodeURIComponent(query),{},10000);
     const data=await response.json();if(!response.ok)throw Error(data.error||'تعذر البحث');
+    if(!status.isConnected)return;
     const places=data.results||[];
-    if(!places.length){status.textContent='لم أجد نتيجة مؤكدة. جرّب اسم المكان مع القرية، أو الصق رابط Google Maps.';return}
-    status.textContent='اختار المكان الصحيح من النتائج:';
-    for(const place of places.slice(0,5)){
-      const button=document.createElement('button');
-      button.type='button';
-      button.className='map-place-result';
-      const icon=document.createElement('span');icon.className='map-place-icon';icon.textContent='📍';
-      const label=document.createElement('span');label.textContent=place.label||address;
-      button.append(icon,label);
-      button.addEventListener('click',()=>{
-        setPoint(place.lat,place.lon,place.label||address);
-        status.textContent='تم اختيار '+(place.label||address)+' — تأكد أن العلامة على مدخل المكان الصحيح قبل حساب السعر.';
-        for(const item of results.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item===button));
-      });
-      results.appendChild(button);
-    }
-  }catch(error){status.textContent=error.message||'تعذر البحث؛ حدد النقطة على الخريطة'}
+    if(places.length)addMapSearchResults(results,status,places.slice(0,8),setPoint,address);
+    else status.textContent='المكان مش ظاهر في نتائج الخريطة. جرّب اسم المكان مع القرية.';
+  }catch(error){
+    if(!status.isConnected)return;
+    status.textContent=error.message||'تعذر البحث؛ حدد النقطة على الخريطة';
+  }
+  if(status.isConnected)addGooglePlaceSearch(results,query+(query.includes('البدرشين')?'':' البدرشين الجيزة'));
 }
 window.searchCustomerMapAddress=()=>searchMapAddress('destination');
 window.searchPickupMapAddress=()=>searchMapAddress('pickup');
