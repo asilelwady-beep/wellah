@@ -294,11 +294,18 @@ async function showCustomerStreetDetails(map){
     const landmarkLabel=new renderer.CenteredTextSymbolizer({
       labelProps,font:'600 12px sans-serif',fill:'#075d50',stroke:'#fff',width:3
     });
+    const houseNumberLabel=new renderer.CenteredTextSymbolizer({
+      labelProps:['housenumber'],font:'500 11px sans-serif',fill:'#59534e',stroke:'#fff',width:2
+    });
+    const waterwayLabel=new renderer.LineLabelSymbolizer({
+      labelProps,font:'500 12px sans-serif',fill:'#176287',stroke:'#fff',width:2
+    });
     const usefulLandmarkTypes=new Set([
       'place_of_worship','religious','mosque','church','school','college',
       'hospital','clinic','doctors','pharmacy','station','railway',
       'townhall','police','post','post_office','community_centre','archaeological_site',
-      'historic','monument','museum','attraction'
+      'historic','monument','museum','attraction','bridge','bus','bus_station',
+      'fuel','bank','atm','marketplace','park','university','library'
     ]);
     const isUsefulLandmark=feature=>hasName(feature)&&(
       usefulLandmarkTypes.has(feature.props.class)||usefulLandmarkTypes.has(feature.props.subclass)
@@ -308,13 +315,16 @@ async function showCustomerStreetDetails(map){
       minZoom:13,maxZoom:21,pane:'customerStreetDetails',
       attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       labelRules:[
-        {dataLayer:'place',minzoom:13,maxzoom:17,symbolizer:placeLabel},
+        {dataLayer:'place',minzoom:13,maxzoom:18,symbolizer:placeLabel,filter:(_zoom,feature)=>hasName(feature)},
         {dataLayer:'poi',minzoom:15,symbolizer:landmarkLabel,
           filter:(_zoom,feature)=>isUsefulLandmark(feature)},
         {dataLayer:'transportation_name',minzoom:15,symbolizer:streetLabel,
           filter:(zoom,feature)=>hasName(feature)&&(zoom>=16||isMajorStreet(feature))},
-        {dataLayer:'poi',minzoom:17,symbolizer:landmarkLabel,
-          filter:(_zoom,feature)=>hasName(feature)&&!isUsefulLandmark(feature)}
+        {dataLayer:'poi',minzoom:16,symbolizer:landmarkLabel,
+          filter:(_zoom,feature)=>hasName(feature)&&!isUsefulLandmark(feature)},
+        {dataLayer:'waterway',minzoom:16,symbolizer:waterwayLabel,
+          filter:(_zoom,feature)=>hasName(feature)},
+        {dataLayer:'housenumber',minzoom:19,symbolizer:houseNumberLabel}
       ]
     });
     layer.addTo(map);
