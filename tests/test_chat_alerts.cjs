@@ -7,6 +7,7 @@ const ctx=vm.createContext({state:{user:{id:11},orders:[order]},token:'test',tab
   $:id=>elements.get(id),document:{visibilityState:'visible',createElement:()=>({setAttribute(){},remove(){elements.delete(this.id);}}),
     body:{append(el){elements.set(el.id,el);}}},
   playMessageTone(){tones++;},chatAPI:async request=>{assert.equal(request.mode,'read');assert.equal(request.through,15);reads++;return {unread_count:0};}});
+vm.runInContext(html.split('\n').find(line=>line.startsWith('function displayOrderNumber(')),ctx);
 vm.runInContext(html.slice(html.indexOf('function drawChatNotifications('),html.indexOf('let pushBoundSession')),ctx);
 (async()=>{
   const incoming={unread_count:1,latest_incoming:15};
