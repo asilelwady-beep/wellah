@@ -35,7 +35,7 @@ public class DriverLocationService extends Service {
     public static final String EXTRA_TOKEN = "driver_token";
     public static final String EXTRA_BASE_URL = "api_base_url";
     private static final String CHANNEL_ID = "wallaha_driver_location";
-    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v6_";
+    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v7_";
     private static volatile boolean running;
 
     static boolean isRunning() { return running; }
@@ -101,8 +101,7 @@ public class DriverLocationService extends Service {
             NotificationChannel orders = new NotificationChannel(id, "طلبات الطيار · " + toneLabel(tone),
                 NotificationManager.IMPORTANCE_HIGH);
             orders.setDescription("تنبيه الطيار عند إسناد طلب جديد أثناء الشيفت");
-            orders.enableVibration(true);
-            orders.setVibrationPattern(new long[]{0, 180, 120, 180});
+            orders.enableVibration(false);
             orders.setSound(sound, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             manager.createNotificationChannel(orders);
@@ -206,7 +205,7 @@ public class DriverLocationService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setTimeoutAfter(Math.max(1L, offerUntil * 1000L - System.currentTimeMillis()));
         } else {
-            builder.setSound(sound).setVibrate(new long[]{0, 180, 120, 180});
+            builder.setSound(sound);
         }
         if (running) {
             manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
