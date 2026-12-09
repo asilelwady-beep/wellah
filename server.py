@@ -3691,7 +3691,9 @@ class Handler(BaseHTTPRequestHandler):
                     if prescription_only: db.execute('UPDATE orders SET prescription_only=1,total=0,delivery_fee=0,quote_accepted=0 WHERE id=?',(oid,))
                     if km_quote:
                         db.execute('UPDATE orders SET route_km=?,km_rate=?,km_base_km=?,km_base_fee=? WHERE id=?',(km_quote['km'],km_quote['rate'],km_quote['base_km'],km_quote['base_fee'],oid))
-                        if kind in ('delivery','ride'): db.execute("UPDATE orders SET status=?,quote_accepted=1 WHERE id=?",('new' if payment=='cash' else 'payment_review',oid))
+                        if kind in ('delivery','ride'):
+                            status = 'new' if payment == 'cash' else 'payment_review'
+                            db.execute("UPDATE orders SET status=?,quote_accepted=1 WHERE id=?", (status, oid))
                         log(db,oid,f"رسوم الطريق: {km_quote['km']} كم، {km_quote.get('vehicle','توصيل')} = {fee} ج")
                     if parcel:
                         db.execute('UPDATE orders SET shipment_type=?,shipment_other=?,sender_name=?,sender_phone=?,recipient_name=?,recipient_phone=? WHERE id=?',tuple(parcel[key] for key in ('shipment_type','shipment_other','sender_name','sender_phone','recipient_name','recipient_phone'))+(oid,))
@@ -3700,7 +3702,7 @@ class Handler(BaseHTTPRequestHandler):
                         if catalog_order or not (kind=='products' and shop_anywhere): db.execute("UPDATE products SET stock=stock-? WHERE id=?", (qty / weight_basis(p) if sold_by_weight(p) else qty, p["id"]))
                         db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount) VALUES (?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else qty / weight_basis(p) if sold_by_weight(p) else qty, requested_amount))
                     log(db, oid, "أنشأ العميل الطلب")
-                    if status=='new' or (km_quote and kind=='delivery' and payment=='cash'): assign(db,oid)
+                    if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
                     db.commit()
                     return self.respond({'ok':True,'id':oid,'order_number':order_number,'status':saved['status'],'total':saved['total'],'payment_status':saved['payment_status'],'driver_id':saved['driver_id']})
