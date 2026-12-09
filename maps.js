@@ -367,7 +367,7 @@ function showLocalCustomerMapPlaces(map){
   const update=()=>{
     labels.clearLayers();
     const zoom=map.getZoom();
-    if(zoom<14)return;
+    if(zoom<14||!map.hasLayer(labels))return;
     const bounds=map.getBounds();
     for(const [name,lat,lon,minZoom=14] of localCustomerMapPlaces){
       const position=[lat,lon];
@@ -380,6 +380,7 @@ function showLocalCustomerMapPlaces(map){
   map.attributionControl?.addAttribution(source);
   map.on('moveend',update);
   update();
+  return {labels, source, update};
 }
 
 function baseMap(id,zoom=13){
@@ -395,40 +396,63 @@ function baseMap(id,zoom=13){
   const customerMap=['customer-map','pickup-map','tracking-map'].includes(id)||(tab==='customer'&&id==='trip-map');
   baseLayer.addTo(map);
   el.dataset.mapProvider='openstreetmap';
+  const localPlaces=customerMap?showLocalCustomerMapPlaces(map):null;
   if(customerMap){
-    showLocalCustomerMapPlaces(map);
     map.whenReady(()=>requestAnimationFrame(()=>{
       if(isMapMounted(map))showCustomerStreetDetails(map);
     }));
-  }else{
-    // Let the first OpenStreetMap tiles render before loading the heavier Google layer.
-    let googleUpgradeScheduled=false;
-    const scheduleGoogleUpgrade=()=>{
-      if(googleUpgradeScheduled)return;
-      googleUpgradeScheduled=true;
-      setTimeout(()=>{
-        if(!isMapMounted(map))return;
-        loadGoogleMaps().then(ready=>{
-          if(!ready||!isMapMounted(map))return;
-          try{
-            const layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21});
-            map.removeLayer(baseLayer);
-            layer.addTo(map);
-            if(map._customerStreetDetails)map.removeLayer(map._customerStreetDetails);
-            el.dataset.mapProvider='google';
-            layer.on('error',()=>{if(isMapMounted(map)){map.removeLayer(layer);baseLayer.addTo(map);el.dataset.mapProvider='openstreetmap'}});
-          }catch(error){if(isMapMounted(map)&&!map.hasLayer(baseLayer))baseLayer.addTo(map)}
-        });
-      },700);
-    };
-    baseLayer.once('load',scheduleGoogleUpgrade);
-    setTimeout(scheduleGoogleUpgrade,2500);
   }
+  // Keep the street map visible until Google imagery has actually loaded.
+  let googleUpgradeScheduled=false;
+  const scheduleGoogleUpgrade=()=>{
+    if(googleUpgradeScheduled)return;
+    googleUpgradeScheduled=true;
+    setTimeout(async()=>{
+      if(!isMapMounted(map)||!await loadGoogleMaps()||!isMapMounted(map))return;
+      let layer;
+      try{layer=L.gridLayer.googleMutant({type:'roadmap',maxZoom:21})}catch{return}
+      const fallback=()=>{
+        clearTimeout(timeout);
+        if(!isMapMounted(map))return;
+        layer.off('tileload',activate);
+        if(!map.hasLayer(baseLayer))baseLayer.addTo(map);
+        layer.remove();
+        el.dataset.mapProvider='openstreetmap';
+        if(localPlaces&&!map.hasLayer(localPlaces.labels)){
+          localPlaces.labels.addTo(map);
+          localPlaces.update();
+          map.attributionControl?.addAttribution(localPlaces.source);
+        }
+        if(customerMap){
+          if(map._customerStreetDetails)map._customerStreetDetails.addTo(map);
+          else showCustomerStreetDetails(map);
+        }
+      };
+      const activate=()=>{
+        clearTimeout(timeout);
+        if(!isMapMounted(map))return;
+        el.dataset.mapProvider='google';
+        baseLayer.remove();
+        map._customerStreetDetails?.remove();
+        if(localPlaces){
+          localPlaces.labels.remove();
+          map.attributionControl?.removeAttribution(localPlaces.source);
+        }
+      };
+      const timeout=setTimeout(fallback,8000);
+      layer.once('tileload',activate);
+      layer.once('error',fallback);
+      map.once('unload',()=>clearTimeout(timeout));
+      try{layer.addTo(map)}catch{fallback()}
+    },700);
+  };
+  baseLayer.once('load',scheduleGoogleUpgrade);
+  setTimeout(scheduleGoogleUpgrade,2500);
   const external=L.control({position:'bottomright'});
   external.onAdd=()=>{
     const link=L.DomUtil.create('a','map-google-open');link.textContent='فتح في خرائط Google ↗';link.target='_blank';link.rel='noopener';
     link.setAttribute('aria-label','عرض النقطة في تطبيق خرائط جوجل');
-    const update=()=>{const selected=id==='customer-map'&&chosenPoint?[chosenPoint.latitude,chosenPoint.longitude]:id==='pickup-map'&&chosenPickup?[chosenPickup.latitude,chosenPickup.longitude]:null;const center=map.getCenter();const lat=selected?.[0]??center.lat,lon=selected?.[1]??center.lng;link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lon)};
+    const update=()=>{const selected=id==='customer-map'&&chosenPoint?[chosenPoint.latitude,chosenPoint.longitude]:id==='pickup-map'&&chosenPickup?[chosenPickup.lat,chosenPickup.lon]:null;const center=map.getCenter();const lat=selected?.[0]??center.lat,lon=selected?.[1]??center.lng;link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lon)};
     update();link.addEventListener('click',update);map.on('moveend',update);L.DomEvent.disableClickPropagation(link);return link;
   };
   if(tab==='admin')external.addTo(map);
@@ -621,15 +645,7 @@ async function initMaps(){
     if(map||pickupMap){
       let marker=null;
       let pickupMarker=null;
-      const gpsPreviews = new Map();
-      function clearGpsPreview(map) {
-        const preview = gpsPreviews.get(map);
-        if (!preview) return;
-        map.removeLayer(preview);
-        gpsPreviews.delete(map);
-      }
       const choose=(latlng,mode='destination')=>{
-        clearGpsPreview(mode === 'pickup' ? pickupMap : map);
         if(mode==='pickup'&&pickupMap){
           chosenPickup={lat:latlng.lat,lon:latlng.lng};
           if(pickupMarker)pickupMarker.setLatLng(latlng);
@@ -648,7 +664,6 @@ async function initMaps(){
       window.clearCustomerMapPoint=()=>{
         chosenPoint=null;
         destinationRequest++;
-        clearGpsPreview(map);
         if(marker){map.removeLayer(marker);marker=null}
         const selected=document.getElementById('selected-point');
         if(selected)selected.textContent='اختر نتيجة البحث أو المس الموقع الصحيح على الخريطة';
@@ -704,49 +719,24 @@ async function initMaps(){
         const isCurrent = () => isMapMounted(targetMap) &&
           request === (pickup ? pickupRequest : destinationRequest) &&
           previous === (pickup ? chosenPickup : chosenPoint);
-        clearGpsPreview(targetMap);
         if (label) label.textContent = 'جارٍ تحديد موقعك بدقة…';
         try {
           const position = await getPreciseCustomerLocation();
           if (!isCurrent()) return;
           const pos = {lat: position.coords.latitude, lng: position.coords.longitude};
-          if (position.satelliteGps && !previous && (pickup || kind !== 'delivery')) {
-            choose(pos, target);
-            if (label) label.textContent = '📍 تم تحديد موقعك من GPS · الدقة نحو ' + Math.ceil(position.coords.accuracy) + ' متر';
-            targetMap.flyTo(pos, 19, {duration: 0.7});
-            return;
-          }
-          const preview = L.circle(pos, {
-            radius: position.coords.accuracy, color: '#1686ef', fillOpacity: 0.25,
-            interactive: false
-          }).addTo(targetMap);
-          gpsPreviews.set(targetMap, preview);
-          if (label && (pickup || kind !== 'delivery')) {
-            label.textContent = 'راجع الدائرة الزرقاء. لو مكانك مختلف، المس المكان الصحيح على الخريطة. ';
-            const confirm = document.createElement('button');
-            confirm.type = 'button';
-            confirm.textContent = 'استخدم الموقع ده';
-            confirm.addEventListener('click', () => {
-              if (!isCurrent()) return;
-              choose(pos, target);
-              if (pickup) document.getElementById('pickup').value = 'موقعي الحالي على الخريطة';
-            });
-            label.append(confirm);
-          } else if (label) {
-            label.textContent = 'الدائرة الزرقاء تشير لموقع جهازك. المس مكان التسليم على الخريطة.';
-          }
-          targetMap.flyTo(pos, 18, {duration: 0.7});
+          choose(pos, target);
+          if (label) label.textContent = '📍 تم تحديد موقعك تلقائيًا · الدقة نحو ' + Math.ceil(position.coords.accuracy) + ' متر';
+          targetMap.flyTo(pos, 19, {duration: 0.7});
         } catch (error) {
           if (label && isCurrent()) label.textContent = error.message;
         }
       }
       window.pickCurrentLocation = () => locateCheckoutPoint('destination');
       window.pickupCurrentLocation = () => locateCheckoutPoint('pickup');
-      if (customerView === 'checkout' && !autoCheckoutLocationAttempted) {
+      if (customerView === 'checkout' && !autoCheckoutLocationAttempted &&
+          (kind === 'products' ? map && addressMode === 'gps' : pickupMap)) {
         autoCheckoutLocationAttempted = true;
-        if (kind !== 'products' || addressMode === 'gps') {
-          locateCheckoutPoint(kind === 'products' ? 'destination' : 'pickup', true);
-        }
+        locateCheckoutPoint(kind === 'products' ? 'destination' : 'pickup', true);
       }
     }
     const track=baseMap('tracking-map');
