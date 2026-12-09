@@ -911,8 +911,9 @@ def delivery_points(db,data):
     return points
 
 
-def google_maps_request(url, body, field_mask, *, timeout=12):
-    key = os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip()
+def google_maps_request(url, body, field_mask, *, timeout=12, key=None):
+    if key is None:
+        key = os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip()
     request = Request(url, data=json.dumps(body).encode('utf-8'), headers={
         'Content-Type': 'application/json', 'X-Goog-Api-Key': key,
         'X-Goog-FieldMask': field_mask,
@@ -2085,7 +2086,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({'error':'تعذر تحميل شوارع المنطقة الآن؛ كبّر الخريطة وحدد النقطة يدويًا'},502)
         if path == '/api/geocode':
             query = parse_qs(urlparse(self.path).query).get('q', [''])[0].strip()
-            if len(query) < 3 or len(query) > 150: return self.respond({'error':'اكتب عنوانًا واضحًا داخل البدرشين'},400)
+            if len(query) < 3 or len(query) > 150: return self.respond({'error':'اكتب اسم مكان أو عنوانًا واضحًا'},400)
             normalized_query = normalize_map_search(query)
             if normalized_query in ('متحفميترهينه', 'متحفميترهينهالمفتوح', 'متحفممفيس', 'متحفممفيسالمفتوح', 'mitrahinamuseum', 'memphisopenairmuseum'):
                 # OpenStreetMap way 653703866 provides the museum's mapped center.
@@ -2106,29 +2107,30 @@ class Handler(BaseHTTPRequestHandler):
                     'label':'مركز شرطة البدرشين، مدينة البدراشين، الجيزة — راجع الدبوس عند المدخل',
                 }],'source':'Google Maps place listing'})
             results = []
-            source = 'OpenStreetMap'
             provider_responded = False
-            if os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip():
+            places_key = os.environ.get('WALLAHA_GOOGLE_PLACES_SERVER_KEY', '').strip()
+            places_key = places_key or os.environ.get('WALLAHA_GOOGLE_MAPS_SERVER_KEY', '').strip()
+            if places_key:
                 try:
                     payload=google_maps_request('https://places.googleapis.com/v1/places:searchText', {
                         'textQuery':query, 'languageCode':'ar', 'regionCode':'EG',
                         'pageSize':8,
-                        'locationRestriction': {'rectangle': {
+                        'locationBias': {'rectangle': {
                             'low': {'latitude':29.70,'longitude':31.10},
                             'high': {'latitude':30.02,'longitude':31.50},
                         }},
-                    }, 'places.id,places.displayName,places.formattedAddress,places.location,places.types', timeout=5)
+                    }, 'places.id,places.displayName,places.formattedAddress,places.location', timeout=5, key=places_key)
                     results=[]
                     for place in payload.get('places',[]):
                         location=place.get('location') or {}
                         lat,lon=location.get('latitude'),location.get('longitude')
-                        if not isinstance(lat,(int,float)) or not isinstance(lon,(int,float)) or not (29.70<=lat<=30.02 and 31.10<=lon<=31.50): continue
+                        if not isinstance(lat,(int,float)) or not isinstance(lon,(int,float)) or not (-90<=lat<=90 and -180<=lon<=180): continue
                         title=(place.get('displayName') or {}).get('text','')
                         address=place.get('formattedAddress','')
                         results.append({'lat':lat,'lon':lon,'label':(title+'، '+address).strip('، '),'place_id':place.get('id')})
                     provider_responded = True
                     if results:
-                        source = 'Google Maps'
+                        return self.respond({'results':results,'source':'Google Maps'})
                 except Exception:
                     results = []
             if not results:
@@ -2173,7 +2175,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(cache) > 400:
                     cache.clear()
                 cache[cache_key] = (time.monotonic(), results)
-            return self.respond({'results':results,'source':source})
+            return self.respond({'results':results,'source':'OpenStreetMap'})
         if path == '/api/resolve-map-link':
             link=parse_qs(urlparse(self.path).query).get('url',[''])[0].strip()
             parsed=urlparse(link)
