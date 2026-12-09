@@ -606,7 +606,7 @@ function updateDriverMap(){
     map._driverOverlay.clearLayers();
     map._driverOrderKey=orderKey;
     for(const o of (current?[current]:chosen?[chosen]:active)){
-      const popup='<strong>طلب #'+o.id+'</strong> · '+esc(o.area)+'<br>'+esc(o.address)+'<br><button type="button" onclick="openTrip('+o.id+')">تفاصيل الطلب</button>'+(o.status==='offered'?'<button type="button" onclick="act('+o.id+',&#39;accept_offer&#39;)">قبول</button>':'');
+      const popup='<strong>طلب #'+(o.order_number??o.id)+'</strong> · '+esc(o.area)+'<br>'+esc(o.address)+'<br><button type="button" onclick="openTrip('+o.id+')">تفاصيل الطلب</button>'+(o.status==='offered'?'<button type="button" onclick="act('+o.id+',&#39;accept_offer&#39;)">قبول</button>':'');
       if(o.pickup_lat!=null){point(map,o.pickup_lat,o.pickup_lon,'استلام من '+esc(o.shop_anywhere?o.pickup:o.merchant_name||o.pickup),'#2864c5',map._driverOverlay);positions.push([Number(o.pickup_lat),Number(o.pickup_lon)])}
       if(o.latitude!=null&&o.longitude!=null){point(map,o.latitude,o.longitude,popup,'#e58029',map._driverOverlay);if(current)positions.push([Number(o.latitude),Number(o.longitude)])}
     }
@@ -799,7 +799,7 @@ function refreshAdminLiveMap(fitInitially=false){
     else{marker=point(map,pos[0],pos[1],label,color);if(key.startsWith('driver-')){marker.getPopup().options.autoPan=false;marker.on('mouseover',()=>marker.openPopup())}map._liveMarkers.set(key,marker)}
   };
   for(const m of state.merchants.filter(x=>x.active))update('merchant-'+m.id,m.lat,m.lon,'المحل '+esc(m.name)+' · '+esc(m.address),'#2864c5');
-  for(const o of state.orders.filter(x=>!['cancelled','delivered','returned'].includes(x.status)))update('order-'+o.id,o.latitude,o.longitude,'طلب #'+o.id+' · '+esc(o.area)+' · '+esc(o.address),'#e58029');
+  for(const o of state.orders.filter(x=>!['cancelled','delivered','returned'].includes(x.status)))update('order-'+o.id,o.latitude,o.longitude,'طلب #'+(o.order_number??o.id)+' · '+esc(o.area)+' · '+esc(o.address),'#e58029');
   for(const d of state.drivers)update('driver-'+d.id,d.lat,d.lon,adminDriverMapCard(d),'#087b5b');
   for(const [key,marker] of map._liveMarkers)if(!seen.has(key)){map.removeLayer(marker);map._liveMarkers.delete(key)}
   if(fitInitially)showMapPoints(map,positions);

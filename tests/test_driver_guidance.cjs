@@ -15,6 +15,7 @@ const ctx=vm.createContext({window,L,document:{createElement:()=>dialog,body:{ap
   routes.push({origin,end});assert.match(url,/steps=true/);
   return {ok:true,json:async()=>({code:'Ok',routes:[{duration:300,legs:[{steps:[['depart',[origin,mid]],['turn',[mid,end]],['arrive',[end,end]]].map(([type,coordinates])=>({name:'شارع المحطة',maneuver:{type,modifier:'right'},geometry:{coordinates}}))}]}]})};
 }});
+vm.runInContext(html.split('\n').find(line=>line.startsWith('function displayOrderNumber(')),ctx);
 vm.runInContext(maps,ctx);
 const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude:lon,accuracy:5}});await new Promise(setImmediate)};
 (async()=>{
