@@ -60,6 +60,34 @@ class TripProximityTests(unittest.TestCase):
     def action(self, uid, action):
         self.post(uid,'/api/order/action',{'id':self.oid,'action':action})
 
+    def test_auto_priced_cash_ride_waits_and_dispatches_when_driver_becomes_available(self):
+        order = {
+            'kind': 'ride', 'vehicle': 'موتوسيكل', 'area': server.AREAS[0],
+            'address': 'Test destination', 'latitude': 29.81, 'longitude': 31.25,
+            'pickup': 'Test pickup', 'destination': 'Test destination',
+            'pickup_lat': 29.85, 'pickup_lon': 31.27,
+            'payment': 'cash', 'client_request_id': 'cash-ride-dispatch',
+        }
+        with server.connect() as db:
+            db.execute('DELETE FROM orders WHERE id=?', (self.oid,))
+            db.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)', [
+                ('ride_motorbike_base_km', '3'),
+                ('ride_motorbike_base', '30'),
+                ('ride_motorbike_extra', '5'),
+            ])
+        with patch.object(server, 'fetch_road_km', return_value=3):
+            quote = self.post(self.customer, '/api/delivery-quote', order)
+            order['delivery_quote'] = quote['quote_token']
+            created = self.post(self.customer, '/api/order', order)
+        self.assertEqual(created['status'], 'awaiting_driver')
+        self.assertIsNone(created['driver_id'])
+
+        with server.connect() as db:
+            db.execute('UPDATE drivers SET lat=?,lon=?,location_at=? WHERE id=?',
+                       (29.85, 31.27, server.now(), self.did))
+        offers = self.request(self.driver, '/api/driver/offers')[1]['offers']
+        self.assertEqual([offer['id'] for offer in offers], [created['id']])
+
     def test_notification_tones_are_independent_and_owner_managed(self):
         path = '/api/admin/notification-tones'
         state_path = '/api/state'
