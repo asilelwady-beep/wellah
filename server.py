@@ -3795,6 +3795,16 @@ class Handler(BaseHTTPRequestHandler):
                             if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+86400<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
                             if datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time() and not shift['second_selfie']: raise ValueError('التقط صورة الشيفت الثانية قبل قبول طلب جديد')
                     elif user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
+                    alternate_store = None
+                    if action=='customer_cancel' and 'unavailable_revision' in data:
+                        alternate_store = db.execute('SELECT category FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone()
+                        if not alternate_store:
+                            raise ValueError('قسم المتجر غير متاح')
+                        if o['status']=='cancelled':
+                            return self.respond({'ok':True,'merchant_category':alternate_store['category']})
+                        item = pending_store_item(db,oid)
+                        if not item or item['revision']!=data['unavailable_revision']:
+                            return self.respond({'error':'البلاغ اتحدّث. افتح الطلب مرة تانية.'},409)
                     if action=='store_qr_pickup':
                         handoff=db.execute('SELECT secret,verified_driver_id FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone()
                         scanned=data.get('qr')
@@ -3959,6 +3969,9 @@ class Handler(BaseHTTPRequestHandler):
                         if reason.strip():
                             message+=" · سبب الإلغاء: "+reason.strip()
                         log(db, oid, message)
+                        if alternate_store:
+                            db.commit()
+                            return self.respond({'ok':True,'merchant_category':alternate_store['category']})
                     else: raise ValueError("الإجراء غير متاح في حالة الطلب الحالية")
                 elif path == '/api/admin/driver-announcements':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
