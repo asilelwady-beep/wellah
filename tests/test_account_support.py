@@ -50,11 +50,36 @@ class AccountSupportTests(unittest.TestCase):
         cls.http.shutdown();cls.http.server_close();cls.temp.cleanup()
 
     @classmethod
-    def post(cls,path,data,token=''):
+    def post(cls,path,data,token='', *, accept_terms=True):
+        if accept_terms and path in ('login', 'register'):
+            data = {'terms_version': server.APP_TERMS_VERSION, **data}
         req=Request(cls.base+'/api/'+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json',**({'Authorization':'Bearer '+token} if token else {})})
         try:
             with urlopen(req) as r:return r.status,json.load(r)
         except HTTPError as e:return e.code,json.load(e)
+
+    def test_app_terms_require_explicit_current_consent_and_record_it_once(self):
+        password = 'qa-terms-password-123'
+        data = {'name': 'عميل موافقة', 'phone': '01000000827', 'password': password,
+                'confirm_password': password, 'recovery_answer': 'إجابة الاختبار'}
+        self.assertEqual(self.post('register', data, accept_terms=False)[0], 400)
+        self.assertEqual(self.post('register', {**data, 'terms_version': 'old'})[0], 400)
+        status, account = self.post('register', data)
+        self.assertEqual(status, 200, account)
+        with server.connect() as db:
+            self.assertTrue(server.accepted_app_terms(db, account['id']))
+            driver_id = server.create_user(db, 'طيار موافقة', '01000000828', 'driver', password)
+        credentials = {'phone': '01000000828', 'password': password, 'expected_role': 'driver'}
+        self.assertEqual(self.post('login', credentials, accept_terms=False)[0], 403)
+        self.assertEqual(self.post('login', credentials)[0], 200)
+        self.assertEqual(self.post('login', credentials, accept_terms=False)[0], 200)
+        self.assertEqual(self.post('app-terms/accept', {'terms_version': server.APP_TERMS_VERSION})[0], 403)
+        with server.connect() as db:
+            rows = db.execute('SELECT version, accepted_at FROM app_terms_acceptances WHERE user_id=?',
+                              (driver_id,)).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['version'], server.APP_TERMS_VERSION)
+            self.assertTrue(rows[0]['accepted_at'])
 
     def test_admin_identity_review_blocks_and_restores_driver(self):
         photo='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*60).decode()
