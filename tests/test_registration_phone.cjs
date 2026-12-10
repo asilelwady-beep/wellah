@@ -29,15 +29,16 @@ console.log('Passed masked placeholder, typing, Arabic digits, national and inte
 async function checkPasswordValidation(){
   const values={'reg-name':'عميل اختبار','reg-phone':'+20 01100000001','reg-pass':'abcdefgh',
     'reg-confirm':'abcdefgh','reg-recovery':'إجابة تجريبية'};
-  let errorField='',notice='',requests=0;
+  let termsChecked=false,errorField='',notice='',requests=0;
   function field(id){
-    return {value:values[id],classList:{add(){}},setAttribute(){},addEventListener(){},focus(){errorField=id;},
+    return {value:values[id],checked:id==='register-terms'&&termsChecked,classList:{add(){}},setAttribute(){},addEventListener(){},focus(){errorField=id;},
       closest(){return null;},insertAdjacentElement(position,node){notice=node.textContent;}};
   }
-  const ctx=vm.createContext({$:field,document:{getElementById:()=>true,querySelectorAll:()=>[],
+  const ctx=vm.createContext({$:field,termsVersion:()=> 'test-version',document:{getElementById:()=>true,querySelectorAll:()=>[],
     createElement:()=>({setAttribute(){}})},featureAPI:async(path,data)=>{
       requests++;
       assert.equal(data.phone,'01100000001');
+      assert.equal(data.terms_version,'test-version');
     },alert(){},render(){}});
   vm.runInContext(js.slice(js.indexOf('function clearRegisterError('),js.indexOf('function forgotPassword(')),ctx);
   await ctx.register();
@@ -49,6 +50,10 @@ async function checkPasswordValidation(){
   assert.equal(errorField,'reg-confirm');
   assert.equal(requests,0);
   values['reg-confirm']=values['reg-pass'];
+  await ctx.register();
+  assert.equal(errorField,'register-terms');
+  assert.equal(requests,0);
+  termsChecked=true;
   await ctx.register();
   assert.equal(requests,1);
   console.log('Passed short password, mismatched confirmation and valid registration.');
