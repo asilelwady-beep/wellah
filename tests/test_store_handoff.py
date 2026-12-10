@@ -316,6 +316,36 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertEqual(tuple(db.execute('SELECT status,total FROM orders WHERE id=?',(app.oid,)).fetchone()),('cancelled',0))
             self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?',(alternate,)).fetchone()[0],9)
 
+    def test_buy_from_another_store_cancels_all_items_once(self):
+        app = self.app
+        with server.connect() as db:
+            products = [
+                db.execute("INSERT INTO products(name,category,price,stock,merchant_id) VALUES (?,?,20,0,?)",
+                           (name, 'سوبر ماركت', self.store)).lastrowid
+                for name in ('Missing product', 'Available product')
+            ]
+            items = [
+                db.execute("""INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity)
+                    VALUES (?,?,?,2,20,'قطعة',2)""", (app.oid, pid, f'Product {pid}')).lastrowid
+                for pid in products
+            ]
+            db.execute("UPDATE orders SET total=95,delivery_fee=15,payment='cash' WHERE id=?", (app.oid,))
+        app.post(self.store_user, '/api/store/unavailable', {'id': app.oid, 'item_id': items[0]})
+        change = app.request(app.customer, '/api/state')[1]['orders'][0]['store_unavailable']
+        self.assertFalse(change['last_item'])
+        path = '/api/order/action'
+        data = {'id':app.oid, 'action':'customer_cancel', 'unavailable_revision':change['revision'],
+                'reason':'الصنف غير متوفر · شراء من متجر آخر'}
+        self.assertEqual(app.request(self.other_user, path, data)[0], 403)
+        self.assertEqual(app.request(app.customer, path, {**data, 'unavailable_revision':'stale'})[0], 409)
+        for _ in range(2):
+            self.assertEqual(app.post(app.customer, path, data)['merchant_category'], 'سوبر ماركت')
+        with server.connect() as db:
+            self.assertEqual(db.execute('SELECT status FROM orders WHERE id=?', (app.oid,)).fetchone()[0], 'cancelled')
+            self.assertIsNone(server.pending_store_item(db, app.oid))
+            for pid in products:
+                self.assertEqual(db.execute('SELECT stock FROM products WHERE id=?', (pid,)).fetchone()[0], 2)
+
     def test_preparation_dispatch_and_verified_pickup(self):
         app = self.app
         payload = {'id': app.oid}
