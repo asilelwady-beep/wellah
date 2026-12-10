@@ -32,6 +32,10 @@ from account_support import valid_image, init_features, feature_post, feature_st
 
 ROOT = Path(__file__).parent
 APP_TERMS_VERSION = "2026-12-10-r3"
+# Cached Android screens can still present these published versions.
+PUBLISHED_APP_TERMS_VERSIONS = frozenset((
+    "2026-12-10", "2026-12-10-r2", APP_TERMS_VERSION,
+))
 APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
 DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
@@ -1832,9 +1836,14 @@ def accepted_app_terms(db, user_id):
     ).fetchone())
 
 
-def record_app_terms(db, user_id):
+def submitted_app_terms_version(data):
+    version = data.get('terms_version')
+    return version if isinstance(version, str) and version in PUBLISHED_APP_TERMS_VERSIONS else None
+
+
+def record_app_terms(db, user_id, version):
     db.execute('INSERT OR IGNORE INTO app_terms_acceptances VALUES (?, ?, ?)',
-               (user_id, APP_TERMS_VERSION, now()))
+               (user_id, version, now()))
 
 
 @lru_cache(maxsize=5)
@@ -2503,15 +2512,16 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({'error':'سجّل الدخول بحساب العميل أو الطيار أولًا'},403)
                     if data.get('terms_version') != APP_TERMS_VERSION:
                         raise ValueError('راجع الشروط والأحكام الحالية واضغط موافق')
-                    record_app_terms(db, actor['id'])
+                    record_app_terms(db, actor['id'], APP_TERMS_VERSION)
                     db.commit()
                     return self.respond({'ok':True})
                 if path == '/api/register':
-                    if data.get('terms_version') != APP_TERMS_VERSION:
+                    terms_version = submitted_app_terms_version(data)
+                    if not terms_version:
                         raise ValueError('لازم توافق على الشروط والأحكام قبل إنشاء الحساب')
                     if data.get('challenge_id') or data.get('code'):
                         uid=complete_registration(db,data,create_user)
-                        record_app_terms(db, uid)
+                        record_app_terms(db, uid, terms_version)
                         db.commit()
                         return self.respond({'ok':True,'id':uid})
                     if data.get('password') != data.get('confirm_password'):
@@ -2519,7 +2529,7 @@ class Handler(BaseHTTPRequestHandler):
                     phone=registration_mobile(data.get('phone',''))
                     uid=create_user(db,str(data.get('name','')),phone,'customer',str(data.get('password','')))
                     set_recovery_answer(db,uid,data.get('recovery_answer'))
-                    record_app_terms(db, uid)
+                    record_app_terms(db, uid, terms_version)
                     db.commit()
                     return self.respond({'ok':True,'id':uid})
                 if path in ('/api/login','/api/admin/login'):
@@ -2545,9 +2555,10 @@ class Handler(BaseHTTPRequestHandler):
                             label={'customer':'عميل','driver':'طيار','admin':'مسؤول','merchant':'متجر'}[expected_role]
                             return self.respond({'error':'هذا التطبيق يحتاج حساب '+label+'؛ الحساب الذي أدخلته من نوع مختلف'},403)
                     if u['role'] in ('customer', 'driver') and not accepted_app_terms(db, u['id']):
-                        if data.get('terms_version') != APP_TERMS_VERSION:
-                            return self.respond({'error':'اقرأ الشروط والأحكام وحدد «أنا موافق» لإكمال تسجيل الدخول'},403)
-                        record_app_terms(db, u['id'])
+                        terms_version = submitted_app_terms_version(data)
+                        if not terms_version:
+                            return self.respond({'error':'علّم على مربع «أنا موافق على الشروط والأحكام» لإكمال تسجيل الدخول'},403)
+                        record_app_terms(db, u['id'], terms_version)
                     if u['role']=='admin':
                         security=u['security_hash'] if 'security_hash' in u.keys() else None
                         if not security:

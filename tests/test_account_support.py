@@ -81,6 +81,23 @@ class AccountSupportTests(unittest.TestCase):
             self.assertEqual(rows[0]['version'], server.APP_TERMS_VERSION)
             self.assertTrue(rows[0]['accepted_at'])
 
+    def test_cached_terms_checkbox_allows_driver_email_login(self):
+        password = 'qa-cached-terms-password'
+        email = 'cached-terms@example.test'
+        old_version = '2026-12-10-r2'
+        with server.connect() as db:
+            uid = server.create_user(db, 'طيار نسخة قديمة', '01000000829', 'driver', password)
+            db.execute('UPDATE users SET email=? WHERE id=?', (email, uid))
+        credentials = {'phone': email, 'password': password, 'expected_role': 'driver'}
+        self.assertEqual(self.post('login', credentials, accept_terms=False)[0], 403)
+        status, signed_in = self.post('login', {**credentials, 'terms_version': old_version})
+        self.assertEqual(status, 200, signed_in)
+        self.assertTrue(signed_in['token'])
+        with server.connect() as db:
+            rows = db.execute('SELECT version FROM app_terms_acceptances WHERE user_id=?', (uid,)).fetchall()
+            self.assertEqual([row['version'] for row in rows], [old_version])
+            self.assertFalse(server.accepted_app_terms(db, uid))
+
     def test_admin_identity_review_blocks_and_restores_driver(self):
         photo='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*60).decode()
         with server.connect() as db:
