@@ -31,7 +31,8 @@ from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_
 from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
 
 ROOT = Path(__file__).parent
-APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js'))).hexdigest()[:16]
+APP_TERMS_VERSION = "2026-12-10"
+APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
 DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
 ADMIN_COOKIE_NAME = "__Host-wallah-admin"
@@ -348,6 +349,11 @@ def init():
             if column not in merchant_columns:
                 db.execute(f"ALTER TABLE merchants ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         db.execute('CREATE TABLE IF NOT EXISTS category_deletion_log (id INTEGER PRIMARY KEY,category TEXT NOT NULL,product_count INTEGER NOT NULL,admin_id INTEGER NOT NULL,at TEXT NOT NULL)')
+        db.execute("""CREATE TABLE IF NOT EXISTS app_terms_acceptances (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            version TEXT NOT NULL, accepted_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, version)
+        )""")
         init_features(db)
         init_wallet_controls(db)
         db.execute('CREATE TABLE IF NOT EXISTS staff_members (user_id INTEGER PRIMARY KEY REFERENCES users(id), permissions TEXT NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id))')
@@ -1819,9 +1825,22 @@ def staff_state(view, permissions):
     return view
 
 
+def accepted_app_terms(db, user_id):
+    return bool(db.execute(
+        'SELECT 1 FROM app_terms_acceptances WHERE user_id=? AND version=?',
+        (user_id, APP_TERMS_VERSION),
+    ).fetchone())
+
+
+def record_app_terms(db, user_id):
+    db.execute('INSERT OR IGNORE INTO app_terms_acceptances VALUES (?, ?, ?)',
+               (user_id, APP_TERMS_VERSION, now()))
+
+
 @lru_cache(maxsize=5)
 def app_document(path):
     html = (ROOT / 'index.html').read_text().replace('__WALLAHA_UI_REVISION__', APP_UI_REVISION)
+    html = html.replace('__WALLAHA_TERMS_VERSION__', APP_TERMS_VERSION)
     if path in ('/', '/customer', '/admin'):
         # Ship startup dependencies in one compressed response, including on weak connections.
         for name in ('maps.js', 'features.js'):
@@ -2439,6 +2458,8 @@ class Handler(BaseHTTPRequestHandler):
                     view['notification_tones'] = tones
             else:
                 view['notification_tone'] = tones[user['role']]
+            if user['role'] in ('customer', 'driver'):
+                view['app_terms_accepted'] = accepted_app_terms(db, user['id'])
             if user['role']=='admin' and user['staff_permissions'] is None: view['staff_members']=[dict(r) for r in db.execute("SELECT u.id,u.name,u.username,u.disabled,s.permissions FROM staff_members s JOIN users u ON u.id=s.user_id ORDER BY u.id DESC")]
             if user['role']=='admin' and user['staff_permissions'] is None:
                 view['banner_editor'] = banner_settings(db)
@@ -2477,15 +2498,29 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
                 if feature_post(self, db, path, data, actor, create_user, AREAS, now): return
+                if path == '/api/app-terms/accept':
+                    if not actor or actor['role'] not in ('customer', 'driver'):
+                        return self.respond({'error':'سجّل الدخول بحساب العميل أو الطيار أولًا'},403)
+                    if data.get('terms_version') != APP_TERMS_VERSION:
+                        raise ValueError('راجع الشروط والأحكام الحالية واضغط موافق')
+                    record_app_terms(db, actor['id'])
+                    db.commit()
+                    return self.respond({'ok':True})
                 if path == '/api/register':
+                    if data.get('terms_version') != APP_TERMS_VERSION:
+                        raise ValueError('لازم توافق على الشروط والأحكام قبل إنشاء الحساب')
                     if data.get('challenge_id') or data.get('code'):
                         uid=complete_registration(db,data,create_user)
+                        record_app_terms(db, uid)
+                        db.commit()
                         return self.respond({'ok':True,'id':uid})
                     if data.get('password') != data.get('confirm_password'):
                         raise ValueError('كلمتا المرور غير متطابقتين')
                     phone=registration_mobile(data.get('phone',''))
                     uid=create_user(db,str(data.get('name','')),phone,'customer',str(data.get('password','')))
                     set_recovery_answer(db,uid,data.get('recovery_answer'))
+                    record_app_terms(db, uid)
+                    db.commit()
                     return self.respond({'ok':True,'id':uid})
                 if path in ('/api/login','/api/admin/login'):
                     phone=str(data.get('phone','')).strip()[:64]
@@ -2509,6 +2544,10 @@ class Handler(BaseHTTPRequestHandler):
                         if u['role'] != expected_role:
                             label={'customer':'عميل','driver':'طيار','admin':'مسؤول','merchant':'متجر'}[expected_role]
                             return self.respond({'error':'هذا التطبيق يحتاج حساب '+label+'؛ الحساب الذي أدخلته من نوع مختلف'},403)
+                    if u['role'] in ('customer', 'driver') and not accepted_app_terms(db, u['id']):
+                        if data.get('terms_version') != APP_TERMS_VERSION:
+                            return self.respond({'error':'اقرأ الشروط والأحكام وحدد «أنا موافق» لإكمال تسجيل الدخول'},403)
+                        record_app_terms(db, u['id'])
                     if u['role']=='admin':
                         security=u['security_hash'] if 'security_hash' in u.keys() else None
                         if not security:
