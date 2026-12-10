@@ -729,12 +729,20 @@ byId('sound').onclick=async()=>{
 };
 async function request(path,data){
   const version=sessionVersion;
-  const response=await fetch('/api/'+path,{
-    method:data?'POST':'GET',cache:'no-store',
-    headers:{'Content-Type':'application/json',Authorization:'Bearer '+(savedSession||sessionMarker)},
-    body:data?JSON.stringify(data):undefined
-  });
-  const result=await response.json();
+  const controller=data?null:new AbortController();
+  const timeout=controller?setTimeout(()=>controller.abort(),8000):null;
+  let response,result;
+  try{
+    response=await fetch('/api/'+path,{
+      method:data?'POST':'GET',cache:'no-store',signal:controller?.signal,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+(savedSession||sessionMarker)},
+      body:data?JSON.stringify(data):undefined
+    });
+    result=await response.json();
+  }catch(error){
+    if(controller?.signal.aborted)throw Error('الاتصال اتأخر. هنحاول نحدّث البيانات تاني.');
+    throw error;
+  }finally{clearTimeout(timeout)}
   if(!response.ok){
     if(response.status===401&&version===sessionVersion&&path!=='login'&&path!=='logout'&&path!=='store/orders')clearSession();
     const error=new Error(result.error||'تعذر الاتصال بولعه');
@@ -753,7 +761,7 @@ function clearSession(){
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
   showHistory('delivered');
-  products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
+  productRevision='';products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -863,10 +871,13 @@ async function mutate(button,path,data){
   catch(error){message(error.message)}
   finally{button.disabled=false}
 }
-async function loadProducts(){
-  const session=sessionVersion;
-  const data=await request('store/products');
-  if(sessionState!=='signed-in'||session!==sessionVersion)return;
+let productRevision='',productRequestSequence=0,productPollBusy=false;
+async function loadProducts(conditional=false){
+  const session=sessionVersion, sequence=++productRequestSequence;
+  const query=conditional&&productRevision?'?revision='+encodeURIComponent(productRevision):'';
+  const data=await request('store/products'+query);
+  if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
+  productRevision=data.revision||'';
   const previous=offerSelect.value;
   offerSelect.replaceChildren(new Option('عرض جديد بسعر مستقل','new'),...data.items.filter(product=>
     product.active&&Number(product.stock)>0&&Number(product.price)>0).map(product=>new Option(product.name,product.id)));
@@ -996,9 +1007,21 @@ byId('logout').onclick=async()=>{
   }
   finally{signingOut=false}
 };
-setInterval(()=>{if(!document.hidden)refresh()},5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
-window.addEventListener('online',()=>refresh(true));
+async function pollStoreProducts(){
+  if(productPollBusy||sessionState!=='signed-in'||byId('products-screen').hidden)return;
+  productPollBusy=true;
+  try{await loadProducts(true)}
+  catch{/* The next poll retries without clearing the displayed catalog. */}
+  finally{productPollBusy=false}
+}
+function syncStore(force=false){
+  if(document.hidden)return;
+  void refresh(force);
+  void pollStoreProducts();
+}
+setInterval(syncStore,2500);
+document.addEventListener('visibilitychange',()=>syncStore(true));
+window.addEventListener('online',()=>syncStore(true));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js?v=live-ui-2',{updateViaCache:'none'}).catch(()=>{});
 rememberSession().then(token=>{
   savedSession=typeof token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(token)?token:'';
