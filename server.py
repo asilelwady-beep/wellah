@@ -423,7 +423,6 @@ def init():
         if 'publication_id' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
             db.execute("ALTER TABLE merchant_offers ADD COLUMN publication_id TEXT NOT NULL DEFAULT ''")
         chat_notifications.init_tables(db)
-        init_customer_live_sync(db)
 
         if 'featured' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
             db.execute('ALTER TABLE drivers ADD COLUMN featured INTEGER NOT NULL DEFAULT 0')
@@ -433,6 +432,7 @@ def init():
         for column in ('shipping_discount_cents','order_discount_cents'):
             if column not in user_columns:
                 db.execute('ALTER TABLE users ADD COLUMN '+column+' INTEGER NOT NULL DEFAULT 0')
+        init_customer_live_sync(db)
         for table, columns in [('users', ('shipping_discount_reason', 'order_discount_reason')),
                                ('featured_rewards', ('reason',)), ('orders', ('discount_reason',))]:
             existing = {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}
@@ -1071,26 +1071,26 @@ def welcome_shipping_cents(kind, original_cents, terms):
     return percent_discount_cents(original_cents,terms.get('welcome_shipping_percent',0)) if kind in ('products','delivery') else 0
 
 
-def quote_delivery(db,user_id,data):
-    kind=data.get('kind')
-    vehicle=str(data.get('vehicle',''))
+def delivery_rate(db, kind, vehicle):
     if kind=='ride':
         key=RIDE_RATE_KEYS.get(vehicle)
         if not key or not db.execute('SELECT 1 FROM services WHERE key=? AND active=1',(key,)).fetchone():
             raise ValueError('المركبة غير متاحة')
-        prices={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN (?,?,?)",(key+'_base_km',key+'_base',key+'_extra'))}
-        if not all(prices.get(key+suffix) for suffix in ('_base_km','_base','_extra')):
-            raise ValueError('لم تحدد الإدارة تسعيرة هذه المركبة بعد')
-        base_km=Decimal(prices[key+'_base_km'])
-        base=Decimal(prices[key+'_base'])
-        extra=Decimal(prices[key+'_extra'])
+        keys=(key+'_base_km',key+'_base',key+'_extra')
+        error='لم تحدد الإدارة تسعيرة هذه المركبة بعد'
     else:
-        prices={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN ('delivery_base_km','delivery_base_fee','delivery_extra_rate')")}
-        if not all(prices.get(k) for k in ('delivery_base_km','delivery_base_fee','delivery_extra_rate')):
-            raise ValueError('لم تُفعّل الإدارة تسعير الكيلومتر بعد')
-        base_km=Decimal(prices['delivery_base_km'])
-        base=Decimal(prices['delivery_base_fee'])
-        extra=Decimal(prices['delivery_extra_rate'])
+        keys=('delivery_base_km','delivery_base_fee','delivery_extra_rate')
+        error='لم تُفعّل الإدارة تسعير الكيلومتر بعد'
+    prices={r['key']:r['value'] for r in db.execute('SELECT key,value FROM settings WHERE key IN (?,?,?)',keys)}
+    if not all(prices.get(k) for k in keys):
+        raise ValueError(error)
+    return tuple(Decimal(prices[k]) for k in keys)
+
+
+def quote_delivery(db,user_id,data):
+    kind=data.get('kind')
+    vehicle=str(data.get('vehicle',''))
+    base_km,base,extra=delivery_rate(db,kind,vehicle)
     points=delivery_points(db,data)
     km=road_km(points)
     original_fee=float(calculate_distance_fee(km,base_km,base,extra))
@@ -1127,11 +1127,15 @@ def verify_delivery_quote(db,user_id,data):
         tier_shipping=percent_discount_cents(original_cents,terms['tier_percent']) if terms['tier_scope']=='shipping' else 0
         expected_shipping=min(original_cents,max(fixed_shipping,tier_shipping,welcome_shipping_cents(q['kind'],original_cents,terms)))
         if q['user_id']!=user_id or q['kind']!=data['kind'] or q['expires']<int(time.time()) or q['points']!=delivery_points(db,data) or (q['kind']=='ride' and q.get('vehicle')!=data.get('vehicle')): raise ValueError()
+        if tuple(Decimal(str(q[key])) for key in ('base_km','base_fee','rate')) != delivery_rate(db,q['kind'],q.get('vehicle')):
+            raise ValueError()
+        if q['kind']=='delivery' and float(db.execute("SELECT value FROM settings WHERE key='return_percent'").fetchone()[0])!=q.get('return_percent'):
+            raise ValueError()
         if q.get('customer_shipping_reward_id')!=terms['shipping_reward_id'] or q.get('customer_order_reward_id')!=terms['order_reward_id'] or q.get('customer_shipping_recurring_cents')!=terms['shipping_recurring'] or q.get('customer_order_recurring_cents')!=terms['order_recurring'] or q.get('customer_shipping_discount_cents')!=expected_shipping or q.get('customer_order_discount_cents')!=terms['order_reward_cents']+terms['order_recurring'] or q.get('customer_featured_discount_id')!=(featured['id'] if featured else None) or q.get('customer_featured_discount_cents')!=(int(featured['amount_cents']) if featured else 0) or q.get('customer_tier_threshold')!=terms['tier_threshold'] or q.get('customer_tier_percent')!=terms['tier_percent'] or q.get('customer_tier_scope')!=terms['tier_scope'] or q.get('customer_completed_orders')!=terms['completed_orders'] or q.get('customer_tier_last_reward_orders')!=terms['tier_last_reward_orders']: raise ValueError()
         if 'discount_terms' in q and (q['discount_terms'] != terms or q.get('featured_reason','') != (featured['reason'] if featured else '')):
             raise ValueError()
         return q
-    except (ValueError,KeyError,TypeError):
+    except (ValueError,KeyError,TypeError,InvalidOperation):
         raise ValueError('احسب رسوم التوصيل مجددًا بعد تحديد الموقع؛ عرض السعر غير صالح أو انتهت صلاحيته')
 
 
@@ -1245,7 +1249,7 @@ def assign(db, oid):
     candidates=[d for d in candidates if dispatch_driver_has_fresh_gps(d)]
     origin=dispatch_origin(o,merchant)
     if origin is None:
-        db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?",(oid,))
+        db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=? AND (status<>'awaiting_driver' OR driver_id IS NOT NULL OR offer_until IS NOT NULL)",(oid,))
         if o['status']!='awaiting_driver': log(db,oid,'بانتظار تحديد موقع الاستلام لتوزيع الطلب')
         return
     def distance(d):
@@ -1264,7 +1268,7 @@ def assign(db, oid):
         else:
             log(db, oid, "عُرض الطلب تلقائيًا على أقرب طيار متاح إلى "+("المحل" if o['kind']=='products' and not o['shop_anywhere'] else "مكان المرسل" if o['kind']=='delivery' else "نقطة الاستلام"))
     else:
-        db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?", (oid,))
+        db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=? AND (status<>'awaiting_driver' OR driver_id IS NOT NULL OR offer_until IS NOT NULL)", (oid,))
         if o['status']!='awaiting_driver': log(db, oid, "بانتظار طيار متاح بشيفت نشط وموقع GPS حديث")
 
 
@@ -1383,6 +1387,32 @@ def init_customer_live_sync(db):
         for table in ('categories','merchants','settings','services','area_fees','banner_settings','merchant_offers'):
             extra='' if table in ('banner_settings','merchant_offers') else ',reload_version=version+1'
             db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE customer_live_state SET version=version+1{extra} WHERE id=1; END")
+
+
+    db.execute("""CREATE TABLE IF NOT EXISTS customer_account_revision (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, version INTEGER NOT NULL)""")
+    for table in ('orders', 'events', 'featured_rewards'):
+        for action in ('INSERT', 'UPDATE', 'DELETE'):
+            record = 'OLD' if action == 'DELETE' else 'NEW'
+            user_id = f'{record}.user_id' if table != 'events' else f'(SELECT user_id FROM orders WHERE id={record}.order_id)'
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS customer_account_{table}_{action.lower()}
+                AFTER {action} ON {table} WHEN {user_id} IS NOT NULL BEGIN
+                INSERT INTO customer_account_revision(user_id,version) VALUES ({user_id},1)
+                ON CONFLICT(user_id) DO UPDATE SET version=version+1;
+                END""")
+
+    db.execute("""CREATE TRIGGER IF NOT EXISTS customer_account_discount_update
+        AFTER UPDATE OF shipping_discount_cents,order_discount_cents ON users
+        WHEN NEW.role='customer' AND (NEW.shipping_discount_cents IS NOT OLD.shipping_discount_cents
+            OR NEW.order_discount_cents IS NOT OLD.order_discount_cents) BEGIN
+        INSERT INTO customer_account_revision(user_id,version) VALUES (NEW.id,1)
+        ON CONFLICT(user_id) DO UPDATE SET version=version+1;
+        END""")
+
+
+def customer_account_revision(db, user_id):
+    row = db.execute('SELECT version FROM customer_account_revision WHERE user_id=?', (user_id,)).fetchone()
+    return row['version'] if row else 0
 
 
 def customer_live_delta(db, since):
@@ -1988,6 +2018,11 @@ class Handler(BaseHTTPRequestHandler):
                         FROM merchant_offers o JOIN products p ON p.id=o.product_id
                         WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
                 if path.endswith('/products'):
+                    db.execute('BEGIN')
+                    revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
+                    known = parse_qs(urlparse(self.path).query).get('revision', [''])[0]
+                    if revision == known:
+                        return self.respond({'revision':revision,'unchanged':True})
                     items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
                         p.requires_prescription,p.price_pending,c.active AND NOT c.deleted AS category_active
                         FROM products p LEFT JOIN categories c ON c.name=p.category
@@ -2002,7 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
                                 item['discounted_price']=merchant_product_price(item,discounts)
                         for key in ('merchant_id','category','requires_prescription','price_pending','category_active'):
                             item.pop(key)
-                    return self.respond({'items':items})
+                    return self.respond({'items':items,'revision':revision})
                 db.execute('BEGIN')
                 orders=rows(db,'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
                     d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
@@ -2235,7 +2270,13 @@ class Handler(BaseHTTPRequestHandler):
             if not -1<=since<=9007199254740991:since=-1
             with connect() as db:
                 db.execute('BEGIN')
-                return self.respond(customer_live_delta(db,since))
+                result = customer_live_delta(db, since)
+                if self.headers.get('Authorization'):
+                    user = self.user(db)
+                    if not user or user['role'] != 'customer':
+                        return self.respond({'error':'سجل الدخول بحساب العميل'},401)
+                    result['customer_account_revision'] = customer_account_revision(db, user['id'])
+                return self.respond(result)
         if path == '/api/catalog':
             with connect() as db:
                 params=parse_qs(urlparse(self.path).query)
@@ -2449,6 +2490,7 @@ class Handler(BaseHTTPRequestHandler):
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]))
             if user['role']=='customer':
+                view['customer_account_revision'] = customer_account_revision(db, user['id'])
                 view['banner_offers'] = published_banner_offers(db)
                 view['discount_terms'] = customer_discount_terms(db,user['id'])
                 reward = db.execute("SELECT reason FROM featured_rewards WHERE user_id=? AND kind='discount' AND used_order_id IS NULL ORDER BY id LIMIT 1",(user['id'],)).fetchone()
@@ -3654,6 +3696,8 @@ class Handler(BaseHTTPRequestHandler):
                             requires_prescription |= p['category']=='أدوية' or bool(p['requires_prescription'])
                             subtotal += requested_amount if requested_amount is not None else (p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"]) * qty
                         if not items and not prescription_only: raise ValueError("السلة فارغة")
+                        if 'expected_subtotal_cents' in data and data['expected_subtotal_cents']!=store_item_cents(subtotal):
+                            return self.respond({'error':'سعر السلة اتغير. راجع الأسعار الحالية وأكد الطلب مرة تانية.'},409)
                     prescription=str(data.get('prescription',''))
                     if requires_prescription and not valid_image(prescription,2_500_000): raise ValueError('صورة الوصفة مطلوبة لهذا المنتج')
                     if prescription and not valid_image(prescription,2_500_000): raise ValueError('صورة الوصفة غير صالحة')

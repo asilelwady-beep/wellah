@@ -143,11 +143,17 @@ class StoreHandoffTest(unittest.TestCase):
         path = '/api/store/offers'
         compact = '/api/catalog?customer_catalog=compact'
         first = app.request(app.customer, compact)[1]
+        products_path = '/api/store/products'
+        store_snapshot = app.request(self.store_user, products_path)[1]
+        conditional_path = products_path + '?revision=' + store_snapshot['revision']
+        self.assertTrue(app.request(self.store_user, conditional_path)[1]['unchanged'])
         payload = {'action':'product-discount', 'percent':10, 'merchant_id':self.other_store}
         self.assertEqual(app.request(app.customer, path, payload)[0], 403)
         self.assertEqual(app.request(self.store_user, path, {**payload,'percent':100})[0], 400)
         self.assertEqual(app.request(self.store_user, path, payload), [200, {'product_discount_percent':10}])
         self.assertEqual(app.request(self.other_user, path)[1]['product_discount_percent'], 0)
+        store_after = app.request(self.store_user, conditional_path)[1]
+        self.assertEqual(next(p['discounted_price'] for p in store_after['items'] if p['id']==product_id), 91.13)
         latest = app.request(app.customer, compact + '&customer_catalog_revision=' + first['customer_catalog_revision'])[1]
         self.assertFalse(latest['customer_catalog_unchanged'])
         prices = {p['id']:p['price'] for p in latest['products']}
@@ -178,7 +184,8 @@ class StoreHandoffTest(unittest.TestCase):
         with patch.object(server,'fetch_road_km',return_value=3):
             with server.connect() as db:
                 order['delivery_quote'] = server.quote_delivery(db, app.customer, order)['quote_token']
-            status, result = app.request(app.customer,'/api/order',order)
+            self.assertEqual(app.request(app.customer,'/api/order',{**order,'expected_subtotal_cents':30375})[0],409)
+            status, result = app.request(app.customer,'/api/order',{**order,'expected_subtotal_cents':28351})
         self.assertEqual(status,200,result)
         with server.connect() as db:
             rates = dict(db.execute('SELECT product_id,unit_price FROM order_items WHERE order_id=?',(result['id'],)))

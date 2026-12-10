@@ -7,8 +7,8 @@ function setup(){
  const events={};
  let timer,release,failed=false,refreshes=0,renders=0,calls=0;
  const ctx=vm.createContext({Number,Map,Set,Array,Promise,Date,
-   state:{user:{id:7,role:'customer'},customer_live_revision:10,products:[{id:1,price:20}],draft_catalog:[{id:1,price:20}],banner_offers:[]},
-   tab:'customer',expectedAppRole:'customer',cachedReadOnly:false,cachedCatalogActive:false,previewMode:false,submitting:false,refreshInFlight:null,cart:{1:2},cartBudgets:{},customerView:'home',kind:'products',
+   deliveryQuote:null,state:{user:{id:7,role:'customer'},customer_live_revision:10,products:[{id:1,price:20}],draft_catalog:[{id:1,price:20}],banner_offers:[]},
+   token:'test-session',tab:'customer',expectedAppRole:'customer',cachedReadOnly:false,cachedCatalogActive:false,previewMode:false,submitting:false,refreshInFlight:null,cart:{1:2},cartBudgets:{},customerView:'home',kind:'products',
    document:{visibilityState:'visible',activeElement:{id:'search',value:'سكر'},querySelector:()=>null,addEventListener(key,fn){events[key]=fn}},window:{addEventListener(key,fn){events[key]=fn}},
    setTimeout(fn,ms){timer={fn,ms};return 1},clearTimeout(){},
    fetchJsonWithTimeout:async()=>{calls++;if(failed)throw Error('offline');return new Promise(resolve=>{release=data=>resolve({response:{ok:true},data})})},
@@ -27,6 +27,7 @@ const delta={ui_revision:'new123',changed:true,reload_state:false,customer_live_
  assert.equal(s.calls,1);s.send(delta);await Promise.all([p,showing]);
  assert.equal(s.ctx.state.products[0].price,23);assert.equal(s.ctx.state.banner_offers[0].title,'Live offer');assert.equal(s.ctx.cart[1],2);assert.equal(s.renders,1,'Focused search does not block new data');assert.ok(s.timer.ms<=2000);
  p=s.ctx.pollCustomerLive();s.send({...delta,customer_live_revision:12,products:[],draft_catalog:[]});await p;assert.equal(s.ctx.state.products.length,0,'Removed products leave the catalog');
+ s=setup();s.ctx.state.customer_account_revision=2;p=s.ctx.pollCustomerLive();s.send({changed:false,customer_live_revision:10,customer_account_revision:3});await p;assert.equal(s.refreshes,1,'Order and personalized discount changes refresh even when the catalog is unchanged');
  s=setup();p=s.ctx.pollCustomerLive();const other=s.ctx.pollCustomerLive();assert.equal(s.calls,1);s.send({...delta,reload_state:true});await Promise.all([p,other]);assert.equal(s.refreshes,1);
  s=setup();p=s.ctx.pollCustomerLive();s.ctx.state={...s.ctx.state,customer_live_revision:15};s.send(delta);await p;assert.equal(s.ctx.state.customer_live_revision,15,'Late response cannot overwrite newer refresh');
  s=setup();s.failed=true;await s.ctx.pollCustomerLive();assert.ok(s.timer);s.failed=false;p=s.timer.fn();s.send(delta);await p;assert.equal(s.ctx.state.products[0].price,23,'Reconnect catches up without reopening');
