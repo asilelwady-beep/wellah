@@ -34,6 +34,19 @@ class CustomerLiveSyncTests(unittest.TestCase):
         with server.connect() as db:db.execute('UPDATE products SET deleted=1,active=0,catalog_preview=0 WHERE id=?',(self.pid,))
         removed=self.get('/api/customer-sync?since='+str(version))
         self.assertEqual(removed['changed_product_ids'],[self.pid]);self.assertEqual(removed['products'],[]);self.assertEqual(removed['draft_catalog'],[])
+    def test_private_order_and_discount_changes_do_not_invalidate_public_catalog(self):
+        state=self.get('/api/state?customer_catalog=compact')
+        url='/api/customer-sync?since='+str(state['customer_live_revision'])
+        revision=state['customer_account_revision']
+        with server.connect() as db:
+            db.execute("UPDATE users SET shipping_discount_cents=600 WHERE id=?",(self.app.customer,))
+            server.log(db,self.app.oid,'حالة الطلب تغيّرت')
+        delta=self.get(url)
+        self.assertFalse(delta['changed'])
+        self.assertGreater(delta['customer_account_revision'],revision)
+        self.assertNotIn('customer_account_revision',self.app.request(0,url)[1])
+        self.assertEqual(self.app.request(self.app.owner,url)[0],401)
+
     def test_metadata_changes_require_refresh_and_rollback_is_not_published(self):
         initial=self.get('/api/state?customer_catalog=compact');version=initial['customer_live_revision']
         with server.connect() as db:
