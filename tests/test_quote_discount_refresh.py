@@ -24,3 +24,8 @@ class QuoteDiscountRefreshTests(unittest.TestCase):
     db.execute("INSERT INTO featured_rewards(user_id,kind,amount_cents,created_at) VALUES(?,'customer_shipping',1000,?)",(uid,server.now()))
     self.assertEqual(server.quote_delivery(db,uid,data)['fee'],20)
     self.assertEqual(road.call_count,1)
+    prior_price=server.quote_delivery(db,uid,data)
+    db.execute("UPDATE settings SET value='35' WHERE key='delivery_base_fee'")
+    with self.assertRaises(ValueError):server.verify_delivery_quote(db,uid,{**data,'delivery_quote':prior_price['quote_token']})
+    self.assertEqual(server.quote_delivery(db,uid,data)['original_fee'],35)
+    self.assertEqual(road.call_count,1)
