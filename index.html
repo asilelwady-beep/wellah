@@ -1638,20 +1638,17 @@ let driverOfferReminder=null;
 function activeDriverOffers(){
   return state&&token&&tab==='driver'?offeredNow():[];
 }
-function nativeDriverHandlesOfferSound(){
-  return window.WallahaNative?.handlesRepeatingOrderAlerts?.()===true;
-}
 function repeatDriverOfferSound(){
-  if(!activeDriverOffers().length){
+  if(window.WallahaNative||!activeDriverOffers().length){
     clearInterval(driverOfferReminder);
     driverOfferReminder=null;
     return;
   }
-  if(nativeDriverHandlesOfferSound())return;
-  if(window.WallahaNative&&document.visibilityState!=='visible')return;
   playDriverAlarm();
 }
 function checkDriverOffers(){
+  // The Android service plays offer notifications, including on older app versions.
+  if(window.WallahaNative)return;
   const account=state.user.id;
   if(driverOfferAccount!==account){
     driverOfferAccount=account;
@@ -1660,8 +1657,7 @@ function checkDriverOffers(){
   }
   const active=activeDriverOffers();
   const fresh=active.filter(o=>!heardDriverOffers.has(o.id+':'+o.offer_until));
-  const sounded=fresh.length&&!nativeDriverHandlesOfferSound()&&
-    (!window.WallahaNative||document.visibilityState==='visible')&&playDriverAlarm();
+  const sounded=fresh.length&&playDriverAlarm();
   for(const o of fresh){
     heardDriverOffers.add(o.id+':'+o.offer_until);
     notifyNewOrder(o.id,'driver',sounded||localStorage.getItem('wallaha_sound_muted')==='1');
