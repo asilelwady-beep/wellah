@@ -15,6 +15,7 @@ let merchantEditorDraft=null;
 let merchantMapView=null;
 let trackingOrderId=null;
 const mapCenter=[29.8513,31.2744];
+window.pickCurrentLocation=()=>alert('الخريطة لم تُحمّل بعد. تحقق من الاتصال ثم حدّث الصفحة.');
 window.selectMapPinMode=()=>alert('الخريطة لم تُحمّل بعد. تحقق من الاتصال ثم حدّث الصفحة.');
 
 function isMapMounted(map){return !!map&&mapViews.includes(map)&&map.getContainer().isConnected&&!!map._mapPane}
@@ -22,9 +23,8 @@ function closeExpandedMap(){
   const el=document.querySelector('.map.map-expanded');
   if(!el)return;
   if(el._searchPanel){
-    const {panel,form,googleLink,results}=el._searchPanel;
+    const {panel,form,results}=el._searchPanel;
     el.before(form);
-    if(googleLink)el.before(googleLink);
     el.after(results);
     panel.remove();
     el._searchPanel=null;
@@ -57,14 +57,11 @@ function expandMap(map){
       done.className='map-panel-done';
       done.textContent='تأكيد الدبوس والعودة';
       done.addEventListener('click',closeExpandedMap);
-      const googleLink=document.getElementById(pickup?'pickup-map-google':'destination-map-google');
-      panel.append(title,hint,form);
-      if(googleLink)panel.append(googleLink);
-      panel.append(results,done);
+      panel.append(title,hint,form,results,done);
       L.DomEvent.disableClickPropagation(panel);
       L.DomEvent.disableScrollPropagation(panel);
       el.append(panel);
-      el._searchPanel={panel,form,googleLink,results};
+      el._searchPanel={panel,form,results};
     }
   }
   const refresh=()=>{if(isMapMounted(map))map.invalidateSize({pan:false})};
@@ -72,16 +69,6 @@ function expandMap(map){
   setTimeout(refresh,250);
   setTimeout(refresh,650);
 }
-const googleMapsPickerUrl='https://www.google.com/maps/@?api=1&map_action=map';
-
-function checkoutGoogleMapsLink(mode){
-  const target=globalThis.WallahaNative?'_self':'_blank';
-  return `<div id="${mode}-map-google">
-    <a href="${googleMapsPickerUrl}" target="${target}" rel="noopener">📍 حدد الموقع في Google Maps ↗</a>
-    <p class="map-legend">في Google Maps اختار الدبوس واضغط «مشاركة» ثم «نسخ الرابط». ارجع لولعة والصق الرابط في خانة البحث.</p>
-  </div>`;
-}
-
 function validMapPoint(lat,lon){
   lat=Number(lat);lon=Number(lon);
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180?{lat,lon}:null;
@@ -101,8 +88,8 @@ function parseMapCoordinates(raw){
   }
   const mlat=url.searchParams.get('mlat'),mlon=url.searchParams.get('mlon');
   if(mlat&&mlon)return validMapPoint(mlat,mlon);
-  // A Google Maps URL can contain the viewport center without a selected pin.
-  return null;
+  const at=url.href.match(/@(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  return at?validMapPoint(at[1],at[2]):null;
 }
 async function searchMapAddress(mode='destination'){
   const pickup=mode==='pickup';
@@ -115,18 +102,14 @@ async function searchMapAddress(mode='destination'){
   if(!query){status.textContent='اكتب اسم مكان أو شارع، أو الصق رابط لوكيشن';return}
   let point=parseMapCoordinates(query);
   if(point){setPoint(point.lat,point.lon,'المكان من رابط اللوكيشن');status.textContent='تم تحديد المكان من اللوكيشن. راجع العلامة على الخريطة.';return}
-  const address=query;
-  const link=query.match(/https?:\/\/[^\s<>]+/i)?.[0];
-  if(link){
-    const previousPoint=pickup?chosenPickup:chosenPoint;
+  let address=query;
+  if(/^https?:\/\//i.test(query)){
     status.textContent='جارٍ قراءة رابط اللوكيشن…';
     try{
-      const response=await (window.appFetchWithTimeout||fetch)('/api/resolve-map-link?url='+encodeURIComponent(link),{},10000);
+      const response=await (window.appFetchWithTimeout||fetch)('/api/resolve-map-link?url='+encodeURIComponent(query),{},10000);
       const data=await response.json();if(!response.ok)throw Error(data.error||'تعذر قراءة الرابط');
-      if(!status.isConnected||input.value.trim()!==query||
-          previousPoint!==(pickup?chosenPickup:chosenPoint))return;
       point=parseMapCoordinates(data.url);
-      if(!point)throw Error('اختار دبوس في Google Maps واضغط مشاركة ثم نسخ الرابط. الرابط الحالي لا يحتوي على نقطة محددة.');
+      if(!point)throw Error('الرابط لا يحتوي نقطة دقيقة؛ افتحه وانسخ رابط المكان أو حدد العلامة على الخريطة');
       setPoint(point.lat,point.lon,'المكان من رابط اللوكيشن');
       status.textContent='تم تحديد المكان من اللوكيشن. راجع العلامة على الخريطة.';
     }catch(error){status.textContent=error.message}
@@ -474,8 +457,8 @@ function baseMap(id,zoom=13){
   };
   if(tab==='admin')external.addTo(map);
   const locate=L.control({position:'topleft'});
-  locate.onAdd=()=>{const button=L.DomUtil.create('button','map-locate');button.type='button';button.title='اعرض موقعي الحالي';button.setAttribute('aria-label',button.title);button.textContent='⌖';L.DomEvent.disableClickPropagation(button);L.DomEvent.on(button,'click',()=>showMyLocationOnMap(id));return button};
-  if(id!=='customer-map'&&id!=='pickup-map')locate.addTo(map);
+  locate.onAdd=()=>{const button=L.DomUtil.create('button','map-locate');button.type='button';button.title=id==='pickup-map'&&kind==='delivery'?'حدد مكان المرسل من موقعي الحالي':id==='customer-map'&&kind==='delivery'?'اعرض موقعي لمساعدتك في تحديد مكان المستلم':'اعرض موقعي الحالي';button.setAttribute('aria-label',button.title);button.textContent='⌖';L.DomEvent.disableClickPropagation(button);L.DomEvent.on(button,'click',()=>{if(id==='pickup-map'&&typeof window.pickupCurrentLocation==='function')window.pickupCurrentLocation();else if(id==='customer-map'&&typeof window.pickCurrentLocation==='function')window.pickCurrentLocation();else showMyLocationOnMap(id)});return button};
+  locate.addTo(map);
   const expand=L.control({position:'topright'});
   expand.onAdd=()=>{const button=L.DomUtil.create('button','map-expand');button.type='button';button.title='تكبير الخريطة';button.setAttribute('aria-label','تكبير الخريطة');button.textContent='⛶';L.DomEvent.disableClickPropagation(button);L.DomEvent.on(button,'click',()=>{if(el.classList.contains('map-expanded'))closeExpandedMap();else expandMap(map)});return button};
   expand.addTo(map);
@@ -726,11 +709,11 @@ async function initMaps(){
       if(chosenPickup&&isMapMounted(pickupMap))pickupMap.setView([chosenPickup.lat,chosenPickup.lon],18);
       let destinationRequest = 0;
       let pickupRequest = 0;
-      async function locateCheckoutPoint(target) {
+      async function locateCheckoutPoint(target, automatic = false) {
         const pickup = target === 'pickup';
         const targetMap = pickup ? pickupMap : map;
         const previous = pickup ? chosenPickup : chosenPoint;
-        if (!targetMap) return;
+        if (!targetMap || (automatic && previous)) return;
         const request = pickup ? ++pickupRequest : ++destinationRequest;
         const label = document.getElementById(pickup ? 'selected-pickup' : 'selected-point');
         const isCurrent = () => isMapMounted(targetMap) &&
@@ -742,7 +725,7 @@ async function initMaps(){
           if (!isCurrent()) return;
           const pos = {lat: position.coords.latitude, lng: position.coords.longitude};
           choose(pos, target);
-          if (label) label.textContent = '📍 تم تحديد موقعك · الدقة نحو ' + Math.ceil(position.coords.accuracy) + ' متر';
+          if (label) label.textContent = '📍 تم تحديد موقعك تلقائيًا · الدقة نحو ' + Math.ceil(position.coords.accuracy) + ' متر';
           targetMap.flyTo(pos, 19, {duration: 0.7});
         } catch (error) {
           if (label && isCurrent()) label.textContent = error.message;
@@ -750,6 +733,11 @@ async function initMaps(){
       }
       window.pickCurrentLocation = () => locateCheckoutPoint('destination');
       window.pickupCurrentLocation = () => locateCheckoutPoint('pickup');
+      if (customerView === 'checkout' && !autoCheckoutLocationAttempted &&
+          (kind === 'products' ? map && addressMode === 'gps' : pickupMap)) {
+        autoCheckoutLocationAttempted = true;
+        locateCheckoutPoint(kind === 'products' ? 'destination' : 'pickup', true);
+      }
     }
     const track=baseMap('tracking-map');
     if(track)updateCustomerTrackingMap();
