@@ -6,12 +6,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.media.AudioAttributes;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -35,7 +36,8 @@ public class DriverLocationService extends Service {
     public static final String EXTRA_TOKEN = "driver_token";
     public static final String EXTRA_BASE_URL = "api_base_url";
     private static final String CHANNEL_ID = "wallaha_driver_location";
-    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v8_";
+    private static final String ORDER_CHANNEL_ID = "wallaha_driver_order_offers";
+    private static final float ORDER_ALERT_VOLUME = 0.35f;
     private static volatile boolean running;
 
     static boolean isRunning() { return running; }
@@ -52,7 +54,7 @@ public class DriverLocationService extends Service {
     private volatile String token;
     private volatile String baseUrl;
     private long lastSentAt;
-    private String activeOfferTone;
+    private MediaPlayer offerPlayer;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -95,29 +97,13 @@ public class DriverLocationService extends Service {
         }
     }
 
-    private String orderChannel(NotificationManager manager, String tone, Uri sound) {
-        String id = ORDER_CHANNEL_PREFIX + tone;
-        if (manager.getNotificationChannel(id) == null) {
-            NotificationChannel orders = new NotificationChannel(id, "طلبات الطيار · " + toneLabel(tone),
-                NotificationManager.IMPORTANCE_HIGH);
-            orders.setDescription("تنبيه الطيار عند إسناد طلب جديد أثناء الشيفت");
-            orders.enableVibration(false);
-            orders.setSound(sound, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            manager.createNotificationChannel(orders);
-        }
-        return id;
-    }
-
-    private static String toneLabel(String tone) {
-        switch (tone) {
-            case "soft": return "نغمة هادئة";
-            case "bell": return "جرس معدني";
-            case "rising": return "بيانو صاعد";
-            case "pulse": return "نبض إيقاعي";
-            case "bright": return "رنين زجاجي";
-            default: return "ماريمبا";
-        }
+    private void createOrderChannel(NotificationManager manager) {
+        if (manager.getNotificationChannel(ORDER_CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(ORDER_CHANNEL_ID, "طلبات الطيار",
+            NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("تنبيه الطيار عند إسناد طلب جديد أثناء الشيفت");
+        channel.setSound(null, null); // The service plays the dashboard-selected tone.
+        manager.createNotificationChannel(channel);
     }
 
     private static int toneResource(String tone) {
@@ -180,41 +166,71 @@ public class DriverLocationService extends Service {
         }
     }
 
-    private void showOrderNotification(long orderId, long offerUntil, String tone) {
+    private synchronized void showOrderNotification(long orderId, long offerUntil, String tone) {
+        if (!running || offerUntil * 1000L <= System.currentTimeMillis()) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled()) return;
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pending = launch == null ? null : PendingIntent.getActivity(this, (int) (orderId & 0x7fffffff), launch,
             PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0));
-        if (activeOfferTone != null && !activeOfferTone.equals(tone)) {
-            manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            createOrderChannel(manager);
         }
-        String soundName = getResources().getResourceEntryName(toneResource(tone));
-        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/" + soundName);
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(this, orderChannel(manager, tone, sound)) : new Notification.Builder(this);
+            ? new Notification.Builder(this, ORDER_CHANNEL_ID) : new Notification.Builder(this);
         builder.setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("ولعه · طلب جديد")
             .setContentText("وصلك طلب توصيل جديد. افتح التطبيق للاطلاع عليه.")
             .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(Notification.PRIORITY_HIGH);
         if (pending != null) builder.setContentIntent(pending);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setTimeoutAfter(Math.max(1L, offerUntil * 1000L - System.currentTimeMillis()));
-        } else {
-            builder.setSound(sound);
         }
-        if (running) {
-            manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
-            activeOfferTone = tone;
+        manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.getNotificationChannel(ORDER_CHANNEL_ID).getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return;
+        if (manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL) {
+            playOfferTone(tone);
         }
     }
 
-    private void clearOfferNotification() {
-        activeOfferTone = null;
+    private synchronized void playOfferTone(String tone) {
+        if (offerPlayer != null) return;
+        AudioAttributes attributes = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        try {
+            offerPlayer = MediaPlayer.create(this, toneResource(tone), attributes, 0);
+            if (offerPlayer == null) {
+                Log.w("DriverLocationService", "Could not load order alert tone: " + tone);
+                return;
+            }
+            offerPlayer.setVolume(ORDER_ALERT_VOLUME, ORDER_ALERT_VOLUME);
+            offerPlayer.setOnCompletionListener(this::releaseOfferPlayer);
+            offerPlayer.setOnErrorListener((player, what, extra) -> {
+                releaseOfferPlayer(player);
+                return true;
+            });
+            offerPlayer.start();
+        } catch (RuntimeException e) {
+            releaseOfferPlayer(offerPlayer);
+            Log.w("DriverLocationService", "Could not play order alert tone", e);
+        }
+    }
+
+    private synchronized void releaseOfferPlayer(MediaPlayer player) {
+        if (player == null || offerPlayer != player) return;
+        offerPlayer = null;
+        player.release();
+    }
+
+    private synchronized void clearOfferNotification() {
+        releaseOfferPlayer(offerPlayer);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
     }
