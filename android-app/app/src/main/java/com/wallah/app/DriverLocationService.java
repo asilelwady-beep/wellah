@@ -35,7 +35,7 @@ public class DriverLocationService extends Service {
     public static final String EXTRA_TOKEN = "driver_token";
     public static final String EXTRA_BASE_URL = "api_base_url";
     private static final String CHANNEL_ID = "wallaha_driver_location";
-    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v7_";
+    private static final String ORDER_CHANNEL_PREFIX = "wallaha_driver_orders_v8_";
     private static volatile boolean running;
 
     static boolean isRunning() { return running; }
