@@ -26,6 +26,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -65,6 +66,10 @@ public class DriverLocationService extends Service {
     private final Runnable offerChime = new Runnable() {
         @Override public void run() {
             if (!running || remainingOfferChimes == 0 || notifiedOfferUntil * 1000L <= System.currentTimeMillis()) return;
+            if (offerPlayer != null) {
+                offerHandler.postDelayed(this, 150);
+                return;
+            }
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null && manager.areNotificationsEnabled() &&
                     manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL &&
@@ -130,17 +135,6 @@ public class DriverLocationService extends Service {
         manager.createNotificationChannel(channel);
     }
 
-    private static int toneResource(String tone) {
-        switch (tone) {
-            case "soft": return R.raw.tone_soft;
-            case "bell": return R.raw.tone_bell;
-            case "rising": return R.raw.tone_rising;
-            case "pulse": return R.raw.tone_pulse;
-            case "bright": return R.raw.tone_bright;
-            default: return R.raw.tone_clear;
-        }
-    }
-
     private void pollAssignedOrders() {
         String auth = token, base = baseUrl;
         if (auth == null || !isValidBase(base)) return;
@@ -161,14 +155,7 @@ public class DriverLocationService extends Service {
                 while ((count = stream.read(buffer)) != -1) bytes.write(buffer, 0, count);
                 JSONObject payload = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name()));
                 String requestedTone = payload.optString("notification_tone");
-                String tone;
-                switch (requestedTone) {
-                    case "soft": case "bell": case "rising": case "pulse": case "bright":
-                        tone = requestedTone;
-                        break;
-                    default:
-                        tone = "clear";
-                }
+                String tone = requestedTone.isEmpty() ? "clear" : requestedTone;
                 JSONObject repeat = payload.optJSONObject("notification_repeat");
                 int chimes = repeat == null ? 0 : repeat.optInt("count", 0);
                 int seconds = repeat == null ? 8 : repeat.optInt("interval_seconds", 8);
@@ -238,19 +225,18 @@ public class DriverLocationService extends Service {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
         try {
-            offerPlayer = MediaPlayer.create(this, toneResource(tone), attributes, 0);
+            offerPlayer = NotificationTone.open(this, tone, attributes);
             if (offerPlayer == null) {
                 Log.w("DriverLocationService", "Could not load order alert tone: " + tone);
                 return;
             }
-            offerPlayer.setVolume(ORDER_ALERT_VOLUME, ORDER_ALERT_VOLUME);
             offerPlayer.setOnCompletionListener(this::releaseOfferPlayer);
             offerPlayer.setOnErrorListener((player, what, extra) -> {
                 releaseOfferPlayer(player);
                 return true;
             });
-            offerPlayer.start();
-        } catch (RuntimeException e) {
+            NotificationTone.start(offerPlayer, tone, ORDER_ALERT_VOLUME);
+        } catch (IOException | RuntimeException e) {
             releaseOfferPlayer(offerPlayer);
             Log.w("DriverLocationService", "Could not play order alert tone", e);
         }

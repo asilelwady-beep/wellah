@@ -415,23 +415,31 @@ function notificationToneSettings(){
   const tones=state.notification_tones;
   if(!tones)return '';
   const defaults={customer:{count:1,interval_seconds:2},driver:{count:0,interval_seconds:8},merchant:{count:4,interval_seconds:2}};
+  const options=[...Object.entries(notificationToneLabels),...(state.custom_notification_tones||[]).map(tone=>[tone.id,tone.name])];
   const selectors=[['customer','تطبيق العميل'],['driver','تطبيق الطيار'],['merchant','تطبيق المتاجر']].map(([role,label])=>{
     const repeat=state.notification_repeats?.[role]||defaults[role];
-    return `<div class="row"><label>${label}<select name="${role}">${Object.entries(notificationToneLabels).map(([key,name])=>
-      `<option value="${key}" ${tones[role]===key?'selected':''}>${name}</option>`).join('')}</select></label>
+    return `<div class="row"><label>${label}<select name="${role}">${options.map(([key,name])=>
+      `<option value="${esc(key)}" ${tones[role]===key?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
       <label>عدد مرات التشغيل<input type="number" name="${role}_count" min="${role==='driver'?0:1}" max="20" required value="${Number(repeat.count)}">
         ${role==='driver'?'<small>٠ يعني التكرار لحد ما عرض الطلب ينتهي.</small>':''}</label>
       <label>الفاصل بالثواني<input type="number" name="${role}_interval" min="1" max="60" required value="${Number(repeat.interval_seconds)}"></label>
       <button type="button" class="secondary" onclick="previewNotificationTone(this.form.elements.${role}.value,'${role}')">اسمع النغمة</button></div>`;
   }).join('');
-  return `<form id="notification-tone-settings" class="card stack" onsubmit="saveNotificationTones(event)">
-    <h3>نغمات إشعارات التطبيقات</h3>${selectors}
-    <button type="submit">حفظ النغمات</button></form>`;
+  return `<section class="card stack"><h3>نغمات إشعارات التطبيقات</h3>
+    <form class="stack" onsubmit="uploadNotificationTone(event)">
+      <label>إضافة نغمة من الجهاز<input type="file" name="audio_file" accept="audio/*,.mp3,.wav,.m4a" required></label>
+      <label>اسم النغمة (اختياري)<input name="tone_name" maxlength="80"></label>
+      <small>اختر ملفًا صوتيًا مدته ٣٠ ثانية أو أقل، بحجم أقصاه ١٠ ميجابايت.</small>
+      <button type="submit">رفع النغمة</button>
+    </form>
+    <form id="notification-tone-settings" class="stack" onsubmit="saveNotificationTones(event)">
+      ${selectors}<button type="submit">حفظ النغمات</button>
+    </form></section>`;
 }
 async function previewNotificationTone(tone,role){
   try{
-    if(role==='merchant'){
-      if(!Object.hasOwn(notificationToneLabels,tone))return;
+    if(role==='merchant'||/^custom-[0-9a-f]{64}$/.test(tone)){
+      if(!Object.hasOwn(notificationToneLabels,tone)&&!/^custom-[0-9a-f]{64}$/.test(tone))return;
       merchantTonePreview ||= new window.Audio();
       merchantTonePreview.src='/notification-audio/'+tone+'.wav';
       await merchantTonePreview.play();
@@ -442,6 +450,71 @@ async function previewNotificationTone(tone,role){
     await notificationPreviewAudio.resume();
     playNotificationTone(notificationPreviewAudio,tone,'preview');
   }catch{appNotify('تعذر تشغيل معاينة النغمة',{tone:'error'})}
+}
+async function encodeNotificationTone(file){
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!Audio||!Offline)throw Error('الجهاز لا يدعم قراءة ملف النغمة.');
+  const context=new Audio();
+  let decoded;
+  try{
+    decoded=await context.decodeAudioData(await file.arrayBuffer());
+  }catch{
+    throw Error('تعذر قراءة ملف الصوت. جرّب ملف MP3 أو WAV.');
+  }finally{
+    await context.close();
+  }
+  if(!(decoded.duration>0&&decoded.duration<=30))throw Error('اختار نغمة مدتها ٣٠ ثانية أو أقل.');
+  const rate=24000;
+  const frames=Math.max(1,Math.round(decoded.duration*rate));
+  const offline=new Offline(1,frames,rate);
+  const source=offline.createBufferSource();
+  source.buffer=decoded;
+  source.connect(offline.destination);
+  source.start();
+  const samples=(await offline.startRendering()).getChannelData(0);
+  const wav=new DataView(new ArrayBuffer(44+frames*2));
+  for(const [offset,word] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']]){
+    for(let i=0;i<4;i++)wav.setUint8(offset+i,word.charCodeAt(i));
+  }
+  wav.setUint32(4,wav.byteLength-8,true);
+  wav.setUint32(16,16,true);
+  wav.setUint16(20,1,true);
+  wav.setUint16(22,1,true);
+  wav.setUint32(24,rate,true);
+  wav.setUint32(28,rate*2,true);
+  wav.setUint16(32,2,true);
+  wav.setUint16(34,16,true);
+  wav.setUint32(40,frames*2,true);
+  for(let i=0;i<frames;i++){
+    const sample=Math.max(-1,Math.min(1,samples[i]));
+    wav.setInt16(44+i*2,Math.round(sample*(sample<0?32768:32767)),true);
+  }
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.onerror=()=>reject(Error('تعذر تجهيز النغمة للرفع.'));
+    reader.readAsDataURL(new Blob([wav.buffer],{type:'audio/wav'}));
+  });
+}
+async function uploadNotificationTone(event){
+  event.preventDefault();
+  const form=event.currentTarget;
+  const button=event.submitter||form.querySelector('button');
+  const file=form.elements.audio_file.files[0];
+  if(!file||file.size>10*1024*1024){
+    appNotify('اختار ملف صوت بحجم ١٠ ميجابايت أو أقل.',{tone:'error'});
+    return;
+  }
+  const name=form.elements.tone_name.value.trim()||file.name.replace(/\.[^.]+$/,'').trim().slice(0,80)||'نغمة مخصصة';
+  button.disabled=true;
+  try{
+    const audio=await encodeNotificationTone(file);
+    await api('admin/notification-audio',{name,audio});
+    form.reset();
+    appNotify('تم رفع النغمة. اختارها من قائمة التطبيق واضغط حفظ النغمات.',{tone:'success'});
+  }catch(e){appNotify(e.message,{tone:'error'})}
+  finally{button.disabled=false}
 }
 async function saveNotificationTones(event){
   event.preventDefault();

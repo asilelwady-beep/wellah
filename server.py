@@ -4,6 +4,8 @@ import json
 import logging
 import gzip
 import base64
+import io
+import wave
 import hashlib
 import hmac
 import os
@@ -312,6 +314,7 @@ def init():
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript("""
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS notification_audio (id TEXT PRIMARY KEY, name TEXT NOT NULL, audio BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS area_fees (area TEXT PRIMARY KEY, fee REAL NOT NULL CHECK(fee>=0));
         CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT UNIQUE NOT NULL, role TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
@@ -1583,12 +1586,54 @@ TONE_AUDIO = ROOT / 'android-app/app/src/main/res/raw'
 NOTIFICATION_TONES = ('soft', 'clear', 'bell', 'rising', 'pulse', 'bright')
 
 
+CUSTOM_TONE_ID = re.compile(r'custom-[0-9a-f]{64}')
+NOTIFICATION_AUDIO_RATE = 24000
+NOTIFICATION_AUDIO_MAX_SECONDS = 30
+
+
+def valid_notification_tone(db, tone):
+    return isinstance(tone, str) and (tone in NOTIFICATION_TONES or (
+        CUSTOM_TONE_ID.fullmatch(tone) is not None and db.execute(
+            'SELECT 1 FROM notification_audio WHERE id=?', (tone,)
+        ).fetchone() is not None
+    ))
+
+
+def upload_notification_audio(db, data):
+    name = data.get('name')
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        raise ValueError('اكتب اسم نغمة من حرف واحد إلى ٨٠ حرفًا')
+    name = name.strip()
+    max_frames = NOTIFICATION_AUDIO_RATE * NOTIFICATION_AUDIO_MAX_SECONDS
+    try:
+        raw = base64.b64decode(data.get('audio', ''), validate=True)
+        if len(raw) > max_frames * 2 + 44:
+            raise ValueError()
+        with wave.open(io.BytesIO(raw), 'rb') as reader:
+            frames = reader.getnframes()
+            if (reader.getnchannels(), reader.getsampwidth(), reader.getframerate()) != (1, 2, NOTIFICATION_AUDIO_RATE) or not 1 <= frames <= max_frames:
+                raise ValueError()
+            samples = reader.readframes(frames)
+            if len(samples) != frames * 2:
+                raise ValueError()
+    except (TypeError, ValueError, EOFError, wave.Error):
+        raise ValueError('ملف الصوت غير صالح. اختر ملفًا صالحًا مدته ٣٠ ثانية أو أقل.') from None
+    canonical = io.BytesIO()
+    with wave.open(canonical, 'wb') as writer:
+        writer.setparams((1, 2, NOTIFICATION_AUDIO_RATE, 0, 'NONE', 'not compressed'))
+        writer.writeframes(samples)
+    tone = 'custom-' + hashlib.sha256(samples).hexdigest()
+    db.execute('INSERT OR IGNORE INTO notification_audio VALUES (?,?,?)', (tone, name, canonical.getvalue()))
+    stored = db.execute('SELECT id,name FROM notification_audio WHERE id=?', (tone,)).fetchone()
+    return dict(stored)
+
+
 def notification_tones(db):
     saved = {row['key']: row['value'] for row in db.execute(
         "SELECT key,value FROM settings WHERE key IN ('notification_tone_customer','notification_tone_driver','notification_tone_merchant')")}
-    tones = {role: value if (value := saved.get('notification_tone_' + role)) in NOTIFICATION_TONES else default
+    tones = {role: value if valid_notification_tone(db, value := saved.get('notification_tone_' + role)) else default
              for role, default in NOTIFICATION_TONE_DEFAULTS.items()}
-    if saved.get('notification_tone_merchant') not in NOTIFICATION_TONES:
+    if not valid_notification_tone(db, saved.get('notification_tone_merchant')):
         tones['merchant'] = tones['driver']
     return tones
 
@@ -2080,15 +2125,43 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith('/notification-audio/'):
             tone = path.removeprefix('/notification-audio/').removesuffix('.wav')
-            if tone not in NOTIFICATION_TONES or path != f'/notification-audio/{tone}.wav':
+            audio = None
+            if path == f'/notification-audio/{tone}.wav':
+                if tone in NOTIFICATION_TONES:
+                    audio = (TONE_AUDIO / f'tone_{tone}.wav').read_bytes()
+                elif CUSTOM_TONE_ID.fullmatch(tone):
+                    with connect() as db:
+                        stored = db.execute('SELECT audio FROM notification_audio WHERE id=?', (tone,)).fetchone()
+                    audio = stored['audio'] if stored else None
+            if audio is None:
                 return self.respond({'error':'النغمة غير موجودة'},404)
-            audio = (TONE_AUDIO / f'tone_{tone}.wav').read_bytes()
-            self.send_response(200)
+            size = len(audio)
+            start, end = 0, size - 1
+            requested = re.fullmatch(r'bytes=(\d{0,10})-(\d{0,10})', self.headers.get('Range',''))
+            if requested and (requested[1] or requested[2]):
+                if requested[1]:
+                    start = int(requested[1])
+                    if requested[2]:
+                        end = min(end, int(requested[2]))
+                else:
+                    start = max(0, size - int(requested[2]))
+                if start > end:
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{size}')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+            else:
+                self.send_response(200)
+            self.send_header('Accept-Ranges','bytes')
             self.send_header('Content-Type','audio/wav')
-            self.send_header('Content-Length',str(len(audio)))
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Content-Length',str(end-start+1))
             self.send_header('Cache-Control','public, max-age=86400')
             self.end_headers()
-            self.wfile.write(audio)
+            self.wfile.write(audio[start:end+1])
             return
         if path in ('/api/store/orders','/api/store/order-alerts','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
             with connect() as db:
@@ -2614,6 +2687,7 @@ class Handler(BaseHTTPRequestHandler):
                 if user['staff_permissions'] is None:
                     view['notification_tones'] = tones
                     view['notification_repeats'] = notification_repeats(db)
+                    view['custom_notification_tones'] = rows(db, 'SELECT id,name FROM notification_audio ORDER BY rowid DESC')
             else:
                 view['notification_tone'] = tones[user['role']]
                 view['notification_repeat'] = notification_repeats(db)[user['role']]
@@ -3196,12 +3270,18 @@ class Handler(BaseHTTPRequestHandler):
                             else: db.execute('INSERT INTO featured_rewards(user_id,kind,amount_cents,reason,created_at) VALUES (?,?,?,?,?)',(uid,kind,cents,reason,now()))
                         db.commit(); return self.respond({'ok':True})
                     raise ValueError('الإجراء غير صحيح')
+                if path == '/api/admin/notification-audio':
+                    if user['role'] != 'admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)
+                    tone = upload_notification_audio(db, data)
+                    db.commit()
+                    return self.respond({'tone': tone})
                 if path == '/api/admin/notification-tones':
                     if user['role'] != 'admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)
                     # Older dashboard pages submit only customer and driver tones.
                     roles = [role for role in NOTIFICATION_TONE_DEFAULTS if role != 'merchant' or role in data]
-                    if any(data.get(role) not in NOTIFICATION_TONES for role in roles):
+                    if any(not valid_notification_tone(db, data.get(role)) for role in roles):
                         raise ValueError('اختر نغمة صالحة لكل تطبيق')
                     repeats = data.get('repeats', {})
                     if not isinstance(repeats, dict) or any(
