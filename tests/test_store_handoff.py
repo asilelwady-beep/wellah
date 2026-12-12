@@ -502,6 +502,45 @@ class StoreHandoffTest(unittest.TestCase):
         order = next(o for o in app.request(app.owner, '/api/state')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
 
+    def test_merchant_sells_by_weight_from_catalog_to_cancellation(self):
+        app = self.app
+        catalog = '/api/store/products'
+        product = {'action': 'add', 'name': 'Loose produce 500 g', 'price': '199.99',
+                   'stock': '1.125', 'sale_step_grams': 125}
+        self.assertEqual(app.request(self.store_user,catalog,dict(product,stock='1.0001'))[0],400)
+        self.assertEqual(app.request(self.store_user,catalog,dict(product,sale_step_grams=-1))[0],400)
+        app.post(self.store_user,catalog,product)
+        merchant_product = app.request(self.store_user,catalog)[1]['items'][0]
+        pid = merchant_product['id']
+        self.assertTrue(merchant_product['sold_by_weight'])
+        self.assertEqual(merchant_product['sale_step_grams'],125)
+        app.post(self.store_user,catalog,dict(product,action='edit',id=pid))
+        customer_product = next(p for p in app.request(app.customer,'/api/catalog')[1]['products'] if p['id']==pid)
+        self.assertEqual((customer_product['sale_step_grams'],customer_product['stock']),(125,1.125))
+        self.assertEqual(server.weight_basis(customer_product),1)
+        self.assertFalse(server.sold_by_weight({'name':'تفاح','category':'خضار','sale_step_grams':0}))
+        with server.connect() as db:
+            db.execute("DELETE FROM settings WHERE key='delivery_extra_rate'")
+        payload = {'kind':'products','payment':'cash','area':server.AREAS[0],
+                   'address':'Test delivery address','latitude':29.86,'longitude':31.27,
+                   'merchant_id':self.store,'client_request_id':'weighted-product'}
+        for quantity in (.1,1.25):
+            status, _ = app.request(app.customer,'/api/order',
+                                    dict(payload,items=[{'product_id':pid,'quantity':quantity}]))
+            self.assertEqual(status,400)
+        result = app.post(app.customer,'/api/order',dict(payload,expected_subtotal_cents=2500,
+                          items=[{'product_id':pid,'quantity':.125}]))
+        order = next(o for o in app.request(self.store_user,'/api/store/orders')[1]['orders'] if o['id']==result['id'])
+        self.assertEqual(order['products_cents'],2500)
+        self.assertEqual((order['items'][0]['quantity'],order['items'][0]['unit'],order['items'][0]['line_cents']),
+                         (.125,'كجم',2500))
+        merchant_product = app.request(self.store_user,catalog)[1]['items'][0]
+        self.assertEqual(merchant_product['stock'],1)
+        self.assertEqual(app.request(self.store_user,catalog,dict(product,action='edit',id=pid,
+                         sale_step_grams=0,stock='2'))[0],400)
+        app.post(app.customer,'/api/order/action',{'id':result['id'],'action':'customer_cancel'})
+        self.assertEqual(app.request(self.store_user,catalog)[1]['items'][0]['stock'],1.125)
+
     def test_daily_merchant_hours_block_orders_at_closing_time(self):
         app = self.app
         route = '/api/merchant/update'
