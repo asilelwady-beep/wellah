@@ -5,6 +5,7 @@ import json
 from threading import Thread
 import time
 import unittest
+import wave
 from http.cookies import SimpleCookie
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -78,6 +79,41 @@ class StoreHandoffTest(unittest.TestCase):
         handler.do_GET()
         handler.send_header.assert_any_call('Content-Type', 'audio/wav')
         self.assertEqual(handler.wfile.getvalue(), (server.TONE_AUDIO / 'tone_bell.wav').read_bytes())
+
+    def test_owner_uploads_and_assigns_custom_notification_audio(self):
+        app = self.app
+        upload = '/api/admin/notification-audio'
+        settings = '/api/admin/notification-tones'
+        with io.BytesIO() as buffer:
+            with wave.open(buffer, 'wb') as writer:
+                writer.setparams((1, 2, 24000, 0, 'NONE', 'not compressed'))
+                writer.writeframes(b'\x00\x01' * 240)
+            wav = buffer.getvalue()
+        payload = {'name': 'نغمة من الجهاز', 'audio': base64.b64encode(wav).decode('ascii')}
+        self.assertEqual(app.request(self.store_user, upload, payload)[0], 403)
+        self.assertEqual(app.request(app.driver, upload, payload)[0], 403)
+        self.assertEqual(app.request(app.owner, upload, {**payload, 'audio': 'YWJj'})[0], 400)
+        tone = app.post(app.owner, upload, payload)['tone']
+        self.assertEqual(app.post(app.owner, upload, payload)['tone'], tone)
+        self.assertEqual(app.request(app.owner, '/api/state')[1]['custom_notification_tones'], [tone])
+        selected = {'customer': tone['id'], 'driver': tone['id'], 'merchant': tone['id']}
+        self.assertEqual(app.request(app.owner, settings, {**selected, 'merchant': 'custom-' + '0' * 64})[0], 400)
+        app.post(app.owner, settings, selected)
+        for uid, path in [(app.customer, '/api/customer-sync?since=0'), (app.driver, '/api/driver/offers'),
+                          (self.store_user, '/api/store/order-alerts')]:
+            self.assertEqual(app.request(uid, path)[1]['notification_tone'], tone['id'])
+
+        handler = object.__new__(server.Handler)
+        handler.path = f"/notification-audio/{tone['id']}.wav"
+        handler.headers = {'Range': 'bytes=0-43'}
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = io.BytesIO()
+        handler.do_GET()
+        handler.send_response.assert_called_once_with(206)
+        handler.send_header.assert_any_call('Content-Range', f'bytes 0-43/{len(wav)}')
+        self.assertEqual(handler.wfile.getvalue(), wav[:44])
 
     def test_publish_offer_card_and_buy_at_pack_price(self):
         app = self.app

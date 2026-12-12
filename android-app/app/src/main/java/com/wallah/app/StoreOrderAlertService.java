@@ -20,6 +20,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +51,10 @@ public class StoreOrderAlertService extends Service {
         @Override public void run() {
             if (remainingChimes == 0) {
                 chimeCycleRunning = false;
+                return;
+            }
+            if (chimePlayer != null) {
+                main.postDelayed(this, 150);
                 return;
             }
             remainingChimes--;
@@ -182,34 +187,22 @@ public class StoreOrderAlertService extends Service {
         if (notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) return;
         AudioManager audio = getSystemService(AudioManager.class);
         if (audio != null && audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return;
-        releaseChime(chimePlayer);
         AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
         try {
-            chimePlayer = MediaPlayer.create(this, toneResource(alertTone), attributes, 0);
+            chimePlayer = NotificationTone.open(this, alertTone, attributes);
             if (chimePlayer == null) return;
             chimePlayer.setOnCompletionListener(this::releaseChime);
             chimePlayer.setOnErrorListener((player, what, extra) -> {
                 releaseChime(player);
                 return true;
             });
-            chimePlayer.start();
-        } catch (RuntimeException e) {
+            NotificationTone.start(chimePlayer, alertTone, 1f);
+        } catch (IOException | RuntimeException e) {
             releaseChime(chimePlayer);
             Log.w("StoreOrderAlertService", "Could not play the order alert tone");
-        }
-    }
-
-    private static int toneResource(String tone) {
-        switch (tone) {
-            case "soft": return R.raw.tone_soft;
-            case "bell": return R.raw.tone_bell;
-            case "rising": return R.raw.tone_rising;
-            case "pulse": return R.raw.tone_pulse;
-            case "bright": return R.raw.tone_bright;
-            default: return R.raw.tone_clear;
         }
     }
 

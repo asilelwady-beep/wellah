@@ -794,6 +794,10 @@ function playStoreTone(){
 }
 function playNextStoreChime(){
   if(!remainingStoreChimes){storeChimeTimer=null;return;}
+  if(storeAudio&&!storeAudio.paused&&!storeAudio.ended){
+    storeChimeTimer=setTimeout(playNextStoreChime,150);
+    return;
+  }
   remainingStoreChimes--;
   playStoreTone().catch(()=>{});
   storeChimeTimer=setTimeout(playNextStoreChime,storeChimeIntervalMs);
@@ -937,7 +941,7 @@ async function refresh(force=false){
   try{
     const data=await request('store/orders');
     if(sessionVersion!==session||signingOut)return;
-    storeTone=storeToneKeys.has(data.notification_tone)?data.notification_tone:'clear';
+    storeTone=storeToneKeys.has(data.notification_tone)||/^custom-[0-9a-f]{64}$/.test(data.notification_tone)?data.notification_tone:'clear';
     storeChimesPerAlert=data.notification_repeat?.count??4;
     storeChimeIntervalMs=(data.notification_repeat?.interval_seconds??2)*1000;
     const ready=data.orders.filter(order=>order.can_prepare);

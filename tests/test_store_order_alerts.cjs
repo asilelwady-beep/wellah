@@ -89,7 +89,7 @@ test('driver offer and customer confirmation respect the configured count and in
   let offers = [{id: 1, offer_until: 50}];
   const context = createContext({
     state: {user: {id: 1}, notification_tone: 'bell', notification_repeat: {count: 3, interval_seconds: 5}},
-    token: 'demo', tab: 'driver', window: {}, messageAudio: {},
+    token: 'demo', tab: 'driver', window: {}, messageAudio: {}, activeNotificationTones: new Map(),
     localStorage: {getItem: () => null}, driverOfferAccount: 1,
     heardDriverOffers: new Set(), offeredNow: () => offers, notifyNewOrder() {},
     playDriverAlarm() { played.push('driver'); return true; },
