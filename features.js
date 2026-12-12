@@ -414,10 +414,16 @@ let notificationPreviewAudio, merchantTonePreview;
 function notificationToneSettings(){
   const tones=state.notification_tones;
   if(!tones)return '';
-  const selectors=[['customer','تطبيق العميل'],['driver','تطبيق الطيار'],['merchant','تطبيق المتاجر']].map(([role,label])=>
-    `<div class="row"><label>${label}<select name="${role}">${Object.entries(notificationToneLabels).map(([key,name])=>
+  const defaults={customer:{count:1,interval_seconds:2},driver:{count:0,interval_seconds:8},merchant:{count:4,interval_seconds:2}};
+  const selectors=[['customer','تطبيق العميل'],['driver','تطبيق الطيار'],['merchant','تطبيق المتاجر']].map(([role,label])=>{
+    const repeat=state.notification_repeats?.[role]||defaults[role];
+    return `<div class="row"><label>${label}<select name="${role}">${Object.entries(notificationToneLabels).map(([key,name])=>
       `<option value="${key}" ${tones[role]===key?'selected':''}>${name}</option>`).join('')}</select></label>
-      <button type="button" class="secondary" onclick="previewNotificationTone(this.form.elements.${role}.value,'${role}')">اسمع النغمة</button></div>`).join('');
+      <label>عدد مرات التشغيل<input type="number" name="${role}_count" min="${role==='driver'?0:1}" max="20" required value="${Number(repeat.count)}">
+        ${role==='driver'?'<small>٠ يعني التكرار لحد ما عرض الطلب ينتهي.</small>':''}</label>
+      <label>الفاصل بالثواني<input type="number" name="${role}_interval" min="1" max="60" required value="${Number(repeat.interval_seconds)}"></label>
+      <button type="button" class="secondary" onclick="previewNotificationTone(this.form.elements.${role}.value,'${role}')">اسمع النغمة</button></div>`;
+  }).join('');
   return `<form id="notification-tone-settings" class="card stack" onsubmit="saveNotificationTones(event)">
     <h3>نغمات إشعارات التطبيقات</h3>${selectors}
     <button type="submit">حفظ النغمات</button></form>`;
@@ -439,9 +445,14 @@ async function previewNotificationTone(tone,role){
 }
 async function saveNotificationTones(event){
   event.preventDefault();
-  const {customer,driver,merchant}=event.currentTarget.elements;
+  const fields=event.currentTarget.elements;
+  const roles=['customer','driver','merchant'];
+  const tones=Object.fromEntries(roles.map(role=>[role,fields[role].value]));
+  const repeats=Object.fromEntries(roles.map(role=>[role,{
+    count:fields[role+'_count'].valueAsNumber,interval_seconds:fields[role+'_interval'].valueAsNumber
+  }]));
   try{
-    await api('admin/notification-tones',{customer:customer.value,driver:driver.value,merchant:merchant.value});
+    await api('admin/notification-tones',{...tones,repeats});
     appNotify('تم حفظ نغمات التطبيقات',{tone:'success'});
   }catch(e){appNotify(e.message,{tone:'error'})}
 }

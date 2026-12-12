@@ -1578,6 +1578,7 @@ def load_customer_catalog(db):
 
 
 NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear', 'merchant': 'clear'}
+NOTIFICATION_REPEAT_DEFAULTS = {'customer': (1, 2), 'driver': (0, 8), 'merchant': (4, 2)}
 TONE_AUDIO = ROOT / 'android-app/app/src/main/res/raw'
 NOTIFICATION_TONES = ('soft', 'clear', 'bell', 'rising', 'pulse', 'bright')
 
@@ -1590,6 +1591,35 @@ def notification_tones(db):
     if saved.get('notification_tone_merchant') not in NOTIFICATION_TONES:
         tones['merchant'] = tones['driver']
     return tones
+
+
+def valid_notification_repeat(role, value):
+    if not isinstance(value, dict):
+        return False
+    count, interval = value.get('count'), value.get('interval_seconds')
+    minimum = 0 if role == 'driver' else 1
+    return type(count) is int and minimum <= count <= 20 and type(interval) is int and 1 <= interval <= 60
+
+
+def notification_repeats(db):
+    repeats = {role: {'count': count, 'interval_seconds': interval}
+               for role, (count, interval) in NOTIFICATION_REPEAT_DEFAULTS.items()}
+    for key, raw in db.execute(
+        "SELECT key,value FROM settings WHERE key IN ('notification_repeat_customer','notification_repeat_driver','notification_repeat_merchant')"
+    ):
+        role = key.removeprefix('notification_repeat_')
+        try:
+            value = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if valid_notification_repeat(role, value):
+            repeats[role] = value
+    return repeats
+
+
+def notification_audio_settings(db, role):
+    return {'notification_tone': notification_tones(db)[role],
+            'notification_repeat': notification_repeats(db)[role]}
 
 
 def banner_settings(db):
@@ -2077,7 +2107,7 @@ class Handler(BaseHTTPRequestHandler):
                         AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
                             ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
                         ORDER BY o.id''',(shop['id'],))
-                    return self.respond({'orders':orders,'notification_tone':notification_tones(db)['merchant']})
+                    return self.respond({'orders':orders,**notification_audio_settings(db, 'merchant')})
                 if path.endswith('/profile'):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
@@ -2156,7 +2186,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif order['status'] in ('picked_up','on_way'):
                         wallet['pending_cents']+=order['products_cents']
                 return self.respond({'shop':shop['name'],'orders':orders,'wallet':wallet,
-                                     'notification_tone':notification_tones(db)['merchant']})
+                                     **notification_audio_settings(db, 'merchant')})
         if path == '/health':
             try:
                 with connect() as db:
@@ -2351,6 +2381,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not user or user['role'] != 'customer':
                         return self.respond({'error':'سجل الدخول بحساب العميل'},401)
                     result['customer_account_revision'] = customer_account_revision(db, user['id'])
+                    result.update(notification_audio_settings(db, 'customer'))
                 return self.respond(result)
         if path == '/api/catalog':
             with connect() as db:
@@ -2451,7 +2482,7 @@ class Handler(BaseHTTPRequestHandler):
                 refresh_offers(db)
                 db.commit()
                 offers = rows(db,"SELECT id,offer_until FROM orders WHERE driver_id=? AND status='offered' AND offer_until>? ORDER BY id DESC LIMIT 20",(driver["id"],int(time.time())))
-                return self.respond({"offers":offers,"notification_tone":notification_tones(db)["driver"]})
+                return self.respond({"offers":offers,**notification_audio_settings(db, 'driver')})
         if path == '/api/order/submission':
             request_id=parse_qs(urlparse(self.path).query).get('request_id',[''])[0]
             if not request_id or len(request_id)>100:
@@ -2582,8 +2613,10 @@ class Handler(BaseHTTPRequestHandler):
             if user['role'] == 'admin':
                 if user['staff_permissions'] is None:
                     view['notification_tones'] = tones
+                    view['notification_repeats'] = notification_repeats(db)
             else:
                 view['notification_tone'] = tones[user['role']]
+                view['notification_repeat'] = notification_repeats(db)[user['role']]
             if user['role'] in ('customer', 'driver'):
                 view['app_terms_accepted'] = accepted_app_terms(db, user['id'])
             if user['role']=='admin' and user['staff_permissions'] is None: view['staff_members']=[dict(r) for r in db.execute("SELECT u.id,u.name,u.username,u.disabled,s.permissions FROM staff_members s JOIN users u ON u.id=s.user_id ORDER BY u.id DESC")]
@@ -3170,8 +3203,18 @@ class Handler(BaseHTTPRequestHandler):
                     roles = [role for role in NOTIFICATION_TONE_DEFAULTS if role != 'merchant' or role in data]
                     if any(data.get(role) not in NOTIFICATION_TONES for role in roles):
                         raise ValueError('اختر نغمة صالحة لكل تطبيق')
+                    repeats = data.get('repeats', {})
+                    if not isinstance(repeats, dict) or any(
+                        role not in NOTIFICATION_REPEAT_DEFAULTS or not valid_notification_repeat(role, value)
+                        for role, value in repeats.items()
+                    ):
+                        raise ValueError('اختار عدد تشغيل من ١ إلى ٢٠ وفاصل من ١ إلى ٦٠ ثانية. ٠ متاح للطيار للتكرار حتى انتهاء العرض.')
+                    settings = [('notification_tone_' + role, data[role]) for role in roles]
+                    settings += [('notification_repeat_' + role, json.dumps({
+                        'count': value['count'], 'interval_seconds': value['interval_seconds']
+                    })) for role, value in repeats.items()]
                     db.executemany('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                                   [('notification_tone_' + role, data[role]) for role in roles])
+                                   settings)
                     db.commit()
                     return self.respond({'ok': True})
                 if path == '/api/admin/welcome-shipping':

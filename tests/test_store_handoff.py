@@ -58,6 +58,10 @@ class StoreHandoffTest(unittest.TestCase):
 
         self.assertEqual(app.request(self.store_user, '/api/store/orders')[1]['notification_tone'], 'bell')
         self.assertEqual(app.request(self.store_user, path)[1]['notification_tone'], 'bell')
+        repeat = {'count': 3, 'interval_seconds': 7}
+        app.post(app.owner, settings, {**tones, 'repeats': {'merchant': repeat}})
+        self.assertEqual(app.request(self.store_user, path)[1]['notification_repeat'], repeat)
+        self.assertEqual(app.request(self.store_user, '/api/store/orders')[1]['notification_repeat'], repeat)
         self.assertEqual([order['id'] for order in app.request(self.store_user, path)[1]['orders']], [app.oid])
         self.assertEqual(app.request(self.other_user, path)[1]['orders'], [])
         with server.connect() as db:

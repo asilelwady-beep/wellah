@@ -719,7 +719,7 @@ const storeAlertPreference='wallaha-store-background-alerts';
 let heardOrders=null, storeAudio=null, storeTone='clear', editingProduct=null;
 let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)==='enabled';
 let nativeAlertsRunning=false, nativeAlertsPending=false;
-const STORE_CHIMES_PER_ALERT=4, STORE_CHIME_INTERVAL_MS=2000;
+let storeChimesPerAlert=4, storeChimeIntervalMs=2000;
 let remainingStoreChimes=0, storeChimeTimer=null;
 backgroundAlertButton.hidden=!nativeStoreAlerts;
 function updateBackgroundAlertButton(){
@@ -796,10 +796,10 @@ function playNextStoreChime(){
   if(!remainingStoreChimes){storeChimeTimer=null;return;}
   remainingStoreChimes--;
   playStoreTone().catch(()=>{});
-  storeChimeTimer=setTimeout(playNextStoreChime,STORE_CHIME_INTERVAL_MS);
+  storeChimeTimer=setTimeout(playNextStoreChime,storeChimeIntervalMs);
 }
 function queueStoreChimes(){
-  remainingStoreChimes+=STORE_CHIMES_PER_ALERT;
+  remainingStoreChimes+=storeChimesPerAlert;
   if(storeChimeTimer===null)playNextStoreChime();
 }
 function stopStoreChimes(){
@@ -938,6 +938,8 @@ async function refresh(force=false){
     const data=await request('store/orders');
     if(sessionVersion!==session||signingOut)return;
     storeTone=storeToneKeys.has(data.notification_tone)?data.notification_tone:'clear';
+    storeChimesPerAlert=data.notification_repeat?.count??4;
+    storeChimeIntervalMs=(data.notification_repeat?.interval_seconds??2)*1000;
     const ready=data.orders.filter(order=>order.can_prepare);
     const newOrders=heardOrders?ready.filter(order=>!heardOrders.has(order.id)):[];
     const alert=byId('new-store-order-alert');
