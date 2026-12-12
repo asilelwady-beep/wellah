@@ -5,10 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.media.AudioAttributes;
-import android.net.Uri;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -30,6 +30,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class StoreOrderAlertService extends Service {
+    private static final String ORDER_CHANNEL = "store_order_alerts";
+    private static final int CHIMES_PER_ALERT = 4;
+    private static final long CHIME_INTERVAL_MS = 2000;
     private static final String MONITOR_CHANNEL = "store_order_monitor";
     private static final int MONITOR_NOTIFICATION = 7401;
     private static final int ORDER_NOTIFICATION = 7402;
@@ -38,6 +41,21 @@ public class StoreOrderAlertService extends Service {
     private NotificationManager notifications;
     private volatile Session session;
     private boolean polling;
+    private MediaPlayer chimePlayer;
+    private int remainingChimes;
+    private boolean chimeCycleRunning;
+    private String alertTone = "clear";
+    private final Runnable nextChime = new Runnable() {
+        @Override public void run() {
+            if (remainingChimes == 0) {
+                chimeCycleRunning = false;
+                return;
+            }
+            remainingChimes--;
+            playChime();
+            main.postDelayed(this, CHIME_INTERVAL_MS);
+        }
+    };
 
     private static final class Session {
         final String token;
@@ -55,6 +73,10 @@ public class StoreOrderAlertService extends Service {
         if (Build.VERSION.SDK_INT >= 26) {
             notifications.createNotificationChannel(new NotificationChannel(
                 MONITOR_CHANNEL, "متابعة طلبات المتجر", NotificationManager.IMPORTANCE_LOW));
+            NotificationChannel orders = new NotificationChannel(
+                ORDER_CHANNEL, "طلبات المتجر الجديدة", NotificationManager.IMPORTANCE_HIGH);
+            orders.setSound(null, null);
+            notifications.createNotificationChannel(orders);
         }
     }
 
@@ -65,6 +87,7 @@ public class StoreOrderAlertService extends Service {
             return START_NOT_STICKY;
         }
         if (session == null || !session.token.equals(token)) {
+            stopChimes();
             notifications.cancel(ORDER_NOTIFICATION);
             session = new Session(token, intent.getLongArrayExtra("baseline"));
         }
@@ -130,25 +153,7 @@ public class StoreOrderAlertService extends Service {
 
     private void notifyOrder(String detail, String tone) {
         if (!notifications.areNotificationsEnabled()) return;
-        switch (tone) {
-            case "soft": case "bell": case "rising": case "pulse": case "bright": break;
-            default: tone = "clear";
-        }
-        // Use the resource name so the channel sound survives app upgrades.
-        Uri sound = new Uri.Builder().scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
-            .authority(getPackageName()).appendPath("raw").appendPath("tone_" + tone).build();
-        AudioAttributes attributes = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-        String channelId = "store_new_orders_" + tone;
-        if (Build.VERSION.SDK_INT >= 26 && notifications.getNotificationChannel(channelId) == null) {
-            NotificationChannel channel = new NotificationChannel(channelId,
-                "طلبات المتجر · " + toneName(tone), NotificationManager.IMPORTANCE_HIGH);
-            channel.setSound(sound, attributes);
-            notifications.createNotificationChannel(channel);
-        }
-        Notification.Builder alert = builder(channelId)
+        Notification.Builder alert = builder(ORDER_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("ولعه · طلب جديد للمتجر")
             .setContentText(detail)
@@ -156,19 +161,64 @@ public class StoreOrderAlertService extends Service {
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .setPriority(Notification.PRIORITY_HIGH);
-        if (Build.VERSION.SDK_INT < 26) alert.setSound(sound, attributes);
         notifications.notify(ORDER_NOTIFICATION, alert.build());
+        alertTone = tone;
+        remainingChimes += CHIMES_PER_ALERT;
+        if (!chimeCycleRunning) {
+            chimeCycleRunning = true;
+            nextChime.run();
+        }
     }
 
-    private String toneName(String tone) {
-        switch (tone) {
-            case "soft": return "نغمة هادئة";
-            case "bell": return "جرس معدني";
-            case "rising": return "بيانو صاعد";
-            case "pulse": return "نبض إيقاعي";
-            case "bright": return "رنين زجاجي";
-            default: return "ماريمبا";
+    private void playChime() {
+        if (!notifications.areNotificationsEnabled()) return;
+        if (Build.VERSION.SDK_INT >= 26 && notifications.getNotificationChannel(ORDER_CHANNEL)
+                .getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return;
+        if (notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) return;
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (audio != null && audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return;
+        releaseChime(chimePlayer);
+        AudioAttributes attributes = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        try {
+            chimePlayer = MediaPlayer.create(this, toneResource(alertTone), attributes, 0);
+            if (chimePlayer == null) return;
+            chimePlayer.setOnCompletionListener(this::releaseChime);
+            chimePlayer.setOnErrorListener((player, what, extra) -> {
+                releaseChime(player);
+                return true;
+            });
+            chimePlayer.start();
+        } catch (RuntimeException e) {
+            releaseChime(chimePlayer);
+            Log.w("StoreOrderAlertService", "Could not play the order alert tone");
         }
+    }
+
+    private static int toneResource(String tone) {
+        switch (tone) {
+            case "soft": return R.raw.tone_soft;
+            case "bell": return R.raw.tone_bell;
+            case "rising": return R.raw.tone_rising;
+            case "pulse": return R.raw.tone_pulse;
+            case "bright": return R.raw.tone_bright;
+            default: return R.raw.tone_clear;
+        }
+    }
+
+    private void releaseChime(MediaPlayer player) {
+        if (player == null || player != chimePlayer) return;
+        chimePlayer = null;
+        player.release();
+    }
+
+    private void stopChimes() {
+        main.removeCallbacks(nextChime);
+        remainingChimes = 0;
+        chimeCycleRunning = false;
+        releaseChime(chimePlayer);
     }
 
     private Notification.Builder builder(String channel) {
@@ -185,6 +235,7 @@ public class StoreOrderAlertService extends Service {
 
     @Override public void onDestroy() {
         session = null;
+        stopChimes();
         network.shutdownNow();
         notifications.cancel(ORDER_NOTIFICATION);
         super.onDestroy();

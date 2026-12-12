@@ -719,6 +719,8 @@ const storeAlertPreference='wallaha-store-background-alerts';
 let heardOrders=null, storeAudio=null, storeTone='clear', editingProduct=null;
 let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)==='enabled';
 let nativeAlertsRunning=false, nativeAlertsPending=false;
+const STORE_CHIMES_PER_ALERT=4, STORE_CHIME_INTERVAL_MS=2000;
+let remainingStoreChimes=0, storeChimeTimer=null;
 backgroundAlertButton.hidden=!nativeStoreAlerts;
 function updateBackgroundAlertButton(){
   backgroundAlertButton.textContent=backgroundAlertsEnabled?'إيقاف إشعارات الخلفية':'تفعيل إشعارات الخلفية';
@@ -735,6 +737,7 @@ if(nativeStoreAlerts)nativeStoreAlerts.onmessage=event=>{
   if(event.data==='permission'){
     message('اسمح بإشعارات ولعه للمتاجر من إعدادات الموبايل عشان التنبيه يوصلك في الخلفية.');
   }else if(nativeAlertsRunning){
+    stopStoreChimes();
     message('');
   }
 };
@@ -789,6 +792,22 @@ function playStoreTone(){
   storeAudio.currentTime=0;
   return storeAudio.play();
 }
+function playNextStoreChime(){
+  if(!remainingStoreChimes){storeChimeTimer=null;return;}
+  remainingStoreChimes--;
+  playStoreTone().catch(()=>{});
+  storeChimeTimer=setTimeout(playNextStoreChime,STORE_CHIME_INTERVAL_MS);
+}
+function queueStoreChimes(){
+  remainingStoreChimes+=STORE_CHIMES_PER_ALERT;
+  if(storeChimeTimer===null)playNextStoreChime();
+}
+function stopStoreChimes(){
+  clearTimeout(storeChimeTimer);
+  storeChimeTimer=null;
+  remainingStoreChimes=0;
+  storeAudio?.pause();
+}
 byId('sound').onclick=async()=>{
   try{
     await playStoreTone();
@@ -829,7 +848,7 @@ function clearSession(){
   if(nativeStoreAlerts)nativeStoreAlerts.postMessage('stop');
   nativeAlertsRunning=nativeAlertsPending=false;
   byId('new-store-order-alert').hidden=true;
-  storeAudio?.pause();
+  stopStoreChimes();
   storeTone='clear';
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
@@ -927,7 +946,7 @@ async function refresh(force=false){
         ?'وصلك طلب جديد رقم '+(newOrders[0].order_number||newOrders[0].id)
         :'وصلك '+newOrders.length+' طلبات جديدة';
       alert.hidden=false;
-      if(!nativeAlertsRunning)playStoreTone().catch(()=>{});
+      if(!nativeAlertsRunning)queueStoreChimes();
     }else if(!ready.length){
       alert.hidden=true;
     }
