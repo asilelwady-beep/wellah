@@ -26,6 +26,7 @@ from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
 from concurrent.futures import Future
 from functools import lru_cache
 import chat_notifications
+from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file
 from threading import BoundedSemaphore, Lock
 from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_owner, redact_wallet
 from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
@@ -36,7 +37,7 @@ APP_TERMS_VERSION = "2026-12-10-r3"
 PUBLISHED_APP_TERMS_VERSIONS = frozenset((
     "2026-12-10", "2026-12-10-r2", APP_TERMS_VERSION,
 ))
-APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
+APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'catalog-import.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
 DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
 ADMIN_COOKIE_NAME = "__Host-wallah-admin"
@@ -1924,7 +1925,7 @@ def app_document(path):
     html = html.replace('__WALLAHA_TERMS_VERSION__', APP_TERMS_VERSION)
     if path in ('/', '/customer', '/admin'):
         # Ship startup dependencies in one compressed response, including on weak connections.
-        for name in ('maps.js', 'features.js'):
+        for name in ('maps.js', 'catalog-import.js', 'features.js'):
             source = (ROOT / name).read_text().replace('</script', '<\\/script')
             html = re.sub(r'<script src="/' + re.escape(name) + r'\?[^"<>]*"></script>',
                           lambda match: '<script>' + source + '</script>', html)
@@ -2024,8 +2025,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def body(self):
+        is_catalog_file = urlparse(self.path).path == '/api/products/import-file'
+        max_bytes = ((MAX_FILE_BYTES + 2) // 3) * 4 + 2048 if is_catalog_file else 3_000_000
         n = int(self.headers.get("Content-Length", "0"))
-        if n > 3_000_000:
+        if not 0 <= n <= max_bytes:
             raise ValueError("حجم الطلب كبير")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -2400,12 +2403,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path in ('/icon-192.png','/icon-512.png','/sw.js','/maps.js','/features.js','/leaflet.js','/leaflet.css'):
+        if path in ('/icon-192.png','/icon-512.png','/sw.js','/maps.js','/features.js','/catalog-import.js','/leaflet.js','/leaflet.css'):
             data=(ROOT/path[1:]).read_bytes()
-            mime='text/css' if path=='/leaflet.css' else 'application/javascript' if path in ('/sw.js','/maps.js','/features.js','/leaflet.js') else 'image/png'
+            mime='text/css' if path=='/leaflet.css' else 'application/javascript' if path in ('/sw.js','/maps.js','/features.js','/catalog-import.js','/leaflet.js') else 'image/png'
             compressed = mime!='image/png' and len(data)>2048 and 'gzip' in self.headers.get('Accept-Encoding','').lower()
             if compressed: data=gzip.compress(data,compresslevel=5)
-            self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-cache' if path in ('/sw.js','/maps.js','/features.js') else 'public, max-age=86400');self.send_header('Vary','Accept-Encoding')
+            self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-cache' if path in ('/sw.js','/maps.js','/features.js','/catalog-import.js') else 'public, max-age=86400');self.send_header('Vary','Accept-Encoding')
             if compressed: self.send_header('Content-Encoding','gzip')
             self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             return
@@ -2576,18 +2579,64 @@ class Handler(BaseHTTPRequestHandler):
             db.commit()
             self.respond(view)
 
+    def import_product_file(self, db, user, data):
+        action = data.get('action')
+        if action not in ('preview', 'confirm'):
+            raise ValueError('إجراء الاستيراد غير معروف')
+
+        def select_shop():
+            if user['role'] == 'merchant':
+                if 'merchant_id' in data:
+                    raise ValueError('استيراد المنتجات متاح لمتجرك فقط')
+                return merchant_shop(db, user['id'])
+            return db.execute('SELECT id,name,category FROM merchants WHERE id=? AND active=1 AND deleted=0',
+                              (int(data.get('merchant_id') or 0),)).fetchone()
+
+        shop = select_shop()
+        if not shop:
+            raise ValueError('اختر محلًا نشطًا للاستيراد')
+        products = parse_catalog_file(data.get('filename'), data.get('file'))
+        if action == 'confirm':
+            db.execute('BEGIN IMMEDIATE')
+            current = select_shop()
+            if not current or (current['id'], current['category']) != (shop['id'], shop['category']):
+                raise ValueError('بيانات المحل تغيّرت. راجع الملف وأعد المحاولة')
+        category = shop['category']
+        if category in HEALTH_CATEGORIES:
+            raise ValueError(HEALTH_DISABLED_MESSAGE)
+        if not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1 AND deleted=0', (category,)).fetchone():
+            raise ValueError('قسم المتجر غير متاح حاليًا')
+
+        existing = {cell_text(row['name']).casefold() for row in db.execute(
+            'SELECT name FROM products WHERE merchant_id=? AND deleted=0', (shop['id'],))}
+        for product in products:
+            product['duplicate'] = product['name'].casefold() in existing
+            product['active'] = product['stock'] >= (product['sale_step_grams'] / 1000 or 1)
+
+        new = [product for product in products if not product['duplicate']]
+        published = sum(product['active'] for product in new)
+        if action == 'confirm':
+            db.executemany('''INSERT INTO products(name,category,price,stock,active,merchant_id,sale_step_grams)
+                VALUES(?,?,?,?,?,?,?)''', [(p['name'], category, p['price'], p['stock'], int(p['active']),
+                                           shop['id'], p['sale_step_grams']) for p in new])
+            db.commit()
+        return self.respond({'shop': shop['name'], 'total': len(products), 'new': len(new),
+                             'published': published, 'hidden': len(new) - published,
+                             'skipped': len(products) - len(new),
+                             'sample': products[:20] if action == 'preview' else []})
+
     def do_POST(self):
         try:
+            path = urlparse(self.path).path
             data = self.body()
             with connect() as db:
-                path = urlparse(self.path).path
                 actor=self.user(db)
                 if actor and actor['staff_permissions'] is not None:
                     readable=path=='/api/admin/activity' and staff_access(actor,'admin-activity') or path=='/api/admin/chat/archive' and (staff_access(actor,'admin-orders') or staff_access(actor,'admin-driver-list'))
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers','/api/store/discounts'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers','/api/store/discounts','/api/products/import-file'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -2686,6 +2735,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'token':token,'role':u['role']})
                 user=actor
                 if not user: return self.respond({'error':'سجل الدخول أولًا'},401)
+                if path=='/api/products/import-file':
+                    if user['role'] not in ('admin', 'merchant'):
+                        return self.respond({'error':'خاص بحساب المتجر أو المسؤول الرئيسي'},403)
+                    return self.import_product_file(db, user, data)
                 if path=='/api/admin/store-account':
                     if user['role']!='admin': return self.respond({'error':'خاص بالمسؤول الرئيسي'},403)
                     mid=int(data['merchant_id'])

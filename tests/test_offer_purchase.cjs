@@ -6,12 +6,14 @@ const p={id:12,merchant_id:4,active:1,stock:4,price:20},ctx=vm.createContext({
  state:{banner_offers:[{purchase:{product_id:12,merchant_id:4,available:true}}],merchants:[{id:4,active:1}]},
  searchableProducts:()=>[p],cart:{},window:{appNotify(){}},hasCatalogPrice:p=>p.price>0,
  addProductToCart:async(id,buy,qty)=>{ctx.cart[id]=(ctx.cart[id]||0)+qty;ctx.selected=id},
- selectMerchant:id=>ctx.merchant=id,
+ selectMerchant:id=>ctx.merchant=id, soldByWeight:product=>product.sale_step_grams>0,
+ openCatalogProduct:id=>ctx.detail=id,
 });
 const clock=html.slice(html.indexOf('const merchantClock ='),html.indexOf('function merchantCards('));
 vm.runInContext(clock+code,ctx);
 (async()=>{
  await ctx.addOfferProduct(0);assert.equal(ctx.cart[12],1);assert.equal(ctx.selected,12);
+ p.sale_step_grams=1;await ctx.addOfferProduct(0);assert.equal(ctx.detail,12);assert.equal(ctx.cart[12],1);delete p.sale_step_grams;
  ctx.state.merchants[0].opens_at='00:00';ctx.state.merchants[0].closes_at='00:01';
  assert.equal(ctx.merchantIsClosed(ctx.state.merchants[0],'00:01'),true);
  assert.equal(ctx.merchantIsClosed({opens_at:'22:00',closes_at:'02:00'},'01:59'),false);

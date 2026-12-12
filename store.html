@@ -171,7 +171,20 @@ li { margin: .25rem 0 }
 .store-confirm[data-tone="danger"] [value="confirm"] { background: #a32527 }
 .store-confirm[data-tone="danger"] [value="confirm"]:hover { background: #861d1f }
 </style>
-</head>
+<style>
+.catalog-file-import{width:min(650px,calc(100vw - 30px));max-height:86vh;overflow:auto;padding:20px;border:1px solid #f3d6c2;border-radius:20px;background:#fff;color:#3d2b24}
+.catalog-file-import::backdrop{background:#35201499}
+.catalog-import-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.catalog-import-heading h2{margin:0;font-size:20px}
+.catalog-file-import form{display:grid;gap:12px;margin-top:14px}
+.catalog-file-import p{margin:0}
+.catalog-file-import details{background:#fff7ef;padding:10px;border-radius:9px}
+.catalog-file-import [data-table]{overflow:auto}
+.catalog-file-import table{border-collapse:collapse;width:100%;font-size:.87rem}
+.catalog-file-import :is(th,td){padding:8px;text-align:start;border-bottom:1px solid #f4dfd0}
+.catalog-file-import [data-status]:empty,.catalog-file-import [data-table]:empty{display:none}
+.catalog-file-import [hidden]{display:none!important}
+</style></head>
 <body>
 <header><svg class="brand-mark" aria-hidden="true" viewBox="0 0 108 108"><defs><linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ff8035"/><stop offset="1" stop-color="#c63511"/></linearGradient></defs><rect width="108" height="108" fill="url(#brand)"/><path fill="#fff" d="M30 47h48l-3 29a8 8 0 0 1-8 7H41a8 8 0 0 1-8-7zM40 44v-4a14 14 0 0 1 28 0v4h-6v-4a8 8 0 0 0-16 0v4z"/><path fill="#dc4818" d="M57 52c1 6 7 8 7 14a10 10 0 0 1-20 0c0-4 3-7 5-9 0 3 2 5 3 5 3-3 5-6 5-10z"/></svg><h1>ولعه للمتاجر</h1></header>
 <p id="message" role="status">جاري فتح حساب المتجر…</p>
@@ -245,7 +258,7 @@ li { margin: .25rem 0 }
 </section>
 <section id="products-screen" hidden>
 <section class="panel" aria-labelledby="products-title">
-<div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button></div>
+<div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button><button id="import-products" type="button">إضافة من ملف</button></div>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
 <form id="product-form" hidden>
 <div class="product-fields">
@@ -257,8 +270,8 @@ li { margin: .25rem 0 }
 </select></label>
 <label><span id="product-price-label">سعر القطعة بالجنيه</span><input name="price" type="number" required min="0.01" step="0.01"></label>
 <label><span id="product-stock-label">عدد القطع المتاحة</span><input name="stock" type="number" required min="0" max="9999999" step="1"></label>
-<label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="250" disabled>
-<small class="muted">مثلاً ٢٥٠ يسمح بطلب ربع كيلو، نص كيلو، وهكذا.</small></label>
+<label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="1" disabled>
+<small class="muted">سيبها ١ عشان العميل يكتب أي وزن، زي ١٠٠ أو ٢٥٠ جرام. اختار زيادة أكبر لو المنتج بيتباع بأوزان محددة.</small></label>
 </div>
 <label class="product-photo-field">صورة المنتج (اختياري)<input id="product-photo" type="file" accept="image/*"></label>
 <img id="product-preview" alt="معاينة صورة المنتج" hidden>
@@ -320,6 +333,7 @@ li { margin: .25rem 0 }
   </form>
 </dialog>
 <script src="/vendor/qrcode.js"></script>
+<script src="/catalog-import.js?v=1"></script>
 <script>
 const byId=id=>document.getElementById(id);
 const storeConfirmDialog=byId('store-confirm');
@@ -776,6 +790,7 @@ async function request(path,data){
   return result;
 }
 function clearSession(){
+  document.querySelector('.catalog-file-import')?.close();
   if(storeConfirmDialog.open)storeConfirmDialog.close('cancel');
   discountProducts=[];discountSaving=false;discountFields.disabled=true;discountRetry.hidden=true;
   showProductDiscount({percent:0,product_ids:null});
@@ -991,6 +1006,10 @@ async function updateProduct(button,data){
   }catch(error){byId('product-status').textContent=error.message}
   finally{button.disabled=false}
 }
+byId('import-products').onclick=()=>openCatalogFileImport({
+  request,
+  afterImport:()=>{productSearch.value='';return loadProducts();}
+});
 byId('add-product').onclick=()=>{
   resetProductForm();
   productForm.hidden=false;
