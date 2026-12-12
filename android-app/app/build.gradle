@@ -27,8 +27,8 @@ android {
         store {
             dimension 'role'
             applicationId 'com.wallah.store'
-            versionCode 27
-            versionName '1.1.16'
+            versionCode 28
+            versionName '1.1.17'
             resValue 'string', 'app_name', 'ولعه للمتاجر'
             buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/store"'
         }
