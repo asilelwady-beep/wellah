@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import io
 import json
 from threading import Thread
 import time
@@ -42,6 +43,37 @@ class StoreHandoffTest(unittest.TestCase):
             digest = hashlib.sha256(str(uid).encode()).hexdigest()
             db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
         return uid
+
+    def test_new_order_alerts_use_dashboard_tone_and_stay_with_the_store(self):
+        app = self.app
+        path = '/api/store/order-alerts'
+        settings = '/api/admin/notification-tones'
+        self.assertEqual(app.request(self.store_user, path)[1]['notification_tone'], 'clear')
+        self.assertEqual(app.request(app.customer, path)[0], 403)
+        tones = {'customer': 'soft', 'driver': 'clear', 'merchant': 'bell'}
+        self.assertEqual(app.request(self.store_user, settings, tones)[0], 403)
+        self.assertEqual(app.request(app.owner, settings, {**tones, 'merchant': 'unknown'})[0], 400)
+        app.post(app.owner, settings, tones)
+        app.post(app.owner, settings, {'customer': 'bright', 'driver': 'pulse'})
+
+        self.assertEqual(app.request(self.store_user, '/api/store/orders')[1]['notification_tone'], 'bell')
+        self.assertEqual(app.request(self.store_user, path)[1]['notification_tone'], 'bell')
+        self.assertEqual([order['id'] for order in app.request(self.store_user, path)[1]['orders']], [app.oid])
+        self.assertEqual(app.request(self.other_user, path)[1]['orders'], [])
+        with server.connect() as db:
+            db.execute("UPDATE orders SET status='cancelled' WHERE id=?", (app.oid,))
+        self.assertEqual(app.request(self.store_user, path)[1]['orders'], [])
+
+        handler = object.__new__(server.Handler)
+        handler.path = '/notification-audio/bell.wav'
+        handler.headers = {}
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = io.BytesIO()
+        handler.do_GET()
+        handler.send_header.assert_any_call('Content-Type', 'audio/wav')
+        self.assertEqual(handler.wfile.getvalue(), (server.TONE_AUDIO / 'tone_bell.wav').read_bytes())
 
     def test_publish_offer_card_and_buy_at_pack_price(self):
         app = self.app

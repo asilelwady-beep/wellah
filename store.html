@@ -200,6 +200,7 @@ li { margin: .25rem 0 }
 <span><strong id="shop"></strong><span class="caption">ملف المحل</span></span><span class="profile-arrow" aria-hidden="true">‹</span>
 </button>
 <section id="orders-screen" aria-labelledby="orders-title">
+<p id="new-store-order-alert" role="status" hidden></p>
 <div id="order-heading" class="actions"><h2 id="orders-title">الطلبات الحالية</h2><button id="refresh" class="secondary">تحديث</button></div>
 <section id="orders" aria-label="طلبات المتجر"></section>
 </section>
@@ -303,7 +304,7 @@ li { margin: .25rem 0 }
 <button>حفظ الصورة</button>
 <p id="photo-status" role="status"></p>
 </form>
-<div class="actions"><button id="sound">تفعيل صوت الطلبات</button><button id="logout">تسجيل خروج</button></div>
+<div class="actions"><button id="sound">اختبار نغمة الطلبات</button><button id="background-alerts" class="secondary" hidden>تفعيل إشعارات الخلفية</button><button id="logout">تسجيل خروج</button></div>
 </section>
 </section>
 <nav class="bottom-nav" aria-label="أقسام المتجر">
@@ -711,7 +712,46 @@ const statusLabels={new:'طلب جديد للتجهيز',awaiting_driver:'بان
   assigned:'الطيار في الطريق للمحل',ready:'جاهز للاستلام',picked_up:'استلم الطيار الطلب',
   on_way:'استلم الطيار الطلب · في الطريق للتسليم',delivered:'تم التسليم للعميل',
   cancelled:'ملغي',returning:'تعذر التسليم · جاري الإرجاع',returned:'تم الإرجاع',delivery_failed:'تعذر التسليم'};
-let heardOrders=null, storeAudio=null, editingProduct=null;
+const storeToneKeys=new Set(['soft','clear','bell','rising','pulse','bright']);
+const nativeStoreAlerts=window.WallahaStoreAlerts;
+const backgroundAlertButton=byId('background-alerts');
+const storeAlertPreference='wallaha-store-background-alerts';
+let heardOrders=null, storeAudio=null, storeTone='clear', editingProduct=null;
+let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)==='enabled';
+let nativeAlertsRunning=false, nativeAlertsPending=false;
+backgroundAlertButton.hidden=!nativeStoreAlerts;
+function updateBackgroundAlertButton(){
+  backgroundAlertButton.textContent=backgroundAlertsEnabled?'إيقاف إشعارات الخلفية':'تفعيل إشعارات الخلفية';
+}
+function syncNativeStoreAlerts(prompt=false){
+  if(!nativeStoreAlerts||!backgroundAlertsEnabled||nativeAlertsRunning||nativeAlertsPending
+     ||!savedSession||!heardOrders||document.hidden||sessionState!=='signed-in')return;
+  nativeAlertsPending=true;
+  nativeStoreAlerts.postMessage(JSON.stringify({token:savedSession,baseline:[...heardOrders],prompt}));
+}
+if(nativeStoreAlerts)nativeStoreAlerts.onmessage=event=>{
+  nativeAlertsPending=false;
+  nativeAlertsRunning=event.data==='started'&&backgroundAlertsEnabled&&sessionState==='signed-in';
+  if(event.data==='permission'){
+    message('اسمح بإشعارات ولعه للمتاجر من إعدادات الموبايل عشان التنبيه يوصلك في الخلفية.');
+  }else if(nativeAlertsRunning){
+    message('');
+  }
+};
+backgroundAlertButton.onclick=()=>{
+  if(!savedSession){message('سجّل الدخول مرة تانية لتفعيل إشعارات الخلفية.');return;}
+  backgroundAlertsEnabled=!backgroundAlertsEnabled;
+  localStorage.setItem(storeAlertPreference,backgroundAlertsEnabled?'enabled':'disabled');
+  updateBackgroundAlertButton();
+  if(backgroundAlertsEnabled){
+    syncNativeStoreAlerts(true);
+  }else{
+    nativeAlertsRunning=nativeAlertsPending=false;
+    nativeStoreAlerts.postMessage('stop');
+    message('');
+  }
+};
+updateBackgroundAlertButton();
 const saleMode=byId('product-sale-mode');
 const legacySaleMode=saleMode.querySelector('[value="legacy"]');
 const weightStep=productForm.elements.namedItem('weight-step');
@@ -743,26 +783,15 @@ function resetProductForm(){
 }
 byId('cancel-edit').onclick=resetProductForm;
 function playStoreTone(){
-  if(storeAudio?.state!=='running')return false;
-  [523.25,659.25,783.99].forEach((frequency,index)=>{
-    const at=storeAudio.currentTime+index*.14;
-    const oscillator=storeAudio.createOscillator(), gain=storeAudio.createGain();
-    oscillator.frequency.value=frequency;
-    gain.gain.setValueAtTime(.16,at);
-    gain.gain.exponentialRampToValueAtTime(.001,at+.22);
-    oscillator.connect(gain);gain.connect(storeAudio.destination);
-    oscillator.start(at);oscillator.stop(at+.23);
-  });
-  return true;
+  storeAudio ||= new window.Audio();
+  const url='/notification-audio/'+storeTone+'.wav';
+  if(storeAudio.getAttribute('src')!==url)storeAudio.src=url;
+  storeAudio.currentTime=0;
+  return storeAudio.play();
 }
 byId('sound').onclick=async()=>{
   try{
-    const Audio=window.AudioContext||window.webkitAudioContext;
-    if(!Audio)throw Error();
-    if(!storeAudio)storeAudio=new Audio();
-    await storeAudio.resume();
-    if(!playStoreTone())throw Error();
-    byId('sound').textContent='اختبار صوت الطلبات';
+    await playStoreTone();
   }catch{message('تعذر تشغيل صوت الطلبات على الجهاز.')}
 };
 async function request(path,data){
@@ -797,6 +826,11 @@ function clearSession(){
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
+  if(nativeStoreAlerts)nativeStoreAlerts.postMessage('stop');
+  nativeAlertsRunning=nativeAlertsPending=false;
+  byId('new-store-order-alert').hidden=true;
+  storeAudio?.pause();
+  storeTone='clear';
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
   showHistory('delivered');
@@ -884,15 +918,27 @@ async function refresh(force=false){
   try{
     const data=await request('store/orders');
     if(sessionVersion!==session||signingOut)return;
-    const ids=data.orders.filter(order=>order.can_prepare).map(order=>order.id);
-    if(heardOrders&&ids.some(id=>!heardOrders.has(id)))playStoreTone();
-    if(!heardOrders)heardOrders=new Set();
-    for(const id of ids)heardOrders.add(id);
+    storeTone=storeToneKeys.has(data.notification_tone)?data.notification_tone:'clear';
+    const ready=data.orders.filter(order=>order.can_prepare);
+    const newOrders=heardOrders?ready.filter(order=>!heardOrders.has(order.id)):[];
+    const alert=byId('new-store-order-alert');
+    if(newOrders.length){
+      alert.textContent=newOrders.length===1
+        ?'وصلك طلب جديد رقم '+(newOrders[0].order_number||newOrders[0].id)
+        :'وصلك '+newOrders.length+' طلبات جديدة';
+      alert.hidden=false;
+      if(!nativeAlertsRunning)playStoreTone().catch(()=>{});
+    }else if(!ready.length){
+      alert.hidden=true;
+    }
+    heardOrders ||= new Set();
+    for(const order of ready)heardOrders.add(order.id);
     render(data,force);
     const opening=sessionState==='checking';
     if(opening)message('');
     sessionState='signed-in';
     login.hidden=true;dashboard.hidden=false;
+    syncNativeStoreAlerts();
     if(opening)loadProfile().catch(error=>message(error.message));
   }catch(error){
     if(sessionVersion!==session||signingOut)return;
@@ -1074,6 +1120,7 @@ function syncStore(force=false){
 setInterval(syncStore,2500);
 document.addEventListener('visibilitychange',()=>syncStore(true));
 window.addEventListener('online',()=>syncStore(true));
+window.addEventListener('focus',()=>syncStore(true));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js?v=live-ui-2',{updateViaCache:'none'}).catch(()=>{});
 rememberSession().then(token=>{
   savedSession=typeof token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(token)?token:'';

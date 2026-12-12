@@ -410,20 +410,27 @@ function selectCustomerDiscount(id){
 }
 function adminCustomerRows(){const q=adminCustomerQuery.trim().toLowerCase(),ranked=[...(state.customers||[])].sort((a,b)=>Number(b.completed_orders||0)-Number(a.completed_orders||0)||Number(b.total_orders||0)-Number(a.total_orders||0)||Number(b.id)-Number(a.id)),rank=new Map(ranked.map((c,i)=>[c.id,i+1])),threshold=Number(state.settings?.customer_tier_threshold||0),percent=Number(state.settings?.customer_tier_percent||0),items=ranked.filter(c=>!q||[c.name,c.phone,c.email,c.id].some(v=>String(v||'').toLowerCase().includes(q))).filter((c,i)=>!adminCustomerLimit||i<adminCustomerLimit);return items.map(c=>{const r=rank.get(c.id),eligible=threshold>0&&percent>0&&Number(c.completed_orders||0)>=Number(c.customer_tier_last_reward_orders||0)+threshold;return `<article class="card"><div class="admin-subheading"><span class="admin-section-symbol">${adminIcon('drivers')}</span><div><h3>${r<=10?'🏆 ':''}#${r} · ${esc(c.name||'بدون اسم')} · #${c.id}</h3><p>${r<=10?'ضمن أفضل ١٠ عملاء · ':r<=20?'ضمن أفضل ٢٠ عميل · ':''}${c.disabled?'الحساب موقوف':'الحساب نشط'} · ${Number(c.completed_orders||0)} طلب مكتمل من ${Number(c.total_orders||0)}${eligible?' · مكافأة خصم '+percent+'٪ متاحة للطلب التالي':''}${threshold>0?' · تقدم الدورة '+Math.min(Math.max(0,Number(c.completed_orders||0)-Number(c.customer_tier_last_reward_orders||0)),threshold)+'/'+threshold:''}</p></div></div><p>الهاتف: <b dir="ltr">${esc(c.phone||'—')}</b></p><p>البريد: <b dir="ltr">${esc(c.email||'غير مسجل')}</b></p><p class="pill">خصم مستمر: الشحن ${money(Number(c.shipping_discount_cents||0)/100)} · الطلب ${money(Number(c.order_discount_cents||0)/100)}</p><p class="pill">خصم للطلب القادم: الشحن ${money(Number(c.next_shipping_discount_cents||0)/100)} · الطلب ${money(Number(c.next_order_discount_cents||0)/100)}</p>${c.disabled?`<button onclick="manageCustomer(${c.id},'enable')">إعادة تفعيل الحساب</button>`:`<div class="row"><label>نوع الخصم<select id="customer-discount-scope-${c.id}" onchange="selectCustomerDiscount(${c.id})"><option value="shipping">رسوم الشحن</option><option value="order">إجمالي الطلب</option></select></label><label>متى يتطبق؟<select id="customer-discount-frequency-${c.id}" onchange="selectCustomerDiscount(${c.id})"><option value="recurring">في كل طلب</option><option value="once">الطلب القادم فقط</option></select></label><label>قيمة الخصم بالجنيه<input id="customer-discount-amount-${c.id}" value="${c.shipping_discount_cents?Number(c.shipping_discount_cents)/100:''}" type="number" min="0" max="10000" step=".01" placeholder="مثلاً 10"></label>${discountReasonField('customer-discount-reason-'+c.id,c.shipping_discount_reason||'')}<button onclick="saveCustomerDiscount(${c.id})">حفظ الخصم</button><button class="secondary" onclick="manageCustomer(${c.id},'disable')">إيقاف الحساب</button></div>`}</article>`}).join('')||adminEmptyPanel('drivers','لا يوجد عملاء مطابقون','جرب البحث بالاسم أو الهاتف أو البريد.')}
 const notificationToneLabels={soft:'نغمة هادئة',clear:'ماريمبا',bell:'جرس معدني',rising:'بيانو صاعد',pulse:'نبض إيقاعي',bright:'رنين زجاجي'};
-let notificationPreviewAudio;
+let notificationPreviewAudio, merchantTonePreview;
 function notificationToneSettings(){
   const tones=state.notification_tones;
   if(!tones)return '';
-  const selectors=[['customer','تطبيق العميل'],['driver','تطبيق الطيار']].map(([role,label])=>
+  const selectors=[['customer','تطبيق العميل'],['driver','تطبيق الطيار'],['merchant','تطبيق المتاجر']].map(([role,label])=>
     `<div class="row"><label>${label}<select name="${role}">${Object.entries(notificationToneLabels).map(([key,name])=>
       `<option value="${key}" ${tones[role]===key?'selected':''}>${name}</option>`).join('')}</select></label>
-      <button type="button" class="secondary" onclick="previewNotificationTone(this.form.elements.${role}.value)">اسمع النغمة</button></div>`).join('');
+      <button type="button" class="secondary" onclick="previewNotificationTone(this.form.elements.${role}.value,'${role}')">اسمع النغمة</button></div>`).join('');
   return `<form id="notification-tone-settings" class="card stack" onsubmit="saveNotificationTones(event)">
     <h3>نغمات إشعارات التطبيقات</h3>${selectors}
     <button type="submit">حفظ النغمات</button></form>`;
 }
-async function previewNotificationTone(tone){
+async function previewNotificationTone(tone,role){
   try{
+    if(role==='merchant'){
+      if(!Object.hasOwn(notificationToneLabels,tone))return;
+      merchantTonePreview ||= new window.Audio();
+      merchantTonePreview.src='/notification-audio/'+tone+'.wav';
+      await merchantTonePreview.play();
+      return;
+    }
     const Audio=window.AudioContext||window.webkitAudioContext;
     if(!notificationPreviewAudio)notificationPreviewAudio=new Audio();
     await notificationPreviewAudio.resume();
@@ -432,9 +439,9 @@ async function previewNotificationTone(tone){
 }
 async function saveNotificationTones(event){
   event.preventDefault();
-  const {customer,driver}=event.currentTarget.elements;
+  const {customer,driver,merchant}=event.currentTarget.elements;
   try{
-    await api('admin/notification-tones',{customer:customer.value,driver:driver.value});
+    await api('admin/notification-tones',{customer:customer.value,driver:driver.value,merchant:merchant.value});
     appNotify('تم حفظ نغمات التطبيقات',{tone:'success'});
   }catch(e){appNotify(e.message,{tone:'error'})}
 }
