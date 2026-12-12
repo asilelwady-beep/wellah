@@ -250,8 +250,15 @@ li { margin: .25rem 0 }
 <form id="product-form" hidden>
 <div class="product-fields">
 <label>اسم المنتج<input name="name" required maxlength="160"></label>
-<label>السعر بالجنيه<input name="price" type="number" required min="0.01" step="0.01"></label>
-<label>الكمية المتاحة<input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+<label>طريقة البيع<select name="sale-mode" id="product-sale-mode">
+<option value="piece">بالقطعة أو العبوة</option>
+<option value="weight">بالوزن</option>
+<option value="legacy" hidden>طريقة البيع الحالية</option>
+</select></label>
+<label><span id="product-price-label">سعر القطعة بالجنيه</span><input name="price" type="number" required min="0.01" step="0.01"></label>
+<label><span id="product-stock-label">عدد القطع المتاحة</span><input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+<label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="250" disabled>
+<small class="muted">مثلاً ٢٥٠ يسمح بطلب ربع كيلو، نص كيلو، وهكذا.</small></label>
 </div>
 <label class="product-photo-field">صورة المنتج (اختياري)<input id="product-photo" type="file" accept="image/*"></label>
 <img id="product-preview" alt="معاينة صورة المنتج" hidden>
@@ -691,10 +698,27 @@ const statusLabels={new:'طلب جديد للتجهيز',awaiting_driver:'بان
   on_way:'استلم الطيار الطلب · في الطريق للتسليم',delivered:'تم التسليم للعميل',
   cancelled:'ملغي',returning:'تعذر التسليم · جاري الإرجاع',returned:'تم الإرجاع',delivery_failed:'تعذر التسليم'};
 let heardOrders=null, storeAudio=null, editingProduct=null;
+const saleMode=byId('product-sale-mode');
+const legacySaleMode=saleMode.querySelector('[value="legacy"]');
+const weightStep=productForm.elements.namedItem('weight-step');
+function updateProductSaleMode(){
+  const weighted=saleMode.value==='weight', legacy=saleMode.value==='legacy';
+  byId('product-price-label').textContent=weighted?'سعر الكيلو بالجنيه':legacy?'السعر بالجنيه':'سعر القطعة أو العبوة بالجنيه';
+  byId('product-stock-label').textContent=weighted?'المخزون المتاح بالكيلو':legacy?'الكمية المتاحة':'عدد القطع أو العبوات المتاحة';
+  productForm.elements.namedItem('stock').step=weighted?'0.001':legacy?'any':'1';
+  byId('product-weight-field').hidden=!weighted;
+  weightStep.disabled=!weighted;
+  weightStep.required=weighted;
+}
+saleMode.onchange=updateProductSaleMode;
+
 function resetProductForm(){
   productForm.hidden=true;
   editingProduct=null;
   productForm.reset();
+  legacySaleMode.hidden=true;
+  saleMode.disabled=false;
+  updateProductSaleMode();
   imageSelection++;
   currentProductImage='';newProductImage='';
   previewProductImage('');
@@ -788,7 +812,7 @@ function render(data,force){
       node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
       node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
     for(const item of order.items){
-      const amount=item.requested_amount?item.requested_amount+' جنيه':item.quantity+' '+item.unit;
+      const amount=item.requested_amount?item.requested_amount+' جنيه':item.unit==='كجم'&&item.quantity<1?number.format(item.quantity*1000)+' جرام':number.format(item.quantity)+' '+item.unit;
       const line=node('li'), label=node('span',item.name+' · '+amount);
       line.className='order-item';
       label.className='order-item-label';
@@ -900,10 +924,11 @@ async function loadProducts(conditional=false){
     }
     const meta=node('div'), prices=node('div');
     const discounted=product.discount_percent>0;
-    const price=node('strong',money.format(discounted?product.discounted_price:product.price));
+    const perKg=product.sale_step_grams>0?' / كيلو':'';
+    const price=node('strong',money.format(discounted?product.discounted_price:product.price)+perKg);
     meta.className='product-meta';prices.className='product-prices';price.className='product-price';
     if(discounted){
-      const original=node('del',money.format(product.price));
+      const original=node('del',money.format(product.price)+perKg);
       original.className='product-price-original';
       original.setAttribute('aria-label','السعر الأصلي '+money.format(product.price));
       price.setAttribute('aria-label','السعر بعد الخصم '+money.format(product.discounted_price));
@@ -913,7 +938,7 @@ async function loadProducts(conditional=false){
     }else prices.append(price);
     const status=node('span',product.active?'معروض':'مخفي');
     status.className='product-status'+(product.active?'':' is-hidden');
-    const stock=node('span',product.stock?'المخزون '+number.format(product.stock):'نفد المخزون');
+    const stock=node('span',product.stock?'المخزون '+number.format(product.stock)+(perKg?' كجم':''):'نفد المخزون');
     stock.className='muted';
     meta.append(prices,status,stock);
     card.append(media,node('h3',product.name),meta);
@@ -928,6 +953,11 @@ async function loadProducts(conditional=false){
       previewProductImage(currentProductImage);
       productForm.hidden=false;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
+      legacySaleMode.hidden=!(product.sold_by_weight&&product.sale_step_grams==null);
+      saleMode.value=legacySaleMode.hidden?(product.sale_step_grams>0?'weight':'piece'):'legacy';
+      saleMode.disabled=Boolean(product.offer_pack);
+      if(product.sale_step_grams>0)weightStep.value=product.sale_step_grams;
+      updateProductSaleMode();
       byId('save-product').textContent='حفظ التعديل';
       byId('cancel-edit').hidden=false;
       productForm.elements.namedItem('name').focus();
@@ -970,7 +1000,10 @@ byId('add-product').onclick=()=>{
 productForm.onsubmit=event=>{
   event.preventDefault();
   if(saveProduct.disabled)return;
-  const data={action:editingProduct===null?'add':'edit',id:editingProduct,...Object.fromEntries(new FormData(productForm))};
+  const fields=new FormData(productForm);
+  const data={action:editingProduct===null?'add':'edit',id:editingProduct,
+              name:fields.get('name'),price:fields.get('price'),stock:fields.get('stock')};
+  if(!saleMode.disabled&&saleMode.value!=='legacy')data.sale_step_grams=saleMode.value==='weight'?Number(weightStep.value):0;
   if(newProductImage)data.image=newProductImage;
   updateProduct(saveProduct,data);
 };

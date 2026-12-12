@@ -14,7 +14,8 @@ function setup(){
    fetchJsonWithTimeout:async()=>{calls++;if(failed)throw Error('offline');return new Promise(resolve=>{release=data=>resolve({response:{ok:true},data})})},
    refresh:async()=>{refreshes++},checkAppUpdate:async()=>{},saveCustomerCatalogCache(){},renderLiveCustomer(){renders++},
  });
- vm.runInContext(code,ctx);
+ const pricing=html.slice(html.indexOf('function productLinePrice('),html.indexOf('function customerProductPrice('));
+ vm.runInContext(pricing+code,ctx);
  const renderLiveCustomer=ctx.renderLiveCustomer;
  ctx.renderLiveCustomer=()=>{renders++};
  return {ctx,events,renderLiveCustomer,send:data=>release(data),get timer(){return timer},get calls(){return calls},get refreshes(){return refreshes},get renders(){return renders},set failed(v){failed=v}};
@@ -42,5 +43,7 @@ const delta={ui_revision:'new123',changed:true,reload_state:false,customer_live_
  s.ctx.searchableProducts=()=>[{id:1,price:23}];s.ctx.productPrice=p=>p.price;s.ctx.money=n=>String(n);s.ctx.soldByWeight=()=>false;s.ctx.customerProductPrice=(p,suffix)=>p.price+suffix;
  s.ctx.refreshCheckoutTotal=()=>{totalCalls++};s.ctx.refreshCheckoutQuote=()=>{quoteCalls++};s.ctx.render=()=>{throw Error('Checkout form must stay mounted')};
  s.renderLiveCustomer();assert.equal(total.textContent,'46');assert.equal(unit.innerHTML,'السعر 23 / قطعة');assert.equal(totalCalls,1);assert.equal(quoteCalls,1);
+ s.ctx.searchableProducts=()=>[{id:1,price:199.99,sale_step_grams:125}];s.ctx.cart={1:0.125};
+ s.renderLiveCustomer();assert.equal(total.textContent,'25','Discounted weight totals round to the amount charged');
  console.log('Live updates: price/offer delta, focused search, deletion, single flight, races, reconnect and checkout guard passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

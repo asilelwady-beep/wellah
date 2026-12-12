@@ -140,9 +140,17 @@ class SafeMapsRedirect(HTTPRedirectHandler):
 
 
 
+def sale_step_grams(product):
+    # NULL keeps the original catalog rules. Zero explicitly means sold by the piece.
+    return product['sale_step_grams'] if 'sale_step_grams' in product.keys() else None
+
+
 def sold_by_weight(product):
     if 'offer_pack' in product.keys() and product['offer_pack']:
         return False
+    step = sale_step_grams(product)
+    if step is not None:
+        return step > 0
     if 'price_basis_weight_kg' in product.keys() and product['price_basis_weight_kg'] and product['price_basis_weight_kg'] > 0:
         return True
     name, category = product['name'], product['category']
@@ -154,12 +162,14 @@ def sold_by_weight(product):
 
 def supports_price_selected_weight(product):
     """Deli and cheese sold by weight may be ordered in 10-gram increments by spend."""
-    if not sold_by_weight(product) or product['category'] != 'سوبر ماركت':
+    if sale_step_grams(product) is not None or not sold_by_weight(product) or product['category'] != 'سوبر ماركت':
         return False
     return bool(re.search(r'لانشون|لنشون|لَنشون|بسطرمة|سلامي|سلامى|مرتديلا|ديك رومي|جبنة|جبن|جبنه|موتزاريلا', product['name'], re.I))
 
 
 def weight_basis(product):
+    if sale_step_grams(product):
+        return 1.0
     match = re.search(r'(\d+(?:[.]\d+)?)\s*(كجم|كيلو|kg|جرام|غرام|جم|g)\b', product['name'], re.I)
     if not match:
         return float(product['price_basis_weight_kg'] or 1) if 'price_basis_weight_kg' in product.keys() else 1.0
@@ -172,12 +182,20 @@ def order_quantity(product, value):
     if not math.isfinite(quantity) or quantity <= 0 or quantity > 100000:
         raise ValueError('الكمية غير صحيحة')
     if sold_by_weight(product):
-        step = 0.01 if supports_price_selected_weight(product) else 0.25
-        if abs(quantity / step - round(quantity / step)) > 1e-7:
-            raise ValueError('اختر وزنًا بزيادات 10 جرام' if step == 0.01 else 'اختر الوزن بمضاعفات ربع كيلو')
+        grams = sale_step_grams(product) or (10 if supports_price_selected_weight(product) else 250)
+        portions = quantity * 1000 / grams
+        if abs(portions - round(portions)) > 1e-7:
+            raise ValueError(f'اختر وزنًا بمضاعفات {grams} جرام')
+        if sale_step_grams(product):
+            return round(portions) * grams / 1000
     elif quantity != int(quantity):
         raise ValueError('هذا المنتج يباع بالقطعة')
     return quantity
+
+
+def adjust_product_stock(db, product_id, delta):
+    db.execute("""UPDATE products SET stock=CASE WHEN sale_step_grams>0
+        THEN ROUND(stock+?,3) ELSE stock+? END WHERE id=?""", (delta,delta,product_id))
 
 
 def connect():
@@ -384,6 +402,10 @@ def init():
         for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_percent','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_ids','TEXT'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('products','offer_pack','INTEGER NOT NULL DEFAULT 0'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+        if 'sale_step_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
+            db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER CHECK(sale_step_grams BETWEEN 0 AND 100000)')
+        if 'line_cents' not in {x['name'] for x in db.execute('PRAGMA table_info(order_items)')}:
+            db.execute('ALTER TABLE order_items ADD COLUMN line_cents INTEGER')
         for column,definition in [('driver_earning_cents' ,'INTEGER NOT NULL DEFAULT 0'),('driver_earning_paid','INTEGER NOT NULL DEFAULT 0'),('commission_percent','REAL NOT NULL DEFAULT 0'),('commission_cents','INTEGER NOT NULL DEFAULT 0'),('commission_locked','INTEGER NOT NULL DEFAULT 0')]:
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
@@ -1199,6 +1221,18 @@ def store_item_cents(amount):
     return int((Decimal(str(amount))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
 
 
+def order_item_amount(item):
+    if item['line_cents'] is not None:
+        return Decimal(item['line_cents'])/100
+    if item['requested_amount'] is not None:
+        return Decimal(str(item['requested_amount']))
+    return Decimal(str(item['unit_price']))*Decimal(str(item['quantity']))
+
+
+def order_line_cents(unit_price, quantity):
+    return store_item_cents(Decimal(str(unit_price))*Decimal(str(quantity)))
+
+
 def store_replacement(db, order, item, product_id=None):
     sql='''SELECT * FROM products WHERE merchant_id=? AND id<>? AND active=1
         AND deleted=0 AND price_pending=0 AND price>0 AND stock>0 AND NOT requires_prescription
@@ -1215,13 +1249,21 @@ def store_replacement(db, order, item, product_id=None):
         basis=weight_basis(product) if weighted else 1
         unit_price=merchant_product_price(product,discounts)/basis
         quantity=float(item['requested_amount'])/unit_price if item['requested_amount'] is not None else item['quantity']
+        if sale_step_grams(product):
+            if item['requested_amount'] is not None:
+                continue
+            try:
+                quantity=order_quantity(product,quantity)
+            except ValueError:
+                continue
         if quantity/basis<=product['stock']:
+            cents=store_item_cents(item['requested_amount']) if item['requested_amount'] is not None else order_line_cents(unit_price,quantity)
             yield {'id':product['id'],'name':product['name'],'quantity':quantity,'unit_price':unit_price,
-                   'stock_quantity':quantity/basis,'cents':store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else quantity*unit_price)}
+                   'stock_quantity':quantity/basis,'cents':cents,'line_cents':cents if sale_step_grams(product) else None}
 
 
 def store_item_total(order, item, replacement_cents):
-    original=store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else item['quantity']*item['unit_price'])
+    original=store_item_cents(order_item_amount(item))
     total=store_item_cents(order['total'])
     return max(0,total+replacement_cents-original)
 
@@ -1750,7 +1792,7 @@ def publish_banner_offers(handler, db, data):
 
 
 def preview_catalog(db, product_ids=None):
-    query="SELECT p.id,p.name,p.category,p.price,p.price_pending,p.price_basis_weight_kg,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
+    query="SELECT p.id,p.name,p.category,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
     params=()
     if product_ids is not None:
         if not product_ids:return []
@@ -2024,7 +2066,8 @@ class Handler(BaseHTTPRequestHandler):
                     if revision == known:
                         return self.respond({'revision':revision,'unchanged':True})
                     items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
-                        p.requires_prescription,p.price_pending,c.active AND NOT c.deleted AS category_active
+                        p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.offer_pack,
+                        c.active AND NOT c.deleted AS category_active
                         FROM products p LEFT JOIN categories c ON c.name=p.category
                         WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
                     discounts=merchant_product_discounts(db)
@@ -2035,7 +2078,8 @@ class Handler(BaseHTTPRequestHandler):
                             if percent:
                                 item['discount_percent']=percent
                                 item['discounted_price']=merchant_product_price(item,discounts)
-                        for key in ('merchant_id','category','requires_prescription','price_pending','category_active'):
+                        item['sold_by_weight']=sold_by_weight(item)
+                        for key in ('merchant_id','category','requires_prescription','price_pending','category_active','price_basis_weight_kg'):
                             item.pop(key)
                     return self.respond({'items':items,'revision':revision})
                 db.execute('BEGIN')
@@ -2065,14 +2109,13 @@ class Handler(BaseHTTPRequestHandler):
                     order['unavailable_item']=pending['name'] if pending else ''
                     order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
                     order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash'
-                    items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,
+                    items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,oi.line_cents,
                         COALESCE(p.image,'') AS image
                         FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
                         WHERE oi.order_id=? ORDER BY oi.rowid''',(order['id'],))
                     order['items']=items
                     if items:
-                        value=sum(Decimal(str(item['requested_amount'])) if item['requested_amount'] is not None
-                                  else Decimal(str(item['unit_price']))*Decimal(str(item['quantity'])) for item in items)
+                        value=sum(order_item_amount(item) for item in items)
                     else:
                         value=Decimal(str(order['total']))-Decimal(str(order['delivery_fee']))
                     del order['delivery_fee'], order['total']
@@ -2435,7 +2478,7 @@ class Handler(BaseHTTPRequestHandler):
             item_groups, event_groups = {}, {}
             order_scope = "SELECT o.id FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id" + clause
             if orders:
-                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,COALESCE(NULLIF(p.image,''),CASE WHEN p.catalog_preview=1 THEN '/product-illustration/' || p.id || '.svg' ELSE '/icon.svg' END) AS image FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
+                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,oi.line_cents,COALESCE(NULLIF(p.image,''),CASE WHEN p.catalog_preview=1 THEN '/product-illustration/' || p.id || '.svg' ELSE '/icon.svg' END) AS image FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
                     item_groups.setdefault(item.pop('order_id'), []).append(item)
                 for event in rows(db, "SELECT order_id,action,at FROM events WHERE order_id IN ("+order_scope+") ORDER BY id", args):
                     event_groups.setdefault(event.pop('order_id'), []).append(event)
@@ -2747,22 +2790,53 @@ class Handler(BaseHTTPRequestHandler):
                     ).fetchone():
                         raise ValueError('قسم المتجر غير متاح حاليًا')
                     if action in ('add','edit'):
+                        existing=None
+                        if action=='edit':
+                            existing=db.execute('SELECT * FROM products WHERE merchant_id=? AND id=? AND deleted=0',
+                                                (shop['id'],int(data['id']))).fetchone()
+                            if not existing:
+                                return self.respond({'error':'المنتج غير موجود في متجرك'},404)
                         raw_name=data.get('name')
                         name=raw_name.strip() if isinstance(raw_name,str) else ''
                         price=Decimal(str(data.get('price','')))
-                        stock=str(data.get('stock',''))
-                        if not 1<=len(name)<=160 or not price.is_finite() or not 0<price<=10000000 or price!=price.quantize(Decimal('.01')) or not re.fullmatch(r'[0-9]{1,7}',stock):
+                        stock=Decimal(str(data.get('stock','')))
+                        if (not 1<=len(name)<=160 or not price.is_finite() or not 0<price<=10000000
+                            or price!=price.quantize(Decimal('.01')) or not stock.is_finite() or not 0<=stock<=9999999):
                             raise ValueError('اكتب اسم المنتج وسعرًا صحيحًا وكمية صحيحة')
+                        step=sale_step_grams(existing) if existing else None
+                        if 'sale_step_grams' in data:
+                            step=data['sale_step_grams']
+                            if type(step) is not int or not 0<=step<=100000:
+                                raise ValueError('اكتب زيادة الوزن بالجرام كرقم صحيح')
+                            if step and existing and existing['offer_pack']:
+                                raise ValueError('العرض الجاهز يُباع بالقطعة')
+                        updated={**(dict(existing) if existing else {'category':shop['category']}),
+                                 'name':name,'sale_step_grams':step}
+                        weighted=sold_by_weight(updated)
+                        if step and stock!=stock.quantize(Decimal('.001')):
+                            raise ValueError('اكتب المخزون بالكيلو بدقة لحد جرام واحد')
+                        if not weighted and stock!=stock.to_integral_value():
+                            raise ValueError('اكتب عدد قطع صحيح')
+                        if existing:
+                            old_weighted=sold_by_weight(existing)
+                            old_basis=weight_basis(existing) if old_weighted else 1
+                            new_basis=weight_basis(updated) if weighted else 1
+                            if (('sale_step_grams' in data or step is not None)
+                                and (weighted!=old_weighted or old_basis!=new_basis)
+                                and db.execute("""SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
+                                    WHERE i.product_id=? AND o.status NOT IN ('delivered','cancelled','returning','returned')
+                                    AND COALESCE(i.stock_quantity,i.quantity)>0 LIMIT 1""",(existing['id'],)).fetchone()):
+                                raise ValueError('في طلبات جارية للمنتج. كمّلها قبل تغيير وحدة البيع')
                         image=data.get('image')
                         if 'image' in data and (not valid_image(image,800_000) or not image.startswith('data:image/jpeg;base64,')):
                             raise ValueError('اختر صورة صالحة للمنتج')
-                        if action=='add':
-                            db.execute('INSERT INTO products(name,category,price,stock,active,merchant_id,image) VALUES (?,?,?,?,1,?,?)',
-                                       (name,shop['category'],str(price),int(stock),shop['id'],image or ''))
-                        elif not db.execute('''UPDATE products SET name=?,price=?,stock=?,price_pending=0,image=COALESCE(?,image)
-                            WHERE merchant_id=? AND id=? AND deleted=0''',
-                            (name,str(price),int(stock),image,shop['id'],int(data['id']))).rowcount:
-                            return self.respond({'error':'المنتج غير موجود في متجرك'},404)
+                        if existing:
+                            db.execute("""UPDATE products SET name=?,price=?,stock=?,price_pending=0,
+                                image=COALESCE(?,image),sale_step_grams=? WHERE id=?""",
+                                (name,str(price),str(stock),image,step,existing['id']))
+                        else:
+                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams)
+                                VALUES (?,?,?,?,1,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step))
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
                                            (shop['id'],int(data['id']))).fetchone()
@@ -2815,13 +2889,13 @@ class Handler(BaseHTTPRequestHandler):
                         total=0 if last and not replacement else store_item_total(order,item,replacement['cents'] if replacement else 0)
                         if data.get('total_cents')!=total or (replacement and data.get('replacement_cents')!=replacement['cents']):
                             return self.respond({'error':'السعر اتغير. راجع الإجمالي الجديد.'},409)
-                        db.execute('UPDATE products SET stock=stock+? WHERE id=?',
-                                   (item['stock_quantity'] if item['stock_quantity'] is not None else item['quantity'],item['product_id']))
+                        adjust_product_stock(db,item['product_id'],
+                                             item['stock_quantity'] if item['stock_quantity'] is not None else item['quantity'])
                         if replacement:
-                            db.execute('UPDATE products SET stock=stock-? WHERE id=?',(replacement['stock_quantity'],product_id))
-                            db.execute('''UPDATE order_items SET product_id=?,name=?,quantity=?,unit_price=?,stock_quantity=?
+                            adjust_product_stock(db,product_id,-replacement['stock_quantity'])
+                            db.execute('''UPDATE order_items SET product_id=?,name=?,quantity=?,unit_price=?,stock_quantity=?,line_cents=?
                                 WHERE rowid=? AND order_id=?''',(product_id,replacement['name'],replacement['quantity'],
-                                replacement['unit_price'],replacement['stock_quantity'],item_id,oid))
+                                replacement['unit_price'],replacement['stock_quantity'],replacement['line_cents'],item_id,oid))
                         else:
                             db.execute('DELETE FROM order_items WHERE rowid=? AND order_id=?',(item_id,oid))
                         if last and not replacement:
@@ -2829,7 +2903,7 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                             log(db,oid,'أُلغي الطلب بعد حذف آخر صنف')
                         else:
-                            old_value=store_item_cents(item['requested_amount'] if item['requested_amount'] is not None else item['quantity']*item['unit_price'])
+                            old_value=store_item_cents(order_item_amount(item))
                             delta=(replacement['cents'] if replacement else 0)-old_value
                             discount=min(order['discount_cents'],max(0,store_item_cents(order['total'])+order['discount_cents']+delta))
                             db.execute('UPDATE orders SET total=?,discount_cents=? WHERE id=?',(total/100,discount,oid))
@@ -3180,14 +3254,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'ok':True,'id':product_id})
                 elif path == '/api/product/update':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
-                    price,stock=float(data['price']),int(data['stock'])
-                    if not math.isfinite(price) or price<0 or stock<0: raise ValueError('السعر والكمية يجب أن يكونا غير سالبين')
-                    old=db.execute('SELECT category FROM products WHERE id=? AND deleted=0',(int(data['id']),)).fetchone()
+                    old=db.execute('SELECT category,sale_step_grams FROM products WHERE id=? AND deleted=0',(int(data['id']),)).fetchone()
                     if not old: raise ValueError('المنتج غير موجود')
+                    price=float(data['price'])
+                    stock=Decimal(str(data['stock'])) if sale_step_grams(old) else int(data['stock'])
+                    if (not math.isfinite(price) or price<0 or not math.isfinite(stock) or stock<0
+                        or sale_step_grams(old) and stock!=stock.quantize(Decimal('.001'))):
+                        raise ValueError('السعر أو الكمية غير صحيحة')
                     merchant_id=int(data.get('merchant_id') or 0) or (warehouse_for_category(db,old['category']) if data.get('active') else None)
                     if data.get('active') and not db.execute('SELECT 1 FROM merchants WHERE id=? AND category=? AND active=1',(merchant_id,old['category'])).fetchone(): raise ValueError('حدد موقع المخزن مرة واحدة من قسم المحلات، أو اختر محلًا نشطًا من نفس القسم')
                     if data.get('active') and not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1',(old['category'],)).fetchone(): raise ValueError('فعّل القسم أولًا')
-                    cur=db.execute('UPDATE products SET price_pending=0,price=?,stock=?,active=?,requires_prescription=?,merchant_id=? WHERE id=?',(price,stock,1 if data.get('active') else 0,1 if data.get('requires_prescription') and old['category']=='أدوية' else 0,merchant_id or None,int(data['id'])))
+                    cur=db.execute('UPDATE products SET price_pending=0,price=?,stock=?,active=?,requires_prescription=?,merchant_id=? WHERE id=?',(price,str(stock),1 if data.get('active') else 0,1 if data.get('requires_prescription') and old['category']=='أدوية' else 0,merchant_id or None,int(data['id'])))
                     if not cur.rowcount: raise ValueError('المنتج غير موجود')
                 elif path == '/api/service':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
@@ -3689,12 +3766,14 @@ class Handler(BaseHTTPRequestHandler):
                             else:
                                 qty = order_quantity(p, qty)
                             stock_qty = qty / weight_basis(p) if sold_by_weight(p) else qty
-                            if any(existing['id'] == p['id'] for existing, _, _ in items): raise ValueError('منتج مكرر في السلة')
+                            if any(existing['id'] == p['id'] for existing, _, _, _ in items): raise ValueError('منتج مكرر في السلة')
                             if (not catalog_order and p['merchant_id']!=merchant['id']) or p["stock"] < stock_qty: raise ValueError("اختر منتجات من نفس المحل وبكمية متاحة")
-                            items.append((p, qty, requested_amount))
+                            unit_price=p['price']/weight_basis(p) if sold_by_weight(p) else p['price']
+                            line_cents=order_line_cents(unit_price,qty) if sale_step_grams(p) else None
+                            items.append((p, qty, requested_amount, line_cents))
                             medicine_review |= p['category']=='أدوية'
                             requires_prescription |= p['category']=='أدوية' or bool(p['requires_prescription'])
-                            subtotal += requested_amount if requested_amount is not None else (p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"]) * qty
+                            subtotal += line_cents/100 if line_cents is not None else requested_amount if requested_amount is not None else unit_price*qty
                         if not items and not prescription_only: raise ValueError("السلة فارغة")
                         if 'expected_subtotal_cents' in data and data['expected_subtotal_cents']!=store_item_cents(subtotal):
                             return self.respond({'error':'سعر السلة اتغير. راجع الأسعار الحالية وأكد الطلب مرة تانية.'},409)
@@ -3792,9 +3871,10 @@ class Handler(BaseHTTPRequestHandler):
                     if parcel:
                         db.execute('UPDATE orders SET shipment_type=?,shipment_other=?,sender_name=?,sender_phone=?,recipient_name=?,recipient_phone=? WHERE id=?',tuple(parcel[key] for key in ('shipment_type','shipment_other','sender_name','sender_phone','recipient_name','recipient_phone'))+(oid,))
                     db.execute('UPDATE orders SET service_key=?,latitude=?,longitude=?,merchant_id=?,pickup_lat=?,pickup_lon=?,shop_anywhere=?,pickup=? WHERE id=?',(service_key,lat,lon,merchant['id'] if merchant else None,None if kind=='products' and shop_anywhere else merchant['lat'] if merchant else pickup_lat,None if kind=='products' and shop_anywhere else merchant['lon'] if merchant else pickup_lon,1 if kind=='products' and shop_anywhere else 0,'محل أو صيدلية مناسبة يختارها الطيار' if catalog_order else 'أي سوبر ماركت قريب يختاره الطيار' if kind=='products' and shop_anywhere else str(data.get('pickup','')),oid))
-                    for p, qty, requested_amount in items:
-                        if catalog_order or not (kind=='products' and shop_anywhere): db.execute("UPDATE products SET stock=stock-? WHERE id=?", (qty / weight_basis(p) if sold_by_weight(p) else qty, p["id"]))
-                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount) VALUES (?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else qty / weight_basis(p) if sold_by_weight(p) else qty, requested_amount))
+                    for p, qty, requested_amount, line_cents in items:
+                        stock_qty=qty / weight_basis(p) if sold_by_weight(p) else qty
+                        if catalog_order or not (kind=='products' and shop_anywhere): adjust_product_stock(db,p["id"],-stock_qty)
+                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents) VALUES (?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents))
                     log(db, oid, "أنشأ العميل الطلب")
                     if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
@@ -4016,7 +4096,7 @@ class Handler(BaseHTTPRequestHandler):
                         # Cancellation releases the reservation; delivery keeps it consumed.
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         for it in db.execute("SELECT * FROM order_items WHERE order_id=?", (oid,)):
-                            db.execute("UPDATE products SET stock=stock+? WHERE id=?", (it["stock_quantity"] if it["stock_quantity"] is not None else it["quantity"], it["product_id"]))
+                            adjust_product_stock(db,it["product_id"],it["stock_quantity"] if it["stock_quantity"] is not None else it["quantity"])
                         reason=data.get('reason','') if action=='customer_cancel' else ''
                         if not isinstance(reason,str) or len(reason)>240:
                             raise ValueError('اكتب سبب الإلغاء في 240 حرف أو أقل')
