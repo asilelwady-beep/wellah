@@ -17,6 +17,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -55,6 +57,25 @@ public class DriverLocationService extends Service {
     private volatile String baseUrl;
     private long lastSentAt;
     private MediaPlayer offerPlayer;
+    private final Handler offerHandler = new Handler(Looper.getMainLooper());
+    private long notifiedOrderId, notifiedOfferUntil;
+    private int remainingOfferChimes;
+    private String offerTone;
+    private long offerChimeInterval;
+    private final Runnable offerChime = new Runnable() {
+        @Override public void run() {
+            if (!running || remainingOfferChimes == 0 || notifiedOfferUntil * 1000L <= System.currentTimeMillis()) return;
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null && manager.areNotificationsEnabled() &&
+                    manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL &&
+                    (Build.VERSION.SDK_INT < 26 || manager.getNotificationChannel(ORDER_CHANNEL_ID)
+                        .getImportance() >= NotificationManager.IMPORTANCE_DEFAULT)) {
+                playOfferTone(offerTone);
+            }
+            if (remainingOfferChimes > 0) remainingOfferChimes--;
+            if (remainingOfferChimes != 0) offerHandler.postDelayed(this, offerChimeInterval);
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -66,7 +87,10 @@ public class DriverLocationService extends Service {
         if (intent == null) { stopSelf(); return START_NOT_STICKY; }
         String nextToken = intent.getStringExtra(EXTRA_TOKEN);
         String nextBaseUrl = intent.getStringExtra(EXTRA_BASE_URL);
-        if (nextToken != null && !nextToken.trim().isEmpty()) token = nextToken;
+        if (nextToken != null && !nextToken.trim().isEmpty() && !nextToken.equals(token)) {
+            clearOfferNotification();
+            token = nextToken;
+        }
         if (isValidBase(nextBaseUrl)) baseUrl = nextBaseUrl;
         if (token == null || !isValidBase(baseUrl)) { stopSelf(); return START_NOT_STICKY; }
         startForeground(NOTIFICATION_ID, createNotification());
@@ -145,6 +169,9 @@ public class DriverLocationService extends Service {
                     default:
                         tone = "clear";
                 }
+                JSONObject repeat = payload.optJSONObject("notification_repeat");
+                int chimes = repeat == null ? 0 : repeat.optInt("count", 0);
+                int seconds = repeat == null ? 8 : repeat.optInt("interval_seconds", 8);
                 JSONArray offers = payload.optJSONArray("offers");
                 if (offers == null) return;
                 long now = System.currentTimeMillis() / 1000L;
@@ -153,11 +180,13 @@ public class DriverLocationService extends Service {
                     if (offer == null) continue;
                     long id = offer.optLong("id", -1), until = offer.optLong("offer_until", 0);
                     if (id > 0 && until > now) {
-                        showOrderNotification(id, until, tone);
+                        offerHandler.post(() -> {
+                            if (auth.equals(token)) showOrderNotification(id, until, tone, chimes, seconds);
+                        });
                         return;
                     }
                 }
-                clearOfferNotification();
+                offerHandler.post(() -> { if (auth.equals(token)) clearOfferNotification(); });
             }
         } catch (Exception e) {
             Log.w("DriverLocationService", "Order notification check failed", e);
@@ -166,8 +195,9 @@ public class DriverLocationService extends Service {
         }
     }
 
-    private synchronized void showOrderNotification(long orderId, long offerUntil, String tone) {
+    private synchronized void showOrderNotification(long orderId, long offerUntil, String tone, int chimes, int seconds) {
         if (!running || offerUntil * 1000L <= System.currentTimeMillis()) return;
+        if (orderId == notifiedOrderId && offerUntil == notifiedOfferUntil) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled()) return;
@@ -191,11 +221,14 @@ public class DriverLocationService extends Service {
             builder.setTimeoutAfter(Math.max(1L, offerUntil * 1000L - System.currentTimeMillis()));
         }
         manager.notify(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID, builder.build());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            manager.getNotificationChannel(ORDER_CHANNEL_ID).getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return;
-        if (manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL) {
-            playOfferTone(tone);
-        }
+        offerHandler.removeCallbacks(offerChime);
+        releaseOfferPlayer(offerPlayer);
+        notifiedOrderId = orderId;
+        notifiedOfferUntil = offerUntil;
+        remainingOfferChimes = chimes == 0 ? -1 : Math.max(1, Math.min(20, chimes));
+        offerTone = tone;
+        offerChimeInterval = Math.max(1, Math.min(60, seconds)) * 1000L;
+        offerChime.run();
     }
 
     private synchronized void playOfferTone(String tone) {
@@ -230,6 +263,8 @@ public class DriverLocationService extends Service {
     }
 
     private synchronized void clearOfferNotification() {
+        offerHandler.removeCallbacks(offerChime);
+        notifiedOrderId = notifiedOfferUntil = 0;
         releaseOfferPlayer(offerPlayer);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(OFFER_NOTIFICATION_TAG, OFFER_NOTIFICATION_ID);
@@ -308,6 +343,7 @@ public class DriverLocationService extends Service {
 
     @Override public void onDestroy() {
         running = false;
+        token = null;
         clearOfferNotification();
         if (locationManager != null && locationListener != null) {
             try { locationManager.removeUpdates(locationListener); } catch (SecurityException ignored) { }

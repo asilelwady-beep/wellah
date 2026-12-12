@@ -45,6 +45,7 @@ public class StoreOrderAlertService extends Service {
     private int remainingChimes;
     private boolean chimeCycleRunning;
     private String alertTone = "clear";
+    private long chimeIntervalMs = CHIME_INTERVAL_MS;
     private final Runnable nextChime = new Runnable() {
         @Override public void run() {
             if (remainingChimes == 0) {
@@ -53,7 +54,7 @@ public class StoreOrderAlertService extends Service {
             }
             remainingChimes--;
             playChime();
-            main.postDelayed(this, CHIME_INTERVAL_MS);
+            main.postDelayed(this, chimeIntervalMs);
         }
     };
 
@@ -141,7 +142,10 @@ public class StoreOrderAlertService extends Service {
                     String detail = added > 1 ? "وصلك " + added + " طلبات جديدة"
                         : number.isEmpty() ? "وصلك طلب جديد للتجهيز" : "طلب رقم " + number + " مستني التجهيز";
                     String tone = payload.optString("notification_tone");
-                    main.post(() -> { if (session == current) notifyOrder(detail, tone); });
+                    JSONObject repeat = payload.optJSONObject("notification_repeat");
+                    int chimes = repeat == null ? CHIMES_PER_ALERT : repeat.optInt("count", CHIMES_PER_ALERT);
+                    int seconds = repeat == null ? 2 : repeat.optInt("interval_seconds", 2);
+                    main.post(() -> { if (session == current) notifyOrder(detail, tone, chimes, seconds); });
                 }
             }
         } catch (Exception e) {
@@ -151,7 +155,7 @@ public class StoreOrderAlertService extends Service {
         }
     }
 
-    private void notifyOrder(String detail, String tone) {
+    private void notifyOrder(String detail, String tone, int count, int seconds) {
         if (!notifications.areNotificationsEnabled()) return;
         Notification.Builder alert = builder(ORDER_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -163,7 +167,8 @@ public class StoreOrderAlertService extends Service {
             .setPriority(Notification.PRIORITY_HIGH);
         notifications.notify(ORDER_NOTIFICATION, alert.build());
         alertTone = tone;
-        remainingChimes += CHIMES_PER_ALERT;
+        remainingChimes += Math.max(1, Math.min(20, count));
+        chimeIntervalMs = Math.max(1, Math.min(60, seconds)) * 1000L;
         if (!chimeCycleRunning) {
             chimeCycleRunning = true;
             nextChime.run();

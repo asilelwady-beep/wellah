@@ -104,6 +104,20 @@ class TripProximityTests(unittest.TestCase):
         self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'bell')
         self.assertEqual(self.request(self.driver, state_path)[1]['notification_tone'], 'soft')
         self.assertEqual(self.request(self.driver, offer_path)[1]['notification_tone'], 'soft')
+        repeats = {'customer': {'count': 2, 'interval_seconds': 3},
+                   'driver': {'count': 5, 'interval_seconds': 1},
+                   'merchant': {'count': 4, 'interval_seconds': 2}}
+        self.assertEqual(self.request(self.owner, path, {**selection, 'repeats': {'merchant': {
+            'count': 0, 'interval_seconds': 2
+        }}})[0], 400)
+        self.assertEqual(self.request(self.owner, path, {**selection, 'repeats': {'driver': {
+            'count': True, 'interval_seconds': 2
+        }}})[0], 400)
+        self.post(self.owner, path, {**selection, 'repeats': repeats})
+        self.post(self.owner, path, selection)
+        self.assertEqual(self.request(self.owner, state_path + '?admin_catalog=summary')[1]['notification_repeats'], repeats)
+        self.assertEqual(self.request(self.customer, '/api/customer-sync?since=0')[1]['notification_repeat'], repeats['customer'])
+        self.assertEqual(self.request(self.driver, offer_path)[1]['notification_repeat'], repeats['driver'])
         self.assertEqual(self.request(self.owner, path, {'customer': 'clear'})[0], 400)
         self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'bell')
 
