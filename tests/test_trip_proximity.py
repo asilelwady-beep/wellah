@@ -100,7 +100,7 @@ class TripProximityTests(unittest.TestCase):
         self.assertEqual(self.request(self.customer, path, selection)[0], 403)
         self.assertEqual(self.request(self.owner, path, {**selection, 'driver': 'unknown'})[0], 400)
         self.post(self.owner, path, selection)
-        self.assertEqual(self.request(self.owner, state_path + '?admin_catalog=summary')[1]['notification_tones'], selection)
+        self.assertEqual(self.request(self.owner, state_path + '?admin_catalog=summary')[1]['notification_tones'], {**selection, 'merchant': 'soft'})
         self.assertEqual(self.request(self.customer, state_path)[1]['notification_tone'], 'bell')
         self.assertEqual(self.request(self.driver, state_path)[1]['notification_tone'], 'soft')
         self.assertEqual(self.request(self.driver, offer_path)[1]['notification_tone'], 'soft')

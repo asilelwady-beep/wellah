@@ -34,6 +34,10 @@ import com.google.android.gms.location.Priority;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.net.URLDecoder;
 import java.util.Collections;
 import java.util.regex.Matcher;
@@ -184,9 +188,50 @@ public class MainActivity extends Activity {
                     }
                 });
         }
+        if ("store".equals(BuildConfig.FLAVOR)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "WallahaStoreAlerts", Collections.singleton("https://walla3ha.com"),
+                (view, message, origin, isMainFrame, reply) -> {
+                    String url = view.getUrl();
+                    if (!isMainFrame || url == null || !"/store".equals(Uri.parse(url).getPath())) return;
+                    reply.postMessage(configureStoreAlerts(message.getData()));
+                });
+        }
         pendingDestination = incomingLocation(getIntent());
         pendingState = state;
         loadInitialPage();
+    }
+
+    private String configureStoreAlerts(String message) {
+        Intent service = new Intent(this, StoreOrderAlertService.class);
+        if ("stop".equals(message)) {
+            stopService(service);
+            return "stopped";
+        }
+        if (message == null || !hasWindowFocus()) return "inactive";
+        try {
+            JSONObject action = new JSONObject(message);
+            String token = action.optString("token");
+            if (!token.matches("[A-Za-z0-9_-]{43}")) return "inactive";
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                if (action.optBoolean("prompt")) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_REQUEST);
+                }
+                return "permission";
+            }
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager == null || !manager.areNotificationsEnabled()) return "permission";
+            JSONArray ids = action.getJSONArray("baseline");
+            long[] baseline = new long[ids.length()];
+            for (int i = 0; i < ids.length(); i++) baseline[i] = ids.getLong(i);
+            service.putExtra("token", token).putExtra("baseline", baseline);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            return "started";
+        } catch (JSONException | IllegalStateException | SecurityException ignored) {
+            return "inactive";
+        }
     }
 
     private void loadInitialPage() {

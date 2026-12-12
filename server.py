@@ -528,6 +528,7 @@ def init():
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
         db.execute('CREATE INDEX IF NOT EXISTS orders_dispatch_lookup ON orders(status,offer_until)')
+        db.execute("CREATE INDEX IF NOT EXISTS orders_merchant_status ON orders(merchant_id,status) WHERE kind='products' AND NOT shop_anywhere")
         if 'order_number' not in {row['name'] for row in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN order_number INTEGER')
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS active_orders_unique_number ON orders(order_number) "
@@ -1576,15 +1577,19 @@ def load_customer_catalog(db):
                 merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'))
 
 
-NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear'}
+NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear', 'merchant': 'clear'}
+TONE_AUDIO = ROOT / 'android-app/app/src/main/res/raw'
 NOTIFICATION_TONES = ('soft', 'clear', 'bell', 'rising', 'pulse', 'bright')
 
 
 def notification_tones(db):
     saved = {row['key']: row['value'] for row in db.execute(
-        "SELECT key,value FROM settings WHERE key IN ('notification_tone_customer','notification_tone_driver')")}
-    return {role: value if (value := saved.get('notification_tone_' + role)) in NOTIFICATION_TONES else default
-            for role, default in NOTIFICATION_TONE_DEFAULTS.items()}
+        "SELECT key,value FROM settings WHERE key IN ('notification_tone_customer','notification_tone_driver','notification_tone_merchant')")}
+    tones = {role: value if (value := saved.get('notification_tone_' + role)) in NOTIFICATION_TONES else default
+             for role, default in NOTIFICATION_TONE_DEFAULTS.items()}
+    if saved.get('notification_tone_merchant') not in NOTIFICATION_TONES:
+        tones['merchant'] = tones['driver']
+    return tones
 
 
 def banner_settings(db):
@@ -2043,13 +2048,36 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ('/api/store/orders','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
+        if path.startswith('/notification-audio/'):
+            tone = path.removeprefix('/notification-audio/').removesuffix('.wav')
+            if tone not in NOTIFICATION_TONES or path != f'/notification-audio/{tone}.wav':
+                return self.respond({'error':'النغمة غير موجودة'},404)
+            audio = (TONE_AUDIO / f'tone_{tone}.wav').read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','audio/wav')
+            self.send_header('Content-Length',str(len(audio)))
+            self.send_header('Cache-Control','public, max-age=86400')
+            self.end_headers()
+            self.wfile.write(audio)
+            return
+        if path in ('/api/store/orders','/api/store/order-alerts','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
             with connect() as db:
                 user=self.user(db)
                 if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
                 if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
                 shop=merchant_shop(db,user['id'])
                 if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
+                if path.endswith('/order-alerts'):
+                    db.execute('BEGIN')
+                    orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
+                        WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                        AND o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
+                        AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)
+                        AND NOT EXISTS (SELECT 1 FROM merchant_handoffs h WHERE h.order_id=o.id)
+                        AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
+                            ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
+                        ORDER BY o.id''',(shop['id'],))
+                    return self.respond({'orders':orders,'notification_tone':notification_tones(db)['merchant']})
                 if path.endswith('/profile'):
                     details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
                     return self.respond({**dict(details),'username':user['username']})
@@ -2127,7 +2155,8 @@ class Handler(BaseHTTPRequestHandler):
                         wallet['balance_cents']+=order['products_cents']
                     elif order['status'] in ('picked_up','on_way'):
                         wallet['pending_cents']+=order['products_cents']
-                return self.respond({'shop':shop['name'],'orders':orders,'wallet':wallet})
+                return self.respond({'shop':shop['name'],'orders':orders,'wallet':wallet,
+                                     'notification_tone':notification_tones(db)['merchant']})
         if path == '/health':
             try:
                 with connect() as db:
@@ -3137,10 +3166,12 @@ class Handler(BaseHTTPRequestHandler):
                 if path == '/api/admin/notification-tones':
                     if user['role'] != 'admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'خاص بالمسؤول الرئيسي فقط'},403)
-                    if any(data.get(role) not in NOTIFICATION_TONES for role in NOTIFICATION_TONE_DEFAULTS):
+                    # Older dashboard pages submit only customer and driver tones.
+                    roles = [role for role in NOTIFICATION_TONE_DEFAULTS if role != 'merchant' or role in data]
+                    if any(data.get(role) not in NOTIFICATION_TONES for role in roles):
                         raise ValueError('اختر نغمة صالحة لكل تطبيق')
                     db.executemany('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                                   [('notification_tone_' + role, data[role]) for role in NOTIFICATION_TONE_DEFAULTS])
+                                   [('notification_tone_' + role, data[role]) for role in roles])
                     db.commit()
                     return self.respond({'ok': True})
                 if path == '/api/admin/welcome-shipping':

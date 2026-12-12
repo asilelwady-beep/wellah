@@ -5,6 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY catalog_file_import.py catalog-import.js chat_notifications.py verified-price-supplement-20261013.json.gz catalog_expansion.py catalog-expansion-20261013.json.gz expanded-market-catalog.json verified-market-prices-20261013.json.gz server.py store.html account_support.py wallet_controls.py index.html maps.js leaflet.js leaflet.css features.js icon.svg icon-192.png icon-512.png sw.js ./
 COPY vendor/ ./vendor/
 COPY banner-art/ ./banner-art/
+COPY android-app/app/src/main/res/raw/tone_*.wav ./android-app/app/src/main/res/raw/
 COPY product-photo-*.jpg market-catalog.zip health-beauty-catalog.zip ./
 ENV WALLAHA_BIND=0.0.0.0 WALLAHA_PORT=8080 WALLAHA_DB_PATH=/data/wallaha.sqlite3
 RUN mkdir -p /data
