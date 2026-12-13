@@ -2071,6 +2071,23 @@ def compressed_app_document(path):
     return gzip.compress(app_document(path), compresslevel=5, mtime=0)
 
 
+@lru_cache(maxsize=32)
+def catalog_photo_bytes(path):
+    if not re.fullmatch(r'/product-photo-[0-9]+[.]jpg', path):
+        return None
+    filename = path[1:]
+    photo = ROOT / filename
+    if photo.is_file():
+        return photo.read_bytes()
+    for archive_name in ('market-catalog.zip', 'health-beauty-catalog.zip'):
+        try:
+            with zipfile.ZipFile(ROOT / archive_name) as bundle:
+                return bundle.read(filename)
+        except (FileNotFoundError, KeyError, zipfile.BadZipFile):
+            continue
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     def end_headers(self):
         # Apply browser protections to JSON, HTML, and static responses alike.
@@ -2548,20 +2565,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200);self.send_header('Content-Type','application/manifest+json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             return
         if re.fullmatch(r'/product-photo-[0-9]+[.]jpg',path):
-            photo=ROOT/path[1:]
-            if photo.is_file():
-                data=photo.read_bytes()
-            else:
-                data=None
-                for archive_name in ('market-catalog.zip','health-beauty-catalog.zip'):
-                    try:
-                        with zipfile.ZipFile(ROOT/archive_name) as bundle:
-                            data=bundle.read(path[1:])
-                        break
-                    except (FileNotFoundError,KeyError,zipfile.BadZipFile):
-                        continue
-                if data is None:
-                    return self.respond({'error':'الصورة غير متاحة'},404)
+            data = catalog_photo_bytes(path)
+            if data is None:
+                return self.respond({'error':'الصورة غير متاحة'},404)
             self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','public, max-age=86400');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             return
         if re.fullmatch(r'/product-illustration/[0-9]+[.]svg',path):
@@ -2877,7 +2883,6 @@ class Handler(BaseHTTPRequestHandler):
         products = {}
         for row in db.execute('SELECT id,name,image FROM products WHERE merchant_id=? AND NOT deleted', (merchant_id,)):
             products.setdefault(row['name'], []).append(row)
-        catalog_photos = {row['image'] for row in db.execute("SELECT DISTINCT image FROM products WHERE NOT deleted AND image LIKE '/product-photo-%.jpg'")}
         pending = []
         seen = set()
         skipped = 0
@@ -2890,7 +2895,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('راجع أسماء المنتجات وروابط الصور')
             seen.add(name)
             external = re.fullmatch(r'https://openfoodfacts-images[.]s3[.]eu-west-3[.]amazonaws[.]com/data/[0-9]{3}/[0-9]{3}/[0-9]{3}/[0-9]{4,5}/[0-9]+[.]400[.]jpg', image)
-            if image not in catalog_photos and not (external and 1 <= len(credit) <= 120):
+            valid_image = 1 <= len(credit) <= 120 if external else catalog_photo_bytes(image) is not None
+            if not valid_image:
                 raise ValueError('رابط الصورة أو حقوقها غير صالحة: ' + name)
             matches = products.get(name, ())
             if len(matches) != 1:
