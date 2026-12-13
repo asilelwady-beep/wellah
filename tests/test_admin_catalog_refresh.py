@@ -13,6 +13,23 @@ import test_trip_proximity as fixtures
 
 
 class StoreDraftReplacementTests(unittest.TestCase):
+    def test_store_photo_import_can_reuse_a_served_archive_photo(self):
+        app = fixtures.TripProximityTests()
+        app.setUp()
+        self.addCleanup(app.doCleanups)
+        image = '/product-photo-3817.jpg'
+        with server.connect() as db:
+            shop = db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES('Photo source shop','سوبر ماركت','A','Street',30,31)").lastrowid
+            db.execute("INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending) VALUES('Draft bottle','سوبر ماركت',0,0,0,?,1)", (shop,))
+            db.execute("UPDATE products SET image='' WHERE image=?", (image,))
+        path = '/api/products/import-store-photos'
+        self.assertEqual(app.request(app.owner, path, {'merchant_id':shop, 'rows':[{'name':'Draft bottle','image':'/product-photo-9999999999.jpg'}]})[0], 400)
+        result = app.post(app.owner, path, {'merchant_id':shop, 'rows':[{'name':'Draft bottle','image':image}]})
+        self.assertEqual(result, {'updated':1,'skipped':0})
+        with server.connect() as db:
+            saved = db.execute('SELECT image,price_pending,active FROM products WHERE merchant_id=?', (shop,)).fetchone()
+            self.assertEqual(tuple(saved), (image,1,0))
+
     def test_photo_import_changes_only_images_and_keeps_existing_photos(self):
         app = fixtures.TripProximityTests()
         app.setUp()
