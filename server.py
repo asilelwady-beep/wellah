@@ -438,6 +438,14 @@ def init():
         db.execute('CREATE INDEX IF NOT EXISTS orders_driver_status ON orders(driver_id,status)')
         db.execute("CREATE INDEX IF NOT EXISTS orders_dispatch_status ON orders(status)")
         db.execute("CREATE INDEX IF NOT EXISTS ratings_target_lookup ON ratings(target_id)")
+        db.execute("""CREATE TABLE IF NOT EXISTS store_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS store_group_members (
+            group_id INTEGER NOT NULL REFERENCES store_groups(id) ON DELETE CASCADE,
+            merchant_id INTEGER NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+            PRIMARY KEY (group_id,merchant_id))""")
+        db.execute("CREATE INDEX IF NOT EXISTS store_group_members_merchant ON store_group_members(merchant_id)")
         init_admin_catalog_revision(db)
         db.execute("CREATE TABLE IF NOT EXISTS banner_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, offers TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO banner_settings VALUES (1,0,'[]')")
@@ -1426,10 +1434,58 @@ def warehouse_for_category(db, category):
     return cur.lastrowid
 
 
+def store_groups(db, public=False):
+    groups = rows(db, "SELECT id,name,active FROM store_groups" + (" WHERE active=1" if public else "") + " ORDER BY id")
+    members = {}
+    for row in db.execute("""SELECT gm.group_id,m.id,m.active,m.category,c.active AS category_active
+        FROM store_group_members gm JOIN merchants m ON m.id=gm.merchant_id
+        LEFT JOIN categories c ON c.name=m.category WHERE NOT m.deleted ORDER BY m.id"""):
+        if public and (not row['active'] or not row['category_active'] or row['category'] in HEALTH_CATEGORIES):
+            continue
+        members.setdefault(row['group_id'], []).append(row['id'])
+    for group in groups:
+        group['merchant_ids'] = members.get(group['id'], [])
+    return [group for group in groups if not public or group['merchant_ids']]
+
+
+def save_store_group(db, data):
+    group_id = data.get('id', 0)
+    if type(group_id) is not int or not 0 <= group_id < 2**63:
+        raise ValueError('رقم المجموعة غير صحيح')
+    if data.get('action') == 'delete':
+        if not group_id:
+            raise ValueError('اختار المجموعة المراد حذفها')
+        db.execute('DELETE FROM store_groups WHERE id=?', (group_id,))
+        return
+    name, active, merchant_ids = data.get('name'), data.get('active'), data.get('merchant_ids')
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+        raise ValueError('اكتب اسم مجموعة من ١ إلى ٦٠ حرفًا')
+    if type(active) is not bool or not isinstance(merchant_ids, list) or any(
+        type(mid) is not int or not 0 < mid < 2**63 for mid in merchant_ids
+    ):
+        raise ValueError('راجع المحلات المختارة وحالة ظهور المجموعة')
+    name = name.strip()
+    merchant_ids = set(merchant_ids)
+    db.execute('BEGIN IMMEDIATE')
+    if db.execute('SELECT 1 FROM store_groups WHERE name=? AND id<>?', (name, group_id)).fetchone():
+        raise ValueError('فيه مجموعة بنفس الاسم')
+    registered = {row['id'] for row in db.execute('SELECT id FROM merchants WHERE NOT deleted')}
+    if not merchant_ids <= registered:
+        raise ValueError('محل من المحلات المختارة لم يعد موجودًا. حدّث الصفحة وجرب تاني')
+    if group_id:
+        updated = db.execute('UPDATE store_groups SET name=?,active=? WHERE id=?', (name, active, group_id))
+        if not updated.rowcount:
+            raise ValueError('المجموعة غير موجودة')
+        db.execute('DELETE FROM store_group_members WHERE group_id=?', (group_id,))
+    else:
+        group_id = db.execute('INSERT INTO store_groups(name,active) VALUES (?,?)', (name, active)).lastrowid
+    db.executemany('INSERT INTO store_group_members VALUES (?,?)', ((group_id, mid) for mid in merchant_ids))
+
+
 def init_admin_catalog_revision(db):
     db.execute('CREATE TABLE IF NOT EXISTS admin_catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL)')
     db.execute("INSERT OR IGNORE INTO admin_catalog_revision VALUES (1,lower(hex(randomblob(16))))")
-    for table in ('products','categories','merchants'):
+    for table in ('products','categories','merchants','store_groups','store_group_members'):
         for action in ('INSERT','UPDATE','DELETE'):
             db.execute(f"CREATE TRIGGER IF NOT EXISTS admin_catalog_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE admin_catalog_revision SET revision=lower(hex(randomblob(16))) WHERE id=1; END")
 
@@ -1459,7 +1515,8 @@ def init_customer_live_sync(db):
     for action in ('INSERT','UPDATE','DELETE'):
         ref='OLD' if action=='DELETE' else 'NEW'
         db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_products_{action.lower()} AFTER {action} ON products BEGIN UPDATE customer_live_state SET version=version+1 WHERE id=1; INSERT INTO customer_product_changes(product_id,version) VALUES({ref}.id,(SELECT version FROM customer_live_state WHERE id=1)) ON CONFLICT(product_id) DO UPDATE SET version=excluded.version; END")
-        for table in ('categories','merchants','settings','services','area_fees','banner_settings','merchant_offers'):
+        for table in ('categories','merchants','settings','services','area_fees','banner_settings','merchant_offers',
+                      'store_groups','store_group_members'):
             extra='' if table in ('banner_settings','merchant_offers') else ',reload_version=version+1'
             db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE customer_live_state SET version=version+1{extra} WHERE id=1; END")
 
@@ -1605,7 +1662,8 @@ def load_customer_catalog(db):
     return dict(products=products,draft_catalog=[p for p in draft if p['id'] not in ids],
                 draft_catalog_ids=[p['id'] for p in draft],
                 categories=rows(db,'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
-                merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'))
+                merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'),
+                store_groups=store_groups(db, public=True))
 
 
 NOTIFICATION_TONE_DEFAULTS = {'customer': 'soft', 'driver': 'clear', 'merchant': 'clear'}
@@ -2541,6 +2599,7 @@ class Handler(BaseHTTPRequestHandler):
                     'area_fees': {x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')},
                     'categories': rows(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
                     'merchants': rows(db, 'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'),
+                    'store_groups': store_groups(db, public=True),
                     'products': customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 ORDER BY rowid'),
                 })
@@ -2726,6 +2785,8 @@ class Handler(BaseHTTPRequestHandler):
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]))
             if user['role']=='customer':
+                if not compact_customer:
+                    view['store_groups'] = store_groups(db, public=True)
                 view['customer_account_revision'] = customer_account_revision(db, user['id'])
                 view['banner_offers'] = published_banner_offers(db)
                 view['discount_terms'] = customer_discount_terms(db,user['id'])
@@ -2752,6 +2813,7 @@ class Handler(BaseHTTPRequestHandler):
                 view['app_terms_accepted'] = accepted_app_terms(db, user['id'])
             if user['role']=='admin' and user['staff_permissions'] is None: view['staff_members']=[dict(r) for r in db.execute("SELECT u.id,u.name,u.username,u.disabled,s.permissions FROM staff_members s JOIN users u ON u.id=s.user_id ORDER BY u.id DESC")]
             if user['role']=='admin' and user['staff_permissions'] is None:
+                view['store_groups'] = store_groups(db)
                 view['banner_editor'] = banner_settings(db)
                 view['trip_proximity_alerts']=owner_trip_alerts(db)
                 view['customers']=[dict(r) for r in db.execute("""SELECT u.id,u.name,u.phone,u.email,u.disabled,
@@ -3279,6 +3341,12 @@ class Handler(BaseHTTPRequestHandler):
                         assign(db,oid)
                     db.commit()
                     return self.respond({'ok':True})
+                if path == '/api/admin/store-groups':
+                    if user['role'] != 'admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'إدارة مجموعات المحلات للمالك فقط'},403)
+                    save_store_group(db, data)
+                    db.commit()
+                    return self.respond({'store_groups':store_groups(db)})
                 if path in ('/api/admin/banner-offers','/api/admin/banner-image'):
                     if user['role'] != 'admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'إدارة العروض للمالك فقط'},403)
