@@ -56,4 +56,28 @@ class CustomerLiveSyncTests(unittest.TestCase):
         self.assertTrue(self.get('/api/customer-sync?since='+str(version))['reload_state'])
         self.assertTrue(self.get('/api/customer-sync?since=999999999')['reload_state'])
 
+    def test_owner_can_manage_store_groups_and_customers_receive_changes(self):
+        path = '/api/admin/store-groups'
+        catalog = '/api/catalog?customer_catalog=compact'
+        initial = self.get(catalog)
+        group = {'name': 'الحلويات', 'active': True, 'merchant_ids': [self.mid]}
+        self.assertEqual(self.app.request(self.app.customer, path, group)[0], 403)
+        saved = self.app.post(self.app.owner, path, group)['store_groups'][0]
+        self.assertTrue(self.get('/api/customer-sync?since='+str(initial['customer_live_revision']))['reload_state'])
+        self.assertEqual(self.get(catalog)['store_groups'], [saved])
+        self.assertEqual(self.get('/api/state?customer_catalog=compact')['store_groups'], [saved])
+        self.assertEqual(self.app.request(self.app.owner, path, {**group, 'id': saved['id'], 'merchant_ids': [123456]})[0], 400)
+        self.assertEqual(self.get(catalog)['store_groups'], [saved])
+        self.app.post(self.app.owner, path, {**group, 'id': saved['id'], 'active': False})
+        self.assertEqual(self.get(catalog)['store_groups'], [])
+        self.app.post(self.app.owner, path, {**group, 'id': saved['id'], 'name': 'المأكولات'})
+        self.assertEqual(self.get(catalog)['store_groups'][0]['name'], 'المأكولات')
+        with server.connect() as db:
+            db.execute('UPDATE merchants SET active=0 WHERE id=?', (self.mid,))
+        self.assertEqual(self.get(catalog)['store_groups'], [])
+        self.app.post(self.app.owner, path, {'id': saved['id'], 'action': 'delete'})
+        with server.connect() as db:
+            self.assertIsNotNone(db.execute('SELECT id FROM merchants WHERE id=?', (self.mid,)).fetchone())
+
+
 if __name__=='__main__':unittest.main()
