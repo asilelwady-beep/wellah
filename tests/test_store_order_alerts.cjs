@@ -31,7 +31,10 @@ test('a new store order plays four chimes two seconds apart and then stops', asy
     clearTimeout(id) { timers.delete(id); },
     message: error => { throw Error(error); },
   });
-  context.request = async () => context.snapshot;
+  context.request = async path => {
+    assert.equal(path, 'store/orders?view=current');
+    return context.snapshot;
+  };
   context.playStoreTone = async () => played.push(context.storeTone);
   const chimeStart = html.indexOf('function playNextStoreChime()');
   const chimeEnd = html.indexOf("byId('sound').onclick", chimeStart);

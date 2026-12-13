@@ -45,6 +45,31 @@ class StoreHandoffTest(unittest.TestCase):
             db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
         return uid
 
+    def test_startup_orders_exclude_history_and_wallet_matches_full_response(self):
+        app = self.app
+        with server.connect() as db:
+            db.execute("UPDATE orders SET status='on_way',total=60,delivery_fee=30 WHERE id=?", (app.oid,))
+            for status in ('delivered', 'cancelled', 'returning'):
+                db.execute("""INSERT INTO orders(user_id,merchant_id,kind,customer,phone,area,address,payment,
+                    payment_status,status,total,delivery_fee,created_at)
+                    VALUES(?,?,'products','Test','0','A','Destination','cash','confirmed',?,60,30,?)""",
+                           (app.customer, self.store, status, server.now()))
+            db.execute("""INSERT INTO order_items(order_id,name,quantity,unit_price,unit,line_cents)
+                VALUES(?,'Current product',1,25,'قطعة',2500)""", (app.oid,))
+        path = '/api/store/orders'
+        full = app.request(self.store_user, path)[1]
+        current = app.request(self.store_user, path+'?view=current')[1]
+        history = app.request(self.store_user, path+'?view=history')[1]
+        wallet = app.request(self.store_user, path+'?view=wallet')[1]['wallet']
+        self.assertEqual([order['status'] for order in current['orders']], ['returning', 'on_way'])
+        self.assertEqual([order['status'] for order in history['orders']], ['cancelled', 'delivered'])
+        self.assertEqual(current['orders'][1]['items'][0]['name'], 'Current product')
+        self.assertNotIn('wallet', current)
+        self.assertEqual(wallet, full['wallet'])
+        self.assertEqual(wallet, {'balance_cents': 3000, 'pending_cents': 2500})
+        for view in ('current', 'history', 'wallet'):
+            self.assertEqual(app.request(app.customer, path+'?view='+view)[0], 403)
+
     def test_new_order_alerts_use_dashboard_tone_and_stay_with_the_store(self):
         app = self.app
         path = '/api/store/order-alerts'

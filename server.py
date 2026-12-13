@@ -27,6 +27,7 @@ from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
 from concurrent.futures import Future
 from functools import lru_cache
+from itertools import groupby
 import chat_notifications
 from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file
 from threading import BoundedSemaphore, Lock
@@ -529,6 +530,7 @@ def init():
             BEGIN UPDATE merchant_handoffs SET verified_driver_id=NULL,secret=lower(hex(randomblob(32))) WHERE order_id=NEW.id; END''')
         if 'merchant_id' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN merchant_id INTEGER REFERENCES merchants(id)')
+        db.execute('CREATE INDEX IF NOT EXISTS store_products_lookup ON products(merchant_id, id) WHERE NOT deleted')
         for column,definition in [('merchant_id','INTEGER REFERENCES merchants(id)'),('pickup_lat','REAL'),('pickup_lon','REAL'),('offer_until','INTEGER')]:
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
@@ -1234,6 +1236,30 @@ def order_item_amount(item):
     if item['requested_amount'] is not None:
         return Decimal(str(item['requested_amount']))
     return Decimal(str(item['unit_price']))*Decimal(str(item['quantity']))
+
+
+def store_order_cents(order, items):
+    value = (sum(order_item_amount(item) for item in items) if items
+             else Decimal(str(order['total'])) - Decimal(str(order['delivery_fee'])))
+    return max(0, store_item_cents(value))
+
+
+def store_wallet(db, shop_id):
+    entries = db.execute("""SELECT o.id, o.status, o.total, o.delivery_fee, oi.rowid AS item_id,
+        oi.quantity, oi.requested_amount, oi.unit_price, oi.line_cents
+        FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.id
+        WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+        AND (o.status='delivered' OR (
+            o.status IN ('picked_up','on_way') AND o.payment_status='confirmed' AND o.medicine_review=0
+            AND (NOT o.prescription_only OR o.quote_accepted)))
+        ORDER BY o.id""", (shop_id,))
+    wallet = {'balance_cents': 0, 'pending_cents': 0}
+    for _, group in groupby(entries, key=lambda entry: entry['id']):
+        order = next(group)
+        items = [order, *group] if order['item_id'] is not None else []
+        key = 'balance_cents' if order['status'] == 'delivered' else 'pending_cents'
+        wallet[key] += store_order_cents(order, items)
+    return wallet
 
 
 def order_line_cents(unit_price, quantity):
@@ -2022,6 +2048,12 @@ def record_app_terms(db, user_id, version):
 
 @lru_cache(maxsize=5)
 def app_document(path):
+    if path == '/store':
+        html = (ROOT / 'store.html').read_text()
+        for name, url in (('vendor/qrcode.js', '/vendor/qrcode.js'), ('catalog-import.js', '/catalog-import.js?v=1')):
+            source = (ROOT / name).read_text().replace('</script', '<\\/script')
+            html = html.replace(f'<script src="{url}"></script>', '<script>' + source + '</script>')
+        return html.encode()
     html = (ROOT / 'index.html').read_text().replace('__WALLAHA_UI_REVISION__', APP_UI_REVISION)
     html = html.replace('__WALLAHA_TERMS_VERSION__', APP_TERMS_VERSION)
     if path in ('/', '/customer', '/admin'):
@@ -2034,7 +2066,7 @@ def app_document(path):
     return html.encode()
 
 
-@lru_cache(maxsize=5)
+@lru_cache(maxsize=6)
 def compressed_app_document(path):
     return gzip.compress(app_document(path), compresslevel=5, mtime=0)
 
@@ -2135,15 +2167,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == '/store':
-            body=(ROOT/'store.html').read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type','text/html; charset=utf-8')
-            self.send_header('Cache-Control','no-cache')
-            self.send_header('Content-Length',str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
         if path.startswith('/notification-audio/'):
             tone = path.removeprefix('/notification-audio/').removesuffix('.wav')
             audio = None
@@ -2238,7 +2261,17 @@ class Handler(BaseHTTPRequestHandler):
                             item.pop(key)
                     return self.respond({'items':items,'revision':revision})
                 db.execute('BEGIN')
-                orders=rows(db,'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
+                view = parse_qs(urlparse(self.path).query).get('view', [''])[0]
+                if view == 'wallet':
+                    return self.respond({'wallet': store_wallet(db, shop['id'])})
+                historical_orders = "o.status IN ('delivered','cancelled','returned','delivery_failed')"
+                current_orders = """(o.status='returning' OR (
+                    o.payment_status='confirmed' AND o.medicine_review=0 AND
+                    (NOT o.prescription_only OR o.quote_accepted) AND
+                    o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))"""
+                conditions = {'current': current_orders, 'history': historical_orders}
+                condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
+                orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
                     d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
                     h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
                     (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
@@ -2250,10 +2283,7 @@ class Handler(BaseHTTPRequestHandler):
                     FROM orders o LEFT JOIN merchant_handoffs h ON h.order_id=o.id
                     LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
                     WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
-                    AND (o.status IN ('delivered','cancelled','returning','returned','delivery_failed') OR
-                        (o.payment_status='confirmed' AND o.medicine_review=0 AND
-                         (NOT o.prescription_only OR o.quote_accepted) AND
-                         o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))
+                    AND {condition}
                     ORDER BY o.id DESC''',(shop['id'],))
                 wallet={'balance_cents':0,'pending_cents':0}
                 for order in orders:
@@ -2269,18 +2299,18 @@ class Handler(BaseHTTPRequestHandler):
                         FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
                         WHERE oi.order_id=? ORDER BY oi.rowid''',(order['id'],))
                     order['items']=items
-                    if items:
-                        value=sum(order_item_amount(item) for item in items)
-                    else:
-                        value=Decimal(str(order['total']))-Decimal(str(order['delivery_fee']))
+                    order['products_cents']=store_order_cents(order, items)
                     del order['delivery_fee'], order['total']
-                    order['products_cents']=max(0,int((value*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP)))
                     if order['status']=='delivered':
                         wallet['balance_cents']+=order['products_cents']
                     elif order['status'] in ('picked_up','on_way'):
                         wallet['pending_cents']+=order['products_cents']
-                return self.respond({'shop':shop['name'],'orders':orders,'wallet':wallet,
-                                     **notification_audio_settings(db, 'merchant')})
+                if view == 'history':
+                    return self.respond({'orders':orders})
+                result = {'shop':shop['name'],'orders':orders,**notification_audio_settings(db, 'merchant')}
+                if view != 'current':
+                    result['wallet'] = wallet
+                return self.respond(result)
         if path == '/health':
             try:
                 with connect() as db:
@@ -2497,7 +2527,7 @@ class Handler(BaseHTTPRequestHandler):
                     'products': customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 ORDER BY rowid'),
                 })
-        if path in ('/', '/customer', '/driver', '/driver/settings', '/admin'):
+        if path in ('/', '/customer', '/driver', '/driver/settings', '/admin', '/store'):
             data = app_document(path)
             compressed = len(data)>2048 and 'gzip' in self.headers.get('Accept-Encoding','').lower()
             if compressed: data=compressed_app_document(path)
