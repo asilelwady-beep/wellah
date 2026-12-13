@@ -2065,8 +2065,11 @@ function searchableProducts(){let available=(state.products||[]).filter(p=>p.act
 function openCatalogProduct(id){selectedCatalogProductId=id;goCustomer('product')}
 function openProductStore(id){let p=(state.products||[]).find(p=>p.id===id);if(!p)return;selectMerchant(p.merchant_id);if(customerView==='store'){productSearch=p.name;render()}}
 function catalogPhotoCredit(product){
-  const match=String(product.image||'').match(/^https:\/\/openfoodfacts-images[.]s3[.]eu-west-3[.]amazonaws[.]com\/data\/(\d{3})\/(\d{3})\/(\d{3})\/(\d{4,5})\/\d+[.]400[.]jpg$/);
-  if(!match||!product.image_credit)return '';
+  if(!product.image_credit)return '';
+  const image=String(product.image||'');
+  if(/^\/banner-image\/[a-f0-9]{64}[.]jpg$/.test(image))return '<small>الصورة: '+esc(product.image_credit)+'</small>';
+  const match=image.match(/^https:\/\/openfoodfacts-images[.]s3[.]eu-west-3[.]amazonaws[.]com\/data\/(\d{3})\/(\d{3})\/(\d{3})\/(\d{4,5})\/\d+[.]400[.]jpg$/);
+  if(!match)return '';
   const code=match.slice(1,5).join('').replace(/^0+(?=\d{8})/,'');
   return '<small>الصورة: '+esc(product.image_credit)+' · <a href="https://world.openfoodfacts.org/product/'+code+'" rel="noreferrer">Open Food Facts</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a></small>';
 }

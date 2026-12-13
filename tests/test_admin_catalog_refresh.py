@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -13,6 +14,30 @@ import test_trip_proximity as fixtures
 
 
 class StoreDraftReplacementTests(unittest.TestCase):
+    def test_photo_import_stores_uploaded_jpeg_without_changing_the_draft(self):
+        app = fixtures.TripProximityTests()
+        app.setUp()
+        self.addCleanup(app.doCleanups)
+        with server.connect() as db:
+            shop = db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES('Photo upload shop','سوبر ماركت','A','Street',30,31)").lastrowid
+            db.execute("INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending) VALUES('Draft cake','سوبر ماركت',0,0,0,?,1)", (shop,))
+        jpeg = server.catalog_photo_bytes('/product-photo-3817.jpg')
+        image = 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode('ascii')
+        url = '/banner-image/' + hashlib.sha256(jpeg).hexdigest() + '.jpg'
+        row = {'name':'Draft cake', 'image':image, 'credit':'Example source'}
+        path = '/api/products/import-store-photos'
+        invalid = {'merchant_id':shop, 'rows':[row, {**row, 'name':'Unknown draft'}]}
+        self.assertEqual(app.request(app.owner, path, invalid)[0], 400)
+        with server.connect() as db:
+            self.assertIsNone(db.execute("SELECT jpeg FROM banner_images WHERE digest=?", (hashlib.sha256(jpeg).hexdigest(),)).fetchone())
+        payload = {'merchant_id':shop, 'rows':[row]}
+        self.assertEqual(app.post(app.owner, path, payload), {'updated':1,'skipped':0})
+        self.assertEqual(app.post(app.owner, path, payload), {'updated':0,'skipped':1})
+        with server.connect() as db:
+            saved = db.execute('SELECT image,image_credit,price,stock,active,price_pending FROM products WHERE merchant_id=?', (shop,)).fetchone()
+            self.assertEqual(tuple(saved), (url,'Example source',0,0,0,1))
+            self.assertEqual(db.execute('SELECT jpeg FROM banner_images WHERE digest=?', (hashlib.sha256(jpeg).hexdigest(),)).fetchone()[0], jpeg)
+
     def test_store_photo_import_can_reuse_a_served_archive_photo(self):
         app = fixtures.TripProximityTests()
         app.setUp()
