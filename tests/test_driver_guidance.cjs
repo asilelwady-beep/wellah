@@ -86,7 +86,7 @@ const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude
   await ctx.act(order.id,'picked_up');
   assert.equal(opened.length,1);
   assert.match(alerts.at(-1),/حفظ الاستلام/);
-  vm.runInContext(source('function driverOrderDetails(', 'function driverProductChecklist('),ctx);
+  vm.runInContext(source('function pickupStopsMarkup(', 'function driverProductChecklist('),ctx);
   vm.runInContext(html.split('\n').find(line=>line.startsWith('function renderDriverOld(')),ctx);
   Object.assign(ctx,{selectedTripId:null,status:{},esc:s=>String(s??'').replaceAll('&','&amp;'),
     driverDetailContact:()=>'',customerOrderPriceMarkup:()=>'',money:String,

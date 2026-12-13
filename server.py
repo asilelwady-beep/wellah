@@ -446,7 +446,6 @@ def init():
             merchant_id INTEGER NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
             PRIMARY KEY (group_id,merchant_id))""")
         db.execute("CREATE INDEX IF NOT EXISTS store_group_members_merchant ON store_group_members(merchant_id)")
-        init_admin_catalog_revision(db)
         db.execute("CREATE TABLE IF NOT EXISTS banner_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, offers TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO banner_settings VALUES (1,0,'[]')")
         init_banner_images(db)
@@ -469,7 +468,6 @@ def init():
         for column in ('shipping_discount_cents','order_discount_cents'):
             if column not in user_columns:
                 db.execute('ALTER TABLE users ADD COLUMN '+column+' INTEGER NOT NULL DEFAULT 0')
-        init_customer_live_sync(db)
         for table, columns in [('users', ('shipping_discount_reason', 'order_discount_reason')),
                                ('featured_rewards', ('reason',)), ('orders', ('discount_reason',))]:
             existing = {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}
@@ -528,6 +526,8 @@ def init():
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} REAL')
         db.execute('CREATE TABLE IF NOT EXISTS merchant_accounts (merchant_id INTEGER PRIMARY KEY REFERENCES merchants(id), user_id INTEGER UNIQUE NOT NULL REFERENCES users(id))')
+        init_admin_catalog_revision(db)
+        init_customer_live_sync(db)
         db.execute('''CREATE TABLE IF NOT EXISTS store_unavailable (
             order_id INTEGER PRIMARY KEY REFERENCES orders(id),
             item_id INTEGER NOT NULL, revision TEXT NOT NULL
@@ -536,6 +536,27 @@ def init():
         db.execute('''CREATE TRIGGER IF NOT EXISTS merchant_handoff_driver_changed
             AFTER UPDATE OF driver_id ON orders WHEN OLD.driver_id IS NOT NEW.driver_id
             BEGIN UPDATE merchant_handoffs SET verified_driver_id=NULL,secret=lower(hex(randomblob(32))) WHERE order_id=NEW.id; END''')
+        db.execute('''CREATE TABLE IF NOT EXISTS order_pickups (
+            order_id INTEGER NOT NULL REFERENCES orders(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+            position INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, secret TEXT,
+            verified_driver_id INTEGER REFERENCES drivers(id), photo TEXT, collected_at TEXT,
+            PRIMARY KEY(order_id, merchant_id), UNIQUE(order_id, position)
+        )''')
+        db.execute('CREATE INDEX IF NOT EXISTS order_pickups_merchant ON order_pickups(merchant_id,order_id)')
+        db.execute('''CREATE TRIGGER IF NOT EXISTS order_pickups_driver_changed
+            AFTER UPDATE OF driver_id ON orders WHEN OLD.driver_id IS NOT NEW.driver_id
+            BEGIN UPDATE order_pickups SET secret=lower(hex(randomblob(32)))
+            WHERE order_id=NEW.id AND secret IS NOT NULL AND verified_driver_id IS NULL; END''')
+        db.execute('''CREATE VIEW IF NOT EXISTS merchant_order_pickups AS
+            SELECT order_id,merchant_id,secret,verified_driver_id,collected_at,1 AS combined FROM order_pickups
+            UNION ALL
+            SELECT o.id,o.merchant_id,h.secret,h.verified_driver_id,NULL,0
+            FROM orders o LEFT JOIN merchant_handoffs h ON h.order_id=o.id
+            WHERE o.kind='products' AND NOT o.shop_anywhere AND o.merchant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM order_pickups WHERE order_id=o.id)''')
+        if 'pickup_merchant_id' not in {x['name'] for x in db.execute('PRAGMA table_info(order_items)')}:
+            db.execute('ALTER TABLE order_items ADD COLUMN pickup_merchant_id INTEGER REFERENCES merchants(id)')
+        if 'extra_pickup_cents' not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
+            db.execute('ALTER TABLE orders ADD COLUMN extra_pickup_cents INTEGER NOT NULL DEFAULT 0')
         if 'merchant_id' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN merchant_id INTEGER REFERENCES merchants(id)')
         db.execute('CREATE INDEX IF NOT EXISTS store_products_lookup ON products(merchant_id, id) WHERE NOT deleted')
@@ -943,6 +964,49 @@ def require_open_merchant(merchant, at=None):
         raise ValueError(f"المحل «{merchant['name']}» مغلق حاليًا")
 
 
+MAX_PICKUP_DISTANCE_KM = 1
+
+
+def pickup_fee_cents(db):
+    setting = db.execute("SELECT value FROM settings WHERE key='extra_pickup_fee_cents'").fetchone()
+    return int(setting['value']) if setting else None
+
+
+def pickup_distance_km(a, b):
+    lat1, lat2 = math.radians(a['lat']), math.radians(b['lat'])
+    lon_delta = math.radians(b['lon'] - a['lon'])
+    h = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin(lon_delta/2)**2
+    return 12742*math.asin(min(1, math.sqrt(h)))
+
+
+def combined_pickups(db, data):
+    ids = data.get('pickup_merchant_ids')
+    if ids is None or ids == []:
+        return []
+    if (data.get('kind') != 'products' or data.get('shop_anywhere') or data.get('catalog_order')
+        or not isinstance(ids, list) or len(ids) < 2
+        or any(type(mid) is not int or not 0 < mid < 2**63 for mid in ids)
+        or len(set(ids)) != len(ids) or ids[0] != data.get('merchant_id')):
+        raise ValueError('اختر محلات صالحة للطلب المجمع')
+    if pickup_fee_cents(db) is None:
+        raise ValueError('خدمة التنقلات غير متاحة حاليًا')
+    shops = []
+    for mid in ids:
+        shop = db.execute('''SELECT m.* FROM merchants m JOIN merchant_accounts a ON a.merchant_id=m.id
+            JOIN users u ON u.id=a.user_id AND u.disabled=0 WHERE m.id=? AND m.active=1 AND NOT m.deleted''',
+            (mid,)).fetchone()
+        if not shop or not dispatch_point(shop['lat'],shop['lon']):
+            raise ValueError('أحد المحلات غير متاح للطلب المجمع')
+        if shop['category'] in HEALTH_CATEGORIES:
+            raise ValueError(HEALTH_DISABLED_MESSAGE)
+        require_open_merchant(shop)
+        if any(shop['area'] != other['area'] or pickup_distance_km(other,shop) > MAX_PICKUP_DISTANCE_KM
+               for other in shops):
+            raise ValueError('اختار محلات في نفس المنطقة وقريبة من بعض في حدود ١ كم')
+        shops.append(shop)
+    return shops
+
+
 def delivery_points(db,data):
     kind=data.get('kind')
     if kind not in ('products','delivery','ride'): raise ValueError('نوع الخدمة لا يدعم حساب الطريق')
@@ -1130,9 +1194,12 @@ def quote_delivery(db,user_id,data):
     kind=data.get('kind')
     vehicle=str(data.get('vehicle',''))
     base_km,base,extra=delivery_rate(db,kind,vehicle)
-    points=delivery_points(db,data)
-    km=road_km(points)
-    original_fee=float(calculate_distance_fee(km,base_km,base,extra))
+    shops = combined_pickups(db,data)
+    points = delivery_points(db,data)
+    extra_pickup_cents = (len(shops)-1)*pickup_fee_cents(db) if shops else 0
+    last_pickup = [shops[-1]['lat'],shops[-1]['lon']] if shops else points[:2]
+    km = road_km(last_pickup + points[2:])
+    original_fee = float(calculate_distance_fee(km,base_km,base,extra) + Decimal(extra_pickup_cents)/100)
     original_fee_cents=int((Decimal(str(original_fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
     terms=customer_discount_terms(db,user_id)
     featured=db.execute("SELECT id,amount_cents,reason FROM featured_rewards WHERE user_id=? AND kind='discount' AND used_order_id IS NULL ORDER BY id LIMIT 1",(user_id,)).fetchone() if kind=='delivery' else None
@@ -1142,6 +1209,9 @@ def quote_delivery(db,user_id,data):
     fee=max(0,original_fee_cents-shipping_discount_cents)/100
     order_discount_cents=terms['order_reward_cents']+terms['order_recurring']
     payload={'user_id':user_id,'kind':kind,'points':points,'km':km,'rate':float(extra),'base_km':float(base_km),'base_fee':float(base),'original_fee':original_fee,'fee':fee,'customer_shipping_discount_cents':shipping_discount_cents,'customer_order_discount_cents':order_discount_cents,'customer_featured_discount_cents':int(featured['amount_cents']) if featured else 0,'customer_featured_discount_id':featured['id'] if featured else None,'customer_shipping_reward_id':terms['shipping_reward_id'],'customer_order_reward_id':terms['order_reward_id'],'customer_shipping_recurring_cents':terms['shipping_recurring'],'customer_order_recurring_cents':terms['order_recurring'],'customer_tier_threshold':terms['tier_threshold'],'customer_tier_percent':terms['tier_percent'],'customer_tier_scope':terms['tier_scope'],'customer_completed_orders':terms['completed_orders'],'customer_tier_last_reward_orders':terms['tier_last_reward_orders'],'expires':int(time.time())+600}
+    if shops:
+        payload['pickups'] = [[shop['id'],shop['lat'],shop['lon']] for shop in shops]
+        payload['extra_pickup_cents'] = extra_pickup_cents
     payload['discount_terms'] = terms
     payload['featured_reason'] = featured['reason'] if featured else ''
     if kind=='delivery':
@@ -1166,6 +1236,11 @@ def verify_delivery_quote(db,user_id,data):
         tier_shipping=percent_discount_cents(original_cents,terms['tier_percent']) if terms['tier_scope']=='shipping' else 0
         expected_shipping=min(original_cents,max(fixed_shipping,tier_shipping,welcome_shipping_cents(q['kind'],original_cents,terms)))
         if q['user_id']!=user_id or q['kind']!=data['kind'] or q['expires']<int(time.time()) or q['points']!=delivery_points(db,data) or (q['kind']=='ride' and q.get('vehicle')!=data.get('vehicle')): raise ValueError()
+        shops = combined_pickups(db,data)
+        if q.get('pickups',[]) != [[shop['id'],shop['lat'],shop['lon']] for shop in shops]:
+            raise ValueError()
+        if shops and q.get('extra_pickup_cents') != (len(shops)-1)*pickup_fee_cents(db):
+            raise ValueError()
         if tuple(Decimal(str(q[key])) for key in ('base_km','base_fee','rate')) != delivery_rate(db,q['kind'],q.get('vehicle')):
             raise ValueError()
         if q['kind']=='delivery' and float(db.execute("SELECT value FROM settings WHERE key='return_percent'").fetchone()[0])!=q.get('return_percent'):
@@ -1223,6 +1298,10 @@ def store_pickup_qr(order_id, secret):
 
 
 def store_waits_for_preparation(db, order):
+    pickup_status = db.execute('SELECT COUNT(*), COUNT(secret) FROM order_pickups WHERE order_id=?',
+                               (order['id'],)).fetchone()
+    if pickup_status[0]:
+        return pickup_status[0] != pickup_status[1]
     return order['kind']=='products' and not order['shop_anywhere'] and bool(db.execute('''SELECT 1 FROM merchant_accounts
         WHERE merchant_id=? AND NOT EXISTS (SELECT 1 FROM merchant_handoffs WHERE order_id=?)''',
         (order['merchant_id'],order['id'])).fetchone())
@@ -1255,8 +1334,9 @@ def store_order_cents(order, items):
 def store_wallet(db, shop_id):
     entries = db.execute("""SELECT o.id, o.status, o.total, o.delivery_fee, oi.rowid AS item_id,
         oi.quantity, oi.requested_amount, oi.unit_price, oi.line_cents
-        FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.id
-        WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+        FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
+        LEFT JOIN order_items oi ON oi.order_id=o.id AND (NOT h.combined OR oi.pickup_merchant_id=h.merchant_id)
+        WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
         AND (o.status='delivered' OR (
             o.status IN ('picked_up','on_way') AND o.payment_status='confirmed' AND o.medicine_review=0
             AND (NOT o.prescription_only OR o.quote_accepted)))
@@ -1485,7 +1565,7 @@ def save_store_group(db, data):
 def init_admin_catalog_revision(db):
     db.execute('CREATE TABLE IF NOT EXISTS admin_catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL)')
     db.execute("INSERT OR IGNORE INTO admin_catalog_revision VALUES (1,lower(hex(randomblob(16))))")
-    for table in ('products','categories','merchants','store_groups','store_group_members'):
+    for table in ('products','categories','merchants','merchant_accounts','store_groups','store_group_members'):
         for action in ('INSERT','UPDATE','DELETE'):
             db.execute(f"CREATE TRIGGER IF NOT EXISTS admin_catalog_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE admin_catalog_revision SET revision=lower(hex(randomblob(16))) WHERE id=1; END")
 
@@ -1515,7 +1595,7 @@ def init_customer_live_sync(db):
     for action in ('INSERT','UPDATE','DELETE'):
         ref='OLD' if action=='DELETE' else 'NEW'
         db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_products_{action.lower()} AFTER {action} ON products BEGIN UPDATE customer_live_state SET version=version+1 WHERE id=1; INSERT INTO customer_product_changes(product_id,version) VALUES({ref}.id,(SELECT version FROM customer_live_state WHERE id=1)) ON CONFLICT(product_id) DO UPDATE SET version=excluded.version; END")
-        for table in ('categories','merchants','settings','services','area_fees','banner_settings','merchant_offers',
+        for table in ('categories','merchants','merchant_accounts','settings','services','area_fees','banner_settings','merchant_offers',
                       'store_groups','store_group_members'):
             extra='' if table in ('banner_settings','merchant_offers') else ',reload_version=version+1'
             db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE customer_live_state SET version=version+1{extra} WHERE id=1; END")
@@ -1655,6 +1735,13 @@ def customer_products(db, ids=None):
     return apply_customer_product_prices(db, rows(db, query + ' ORDER BY p.id DESC', ids or ()))
 
 
+def customer_merchants(db):
+    return rows(db,'''SELECT m.*,EXISTS (
+        SELECT 1 FROM merchant_accounts a JOIN users u ON u.id=a.user_id AND NOT u.disabled
+        WHERE a.merchant_id=m.id) AS supports_combined_pickup
+        FROM merchants m WHERE m.active=1 ORDER BY m.id DESC''')
+
+
 def load_customer_catalog(db):
     products=customer_products(db)
     draft=apply_customer_product_prices(db,preview_catalog(db))
@@ -1662,7 +1749,7 @@ def load_customer_catalog(db):
     return dict(products=products,draft_catalog=[p for p in draft if p['id'] not in ids],
                 draft_catalog_ids=[p['id'] for p in draft],
                 categories=rows(db,'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
-                merchants=rows(db,'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'),
+                merchants=customer_merchants(db),
                 store_groups=store_groups(db, public=True))
 
 
@@ -2292,10 +2379,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith('/order-alerts'):
                     db.execute('BEGIN')
                     orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
-                        WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                        JOIN merchant_order_pickups h ON h.order_id=o.id
+                        WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
                         AND o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
                         AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)
-                        AND NOT EXISTS (SELECT 1 FROM merchant_handoffs h WHERE h.order_id=o.id)
+                        AND h.secret IS NULL
                         AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
                             ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
                         ORDER BY o.id''',(shop['id'],))
@@ -2347,17 +2435,17 @@ class Handler(BaseHTTPRequestHandler):
                 conditions = {'current': current_orders, 'history': historical_orders}
                 condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
                 orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
-                    d.name AS driver_name,h.order_id IS NOT NULL AS prepared,
+                    d.name AS driver_name,h.secret IS NOT NULL AS prepared,h.combined,
                     h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
-                    (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
+                    COALESCE(h.collected_at,(SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
                         'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم',
                         'استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم'
-                    )) AS picked_up_at,
+                    ))) AS picked_up_at,
                     (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action=
                         'تم التسليم وأرفق الطيار صورة المكان') AS delivered_at
-                    FROM orders o LEFT JOIN merchant_handoffs h ON h.order_id=o.id
+                    FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
                     LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
-                    WHERE o.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                    WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
                     AND {condition}
                     ORDER BY o.id DESC''',(shop['id'],))
                 wallet={'balance_cents':0,'pending_cents':0}
@@ -2368,11 +2456,11 @@ class Handler(BaseHTTPRequestHandler):
                     pending=pending_store_item(db,order['id']) if order['status'] in ('new','awaiting_driver') else None
                     order['unavailable_item']=pending['name'] if pending else ''
                     order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
-                    order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash'
+                    order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash' and not order['combined']
                     items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,oi.line_cents,
                         COALESCE(p.image,'') AS image
                         FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
-                        WHERE oi.order_id=? ORDER BY oi.rowid''',(order['id'],))
+                        WHERE oi.order_id=? AND (?=0 OR oi.pickup_merchant_id=?) ORDER BY oi.rowid''',(order['id'],order['combined'],shop['id']))
                     order['items']=items
                     order['products_cents']=store_order_cents(order, items)
                     del order['delivery_fee'], order['total']
@@ -2598,7 +2686,7 @@ class Handler(BaseHTTPRequestHandler):
                     'areas': AREAS,
                     'area_fees': {x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')},
                     'categories': rows(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
-                    'merchants': rows(db, 'SELECT * FROM merchants WHERE active=1 ORDER BY id DESC'),
+                    'merchants': customer_merchants(db),
                     'store_groups': store_groups(db, public=True),
                     'products': customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 ORDER BY rowid'),
@@ -2734,12 +2822,24 @@ class Handler(BaseHTTPRequestHandler):
                     item_groups.setdefault(item.pop('order_id'), []).append(item)
                 for event in rows(db, "SELECT order_id,action,at FROM events WHERE order_id IN ("+order_scope+") ORDER BY id", args):
                     event_groups.setdefault(event.pop('order_id'), []).append(event)
+            stop_groups = {}
+            if orders:
+                for stop in rows(db, 'SELECT p.order_id,p.merchant_id,p.lat,p.lon,p.verified_driver_id IS NOT NULL AS collected,'
+                                 'm.name,m.address FROM order_pickups p JOIN merchants m ON m.id=p.merchant_id '
+                                 'WHERE p.order_id IN ('+order_scope+') ORDER BY p.position', args):
+                    stop_groups.setdefault(stop.pop('order_id'),[]).append(stop)
             for i, o in enumerate(orders):
                 if user['role']=='driver' and o['status']=='offered':
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
                     continue
+                if o['id'] in stop_groups:
+                    o['pickup_stops']=stop_groups[o['id']]
+                    if user['role']=='driver' and o['status'] in ('assigned','ready'):
+                        next_stop=next((stop for stop in o['pickup_stops'] if not stop['collected']),None)
+                        if next_stop:
+                            o['merchant_name'],o['merchant_address']=next_stop['name'],next_stop['address']
                 if user['role']=='driver' and o['status'] in ('assigned','ready'):
-                    o['store_pickup_requires_qr']=db.execute(
+                    o['store_pickup_requires_qr']=bool(o.get('pickup_stops')) or db.execute(
                         'SELECT 1 FROM merchant_handoffs WHERE order_id=?',(o['id'],)).fetchone() is not None
                 if user['role'] in ('customer','admin') and o['status'] in ('new','awaiting_driver'):
                     if o['payment_status']=='confirmed' and store_waits_for_preparation(db,o):
@@ -3269,6 +3369,8 @@ class Handler(BaseHTTPRequestHandler):
                     scope='merchant_id=(SELECT merchant_id FROM merchant_accounts WHERE user_id=?)' if reporting else 'user_id=?'
                     if not order or not db.execute('SELECT 1 FROM orders WHERE id=? AND '+scope,(oid,user['id'])).fetchone():
                         return self.respond({'error':'الطلب غير متاح'},404)
+                    if db.execute('SELECT 1 FROM order_pickups WHERE order_id=?',(oid,)).fetchone():
+                        raise ValueError('تواصل مع الإدارة لتعديل الطلب المجمع')
                     if (order['kind']!='products' or order['shop_anywhere'] or order['payment']!='cash'
                         or order['payment_status']!='confirmed' or order['medicine_review']
                         or (order['prescription_only'] and not order['quote_accepted'])
@@ -3324,10 +3426,10 @@ class Handler(BaseHTTPRequestHandler):
                     if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
                     oid=int(data['id'])
                     db.execute('BEGIN IMMEDIATE')
-                    order=db.execute('''SELECT o.*,h.secret,h.verified_driver_id FROM orders o
-                        JOIN merchant_accounts a ON a.merchant_id=o.merchant_id
+                    order=db.execute('''SELECT o.*,h.secret,h.verified_driver_id,h.combined,h.merchant_id AS pickup_shop FROM orders o
+                        JOIN merchant_order_pickups h ON h.order_id=o.id
+                        JOIN merchant_accounts a ON a.merchant_id=h.merchant_id
                         JOIN merchants m ON m.id=a.merchant_id
-                        LEFT JOIN merchant_handoffs h ON h.order_id=o.id
                         WHERE o.id=? AND a.user_id=? AND m.active=1 AND m.deleted=0
                         AND o.kind='products' AND NOT o.shop_anywhere AND o.payment_status='confirmed' AND o.medicine_review=0
                         AND (NOT o.prescription_only OR o.quote_accepted)''',(oid,user['id'])).fetchone()
@@ -3336,7 +3438,12 @@ class Handler(BaseHTTPRequestHandler):
                     if not order['secret']:
                         if order['status'] not in ('new','awaiting_driver') or order['driver_id']:
                             raise ValueError('الطلب لم يعد في مرحلة التجهيز')
-                        db.execute('INSERT INTO merchant_handoffs(order_id,secret) VALUES (?,?)',(oid,secrets.token_hex(32)))
+                        secret=secrets.token_hex(32)
+                        if order['combined']:
+                            db.execute('UPDATE order_pickups SET secret=? WHERE order_id=? AND merchant_id=?',
+                                       (secret,oid,order['pickup_shop']))
+                        else:
+                            db.execute('INSERT INTO merchant_handoffs(order_id,secret) VALUES (?,?)',(oid,secret))
                         log(db,oid,'المتجر أكد تجهيز الطلب')
                         assign(db,oid)
                     db.commit()
@@ -3829,6 +3936,13 @@ class Handler(BaseHTTPRequestHandler):
                     name=str(data.get('name','')).strip()
                     if not 3<=len(name)<=60: raise ValueError('اسم الخدمة يجب أن يكون بين 3 و60 حرفًا')
                     db.execute('INSERT INTO services(key,name) VALUES (?,?)',('custom_'+secrets.token_hex(6),name))
+                elif path == '/api/extra-pickup-fee':
+                    if user['role'] != 'admin': return self.respond({'error':'غير مصرح'},403)
+                    amount = Decimal(str(data['amount']).strip())
+                    if not amount.is_finite() or not 0 <= amount <= 100000:
+                        raise ValueError('اكتب مبلغًا من صفر إلى 100000 جنيه')
+                    db.execute("INSERT OR REPLACE INTO settings VALUES ('extra_pickup_fee_cents',?)",
+                               (str(store_item_cents(amount)),))
                 elif path == '/api/delivery-rate':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     if 'return_percent' in data:
@@ -4099,9 +4213,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == '/api/order/reassign':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     oid,did=int(data['id']),int(data['driver_id'])
+                    db.execute('BEGIN IMMEDIATE')
                     o=db.execute('SELECT * FROM orders WHERE id=?',(oid,)).fetchone()
                     d=db.execute('SELECT * FROM drivers WHERE id=?',(did,)).fetchone()
                     if d and d['identity_blocked_shift'] is not None: raise ValueError('الطيار موقوف بإنذار الهوية')
+                    if db.execute('SELECT 1 FROM order_pickups WHERE order_id=? AND verified_driver_id IS NOT NULL',(oid,)).fetchone():
+                        raise ValueError('بدأ الطيار استلام الطلب المجمع')
                     if not o or not d or (o['kind']=='ride' and d['vehicle_type']!=o['vehicle']) or o['area']!=d['area'] or not d['available'] or d['break_until']>int(time.time()) or o['payment_status']!='confirmed' or o['status'] not in ('assigned','awaiting_driver','ready') or (o['kind']!='products' and not o['quote_accepted']):
                         raise ValueError('تعذر إسناد الطلب لهذا المندوب')
                     if store_waits_for_preparation(db,o): raise ValueError('انتظر تجهيز الطلب من المتجر')
@@ -4173,6 +4290,8 @@ class Handler(BaseHTTPRequestHandler):
                     prescription_only = data.get('prescription_only') is True
                     if prescription_only and kind!='products': raise ValueError('طلب الروشتة خاص بالأدوية')
                     merchant=None
+                    shops=combined_pickups(db,data)
+                    pickup_ids={shop['id'] for shop in shops}
                     catalog_order = kind == "products" and data.get("catalog_order") is True
                     if kind == "products":
                         merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1',(int(data.get('merchant_id') or 0),)).fetchone()
@@ -4187,6 +4306,7 @@ class Handler(BaseHTTPRequestHandler):
                         shop_anywhere=catalog_order or bool(data.get('shop_anywhere'))
                         if shop_anywhere and not catalog_order and merchant['category']!='سوبر ماركت': raise ValueError('الشراء من أي متجر متاح للسوبر ماركت فقط')
                         product_discounts = merchant_product_discounts(db)
+                        allowed_merchants = pickup_ids or ({merchant['id']} if merchant else set())
                         for it in data.get("items", []):
                             qty = float(it["quantity"])
                             requested_amount = it.get('spend_amount')
@@ -4210,13 +4330,15 @@ class Handler(BaseHTTPRequestHandler):
                                 qty = order_quantity(p, qty)
                             stock_qty = qty / weight_basis(p) if sold_by_weight(p) else qty
                             if any(existing['id'] == p['id'] for existing, _, _, _ in items): raise ValueError('منتج مكرر في السلة')
-                            if (not catalog_order and p['merchant_id']!=merchant['id']) or p["stock"] < stock_qty: raise ValueError("اختر منتجات من نفس المحل وبكمية متاحة")
+                            if (not catalog_order and p['merchant_id'] not in allowed_merchants) or p["stock"] < stock_qty: raise ValueError("اختر منتجات من نفس المحل وبكمية متاحة")
                             unit_price=p['price']/weight_basis(p) if sold_by_weight(p) else p['price']
                             line_cents=order_line_cents(unit_price,qty) if sale_step_grams(p) else None
                             items.append((p, qty, requested_amount, line_cents))
                             medicine_review |= p['category']=='أدوية'
                             requires_prescription |= p['category']=='أدوية' or bool(p['requires_prescription'])
                             subtotal += line_cents/100 if line_cents is not None else requested_amount if requested_amount is not None else unit_price*qty
+                        if shops and pickup_ids != {p['merchant_id'] for p, *_ in items}:
+                            raise ValueError('كل محل في الطلب المجمع لازم يكون له منتجات في السلة')
                         if not items and not prescription_only: raise ValueError("السلة فارغة")
                         if 'expected_subtotal_cents' in data and data['expected_subtotal_cents']!=store_item_cents(subtotal):
                             return self.respond({'error':'سعر السلة اتغير. راجع الأسعار الحالية وأكد الطلب مرة تانية.'},409)
@@ -4242,7 +4364,7 @@ class Handler(BaseHTTPRequestHandler):
                     ride_rate_key=RIDE_RATE_KEYS.get(data.get('vehicle','')) if kind=='ride' else None
                     ride_prices={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN (?,?,?)",(ride_rate_key+'_base_km',ride_rate_key+'_base',ride_rate_key+'_extra'))} if ride_rate_key else {}
                     ride_priced=bool(ride_rate_key and all(ride_prices.get(ride_rate_key+suffix) for suffix in ('_base_km','_base','_extra')))
-                    if (delivery_priced and not prescription_only and kind in ('products','delivery') and not (kind=='products' and shop_anywhere)) or (kind=='ride' and ride_priced):
+                    if shops or (delivery_priced and not prescription_only and kind in ('products','delivery') and not (kind=='products' and shop_anywhere)) or (kind=='ride' and ride_priced):
                         km_quote=verify_delivery_quote(db,user['id'],data)
                         fee=km_quote['fee']
                     customer_terms=customer_discount_terms(db,user['id'])
@@ -4273,6 +4395,10 @@ class Handler(BaseHTTPRequestHandler):
                     order_number = new_order_number(db)
                     cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
                     oid = cur.lastrowid
+                    if shops:
+                        db.execute('UPDATE orders SET extra_pickup_cents=? WHERE id=?',(km_quote['extra_pickup_cents'],oid))
+                        db.executemany('INSERT INTO order_pickups(order_id,merchant_id,position,lat,lon) VALUES (?,?,?,?,?)',
+                                       ((oid,shop['id'],i,shop['lat'],shop['lon']) for i,shop in enumerate(shops)))
                     if welcome_used:
                         db.execute('UPDATE orders SET welcome_shipping_used=1 WHERE id=?',(oid,))
                     if kind=='delivery' and km_quote:
@@ -4317,7 +4443,7 @@ class Handler(BaseHTTPRequestHandler):
                     for p, qty, requested_amount, line_cents in items:
                         stock_qty=qty / weight_basis(p) if sold_by_weight(p) else qty
                         if catalog_order or not (kind=='products' and shop_anywhere): adjust_product_stock(db,p["id"],-stock_qty)
-                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents) VALUES (?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents))
+                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents,pickup_merchant_id) VALUES (?,?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents,p['merchant_id'] if shops else None))
                     log(db, oid, "أنشأ العميل الطلب")
                     if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
@@ -4383,6 +4509,41 @@ class Handler(BaseHTTPRequestHandler):
                         item = pending_store_item(db,oid)
                         if not item or item['revision']!=data['unavailable_revision']:
                             return self.respond({'error':'البلاغ اتحدّث. افتح الطلب مرة تانية.'},409)
+                    if action in ('store_qr_pickup','picked_up','withdraw_order','customer_cancel'):
+                        stops = rows(db,'SELECT * FROM order_pickups WHERE order_id=? ORDER BY position',(oid,))
+                        if stops and action=='picked_up':
+                            raise ValueError('امسح رمز كل محل لتأكيد الاستلام')
+                        if action in ('withdraw_order','customer_cancel') and any(stop['verified_driver_id'] for stop in stops):
+                            raise ValueError('بدأ استلام الطلب المجمع. تواصل مع الإدارة')
+                        if stops and action=='store_qr_pickup':
+                            scanned=data.get('qr')
+                            if not isinstance(scanned,str):
+                                raise ValueError('رمز الاستلام غير صالح')
+                            stop=next((stop for stop in stops if stop['secret'] and
+                                       hmac.compare_digest(scanned,store_pickup_qr(oid,stop['secret']))),None)
+                            if not stop:
+                                raise ValueError('رمز الاستلام غير صالح لهذا الطلب')
+                            if stop['verified_driver_id']==o['driver_id']:
+                                return self.respond({'ok':True,'status':o['status']})
+                            next_stop=next((item for item in stops if not item['verified_driver_id']),None)
+                            if o['status'] not in ('assigned','ready') or stop != next_stop:
+                                raise ValueError('امسح رمز المحل اللي عليه الدور في خط السير')
+                            photo=data.get('pickup_photo')
+                            if not valid_image(photo,1_000_000):
+                                raise ValueError('أعد تصوير رمز QR من كاميرا التطبيق')
+                            db.execute('UPDATE order_pickups SET verified_driver_id=?,photo=?,collected_at=? WHERE order_id=? AND merchant_id=?',
+                                       (o['driver_id'],photo,now(),oid,stop['merchant_id']))
+                            next_stop=next((item for item in stops if item['position']>stop['position']),None)
+                            status=o['status'] if next_stop else 'on_way'
+                            if next_stop:
+                                db.execute('UPDATE orders SET pickup_lat=?,pickup_lon=? WHERE id=?',
+                                           (next_stop['lat'],next_stop['lon'],oid))
+                            else:
+                                db.execute('UPDATE orders SET pickup_photo=?,status=? WHERE id=?',(photo,status,oid))
+                            name=db.execute('SELECT name FROM merchants WHERE id=?',(stop['merchant_id'],)).fetchone()[0]
+                            log(db,oid,'استلم الطيار من '+name)
+                            db.commit()
+                            return self.respond({'ok':True,'status':status})
                     if action=='store_qr_pickup':
                         handoff=db.execute('SELECT secret,verified_driver_id FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone()
                         scanned=data.get('qr')
