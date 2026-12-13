@@ -2842,7 +2842,31 @@ const headers=parsed[0].map(x=>String(x??'').trim()),rows=[],errors=[],categoryS
 }
 if(!/^\d+$/.test(id)||storeProducts&&!storeProducts.has(Number(id))){errors.push('السطر '+(i+1)+': رقم المنتج غير صحيح أو خارج المحل المحدد');continue}if(categoryScope&&category!==categoryScope){errors.push('السطر '+(i+1)+': المنتج ليس من القسم المحدد');continue}const payload={id:Number(id),name,category};if(price!=='')payload.price=price;if(stock!=='')payload.stock=stock;if(active!==''){const status=active.toLowerCase();if(['نعم','yes','true','1','ظاهر','منشور'].includes(status))payload.active=true;else if(['لا','no','false','0','مخفي','غير منشور'].includes(status))payload.active=false;else throw Error('حالة النشر غير معروفة عند السطر '+(i+1))}rows.push(payload)}if(errors.length)throw Error(errors.slice(0,5).join(' · ')+(errors.length>5?' · وأخطاء أخرى':''));
 window.pendingProductCsvRows=rows;
-window.pendingStoreProductCsv=store?{merchantId,box}:null;box.innerHTML='<p>الملف جاهز: '+rows.length+' منتجًا. راجع البيانات ثم اضغط استيراد التعديلات.</p><button type="button" onclick="importProductCsvNow()">استيراد التعديلات</button>'}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}}
+window.pendingStoreProductCsv=store?{merchantId,box}:null;
+const drafts=store?state.products.filter(p=>p.merchant_id===merchantId&&p.price_pending&&!p.price&&!p.stock&&!p.active&&!p.catalog_preview&&!p.image).length:0;
+if(drafts&&rows.every(row=>row.id==null&&row.price==null&&row.stock==null)){
+  window.pendingStoreProductCsv.drafts=drafts;
+  window.pendingStoreProductCsv.revision=state.admin_catalog_revision;
+}
+const replace=window.pendingStoreProductCsv?.drafts?'<button type="button" class="secondary" onclick="replaceStoreDrafts()">استبدال المسودات بدون سعر ('+drafts+')</button>':'';
+box.innerHTML='<p>الملف جاهز: '+rows.length+' منتجًا. راجع البيانات ثم اختر طريقة الاستيراد.</p><button type="button" onclick="importProductCsvNow()">استيراد التعديلات</button>'+replace}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}}
+async function replaceStoreDrafts(){
+  const rows=window.pendingProductCsvRows, preview=window.pendingStoreProductCsv;
+  if(!rows?.length||!preview?.drafts||!preview.box.isConnected||selectedAdminMerchantId!==preview.merchantId)return;
+  const shop=state.merchants.find(m=>m.id===preview.merchantId);
+  if(!shop)return;
+  if(!await appConfirm('استبدال '+preview.drafts+' مسودة في «'+shop.name+'» بأصناف الملف؟ المسودات القديمة هتنتقل إلى المنتجات المحذوفة وتقدر تسترجعها.',{
+    title:'استبدال مسودات المحل',confirmText:'تأكيد الاستبدال'
+  }))return;
+  if(window.pendingStoreProductCsv!==preview||selectedAdminMerchantId!==preview.merchantId)return;
+  try{
+    const result=await api('products/replace-store-drafts',{merchant_id:shop.id,confirm_shop:shop.name,
+      catalog_revision:preview.revision,draft_count:preview.drafts,rows:rows.map(({name})=>({name}))});
+    window.pendingProductCsvRows=null;
+    window.pendingStoreProductCsv=null;
+    appNotify('تم استبدال '+result.archived+' مسودة. اتضاف '+result.created+' صنف بدون سعر، منهم '+result.photos+' بصورة منتج و'+result.illustrations+' بصورة توضيحية.',{tone:'success'});
+  }catch(error){appNotify(error.message,{tone:'error'})}
+}
 async function importNewSupermarketNow(){
  const pending=window.pendingNewSupermarket;if(!pending)return;
  const button=$('product-csv-preview')?.querySelector('button'),progress=$('new-supermarket-progress');

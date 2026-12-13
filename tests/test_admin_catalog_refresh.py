@@ -9,6 +9,38 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import server
+import test_trip_proximity as fixtures
+
+
+class StoreDraftReplacementTests(unittest.TestCase):
+    def test_replacement_is_scoped_and_uses_photos_or_illustrations(self):
+        app = fixtures.TripProximityTests()
+        app.setUp()
+        self.addCleanup(app.doCleanups)
+        with server.connect() as db:
+            shop = db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES('Draft shop','سوبر ماركت','A','Street',30,31)").lastrowid
+            draft = db.execute("INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending) VALUES('Old draft','سوبر ماركت',0,0,0,?,1)", (shop,)).lastrowid
+            db.execute("INSERT INTO products(name,category,price,stock,active,merchant_id) VALUES('Keep me','سوبر ماركت',12,10,1,?)", (shop,))
+            db.execute("INSERT INTO products(name,category,price,stock,image) VALUES('Photo product','سوبر ماركت',10,10,'/product-photo-17964.jpg')")
+            revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()[0]
+        path = '/api/products/replace-store-drafts'
+        payload = dict(merchant_id=shop, confirm_shop='Draft shop', draft_count=1,
+                       catalog_revision=revision, rows=[{'name':'Photo product'}, {'name':'No photo'}])
+        self.assertEqual(app.request(app.customer, path, payload)[0], 403)
+        self.assertEqual(app.request(app.owner, path, {**payload, 'draft_count': 2})[0], 400)
+        result = app.post(app.owner, path, payload)
+        self.assertEqual(result, {'created':2,'archived':1,'photos':1,'illustrations':1,'retained':0})
+        self.assertEqual(app.request(app.owner, path, payload)[0], 400)
+        with server.connect() as db:
+            saved = {p['name']:p for p in db.execute('SELECT * FROM products WHERE merchant_id=?', (shop,))}
+            self.assertEqual(saved['Old draft']['id'], draft)
+            self.assertEqual(saved['Old draft']['deleted'], 1)
+            self.assertEqual(saved['Keep me']['price'], 12)
+            self.assertEqual(saved['Photo product']['image'], '/product-photo-17964.jpg')
+            illustrated = saved['No photo']
+            self.assertEqual(illustrated['image'], '/product-illustration/' + str(illustrated['id']) + '.svg')
+            for name in ('Photo product', 'No photo'):
+                self.assertEqual((saved[name]['price'], saved[name]['active'], saved[name]['price_pending']), (0,0,1))
 
 class AdminCatalogRefreshTests(unittest.TestCase):
     def test_full_delta_invalidation_and_old_clients(self):

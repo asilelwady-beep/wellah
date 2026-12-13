@@ -2535,7 +2535,7 @@ class Handler(BaseHTTPRequestHandler):
         if re.fullmatch(r'/product-illustration/[0-9]+[.]svg',path):
             pid=int(path.split('/')[-1][:-4])
             with connect() as db:
-                p=db.execute('SELECT name,category,image FROM products WHERE id=? AND catalog_preview=1',(pid,)).fetchone()
+                p=db.execute('SELECT name,category,image FROM products WHERE id=? AND (catalog_preview=1 OR image=?)',(pid,path)).fetchone()
             if not p: return self.respond({'error':'الصورة غير متاحة'},404)
             if re.fullmatch(r'/product-photo-[0-9]+[.]jpg',p['image'] or '') or (p['image'] or '').startswith('https://'):
                 self.send_response(302);self.send_header('Location',p['image']);self.end_headers();return
@@ -2779,6 +2779,60 @@ class Handler(BaseHTTPRequestHandler):
                              'published': published, 'hidden': len(new) - published,
                              'skipped': len(products) - len(new),
                              'sample': products[:20] if action == 'preview' else []})
+
+    def replace_store_product_drafts(self, db, data):
+        items = data.get('rows')
+        if not isinstance(items, list) or not 1 <= len(items) <= 20000:
+            raise ValueError('ارفع ملفًا فيه من 1 إلى 20000 اسم منتج')
+        names = {}
+        for row in items:
+            name = cell_text(row.get('name')) if isinstance(row, dict) else ''
+            if not 1 <= len(name) <= 160 or name.casefold() in names:
+                raise ValueError('راجع أسماء المنتجات المكررة أو غير الصحيحة')
+            names[name.casefold()] = name
+
+        db.execute('BEGIN IMMEDIATE')
+        shop = db.execute('SELECT id,name,category FROM merchants WHERE id=? AND active=1 AND deleted=0',
+                          (int(data.get('merchant_id') or 0),)).fetchone()
+        if not shop or shop['name'] != data.get('confirm_shop'):
+            raise ValueError('راجع اسم المحل قبل استبدال المسودات')
+        if shop['category'] in HEALTH_CATEGORIES:
+            raise ValueError(HEALTH_DISABLED_MESSAGE)
+        revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
+        if revision != data.get('catalog_revision'):
+            raise ValueError('المنتجات اتغيّرت. حدّث البيانات وأعد معاينة الملف')
+        existing = rows(db, '''SELECT id,name,image,price,stock,active,price_pending,catalog_preview,
+            id IN (SELECT product_id FROM order_items WHERE product_id IS NOT NULL) AS ordered
+            FROM products WHERE merchant_id=? AND NOT deleted''', (shop['id'],))
+        drafts = [p for p in existing if p['price_pending'] and not (
+            p['price'] or p['stock'] or p['active'] or p['catalog_preview'] or p['ordered'] or p['image'])]
+        if not drafts or len(drafts) != data.get('draft_count'):
+            raise ValueError('عدد المسودات اتغيّر. راجع بيانات المحل وأعد معاينة الملف')
+        draft_ids = {p['id'] for p in drafts}
+        retained = {cell_text(p['name']).casefold() for p in existing if p['id'] not in draft_ids}
+        photos = {}
+        for product in db.execute("SELECT name,image FROM products WHERE NOT deleted AND image LIKE '/product-photo-%.jpg'"):
+            key = cell_text(product['name']).casefold()
+            if key in names:
+                photos.setdefault(key, set()).add(product['image'])
+
+        db.executemany('UPDATE products SET deleted=1 WHERE id=?', ((p['id'],) for p in drafts))
+        created = photo_count = 0
+        for key, name in names.items():
+            if key in retained:
+                continue
+            matches = photos.get(key, ())
+            image = next(iter(matches)) if len(matches) == 1 else ''
+            pid = db.execute('''INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending,image)
+                VALUES (?,?,0,0,0,?,1,?)''', (name,shop['category'],shop['id'],image)).lastrowid
+            if image:
+                photo_count += 1
+            else:
+                db.execute('UPDATE products SET image=? WHERE id=?', (f'/product-illustration/{pid}.svg',pid))
+            created += 1
+        db.commit()
+        return self.respond({'created':created,'archived':len(drafts),'photos':photo_count,
+                             'illustrations':created-photo_count,'retained':len(names)-created})
 
     def do_POST(self):
         try:
@@ -3674,6 +3728,10 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('UPDATE settings SET value=? WHERE key=?',(str(threshold.normalize()),key+'_base_km'))
                     for suffix,value in zip(('_base','_extra'),values):
                         db.execute('UPDATE settings SET value=? WHERE key=?',(value,key+suffix))
+                elif path == '/api/products/replace-store-drafts':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'استيراد المنتجات للمسؤول الرئيسي فقط'},403)
+                    return self.replace_store_product_drafts(db, data)
                 elif path == '/api/products/import-csv':
                     if user['role']!='admin' or user['staff_permissions'] is not None: return self.respond({'error':'استيراد المنتجات للمسؤول الرئيسي فقط'},403)
                     items=data.get('rows')
