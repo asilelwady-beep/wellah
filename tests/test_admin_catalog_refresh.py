@@ -13,6 +13,26 @@ import test_trip_proximity as fixtures
 
 
 class StoreDraftReplacementTests(unittest.TestCase):
+    def test_photo_import_changes_only_images_and_keeps_existing_photos(self):
+        app = fixtures.TripProximityTests()
+        app.setUp()
+        self.addCleanup(app.doCleanups)
+        with server.connect() as db:
+            shop = db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES('Photo shop','سوبر ماركت','A','Street',30,31)").lastrowid
+            product = db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,price_pending)
+                VALUES('Image draft','سوبر ماركت',0,0,0,?,1)""", (shop,)).lastrowid
+        image = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/576/046/673/0464/1.400.jpg'
+        payload = {'merchant_id':shop,'rows':[{'name':'Image draft','image':image,'credit':'Contributor'}]}
+        path = '/api/products/import-store-photos'
+        self.assertEqual(app.request(app.customer, path, payload)[0], 403)
+        invalid = {**payload, 'rows':[*payload['rows'], {'name':'Other shop','image':image,'credit':'Contributor'}]}
+        self.assertEqual(app.request(app.owner, path, invalid)[0], 400)
+        self.assertEqual(app.post(app.owner, path, payload), {'updated':1,'skipped':0})
+        self.assertEqual(app.post(app.owner, path, payload), {'updated':0,'skipped':1})
+        with server.connect() as db:
+            result = db.execute('SELECT image,image_credit,price,stock,active,price_pending FROM products WHERE id=?', (product,)).fetchone()
+            self.assertEqual(tuple(result), (image,'Contributor',0,0,0,1))
+
     def test_replacement_is_scoped_and_uses_photos_or_illustrations(self):
         app = fixtures.TripProximityTests()
         app.setUp()

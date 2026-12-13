@@ -408,6 +408,8 @@ def init():
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         if 'sale_step_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER CHECK(sale_step_grams BETWEEN 0 AND 100000)')
+        if 'image_credit' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
+            db.execute("ALTER TABLE products ADD COLUMN image_credit TEXT NOT NULL DEFAULT ''")
         if 'line_cents' not in {x['name'] for x in db.execute('PRAGMA table_info(order_items)')}:
             db.execute('ALTER TABLE order_items ADD COLUMN line_cents INTEGER')
         for column,definition in [('driver_earning_cents' ,'INTEGER NOT NULL DEFAULT 0'),('driver_earning_paid','INTEGER NOT NULL DEFAULT 0'),('commission_percent','REAL NOT NULL DEFAULT 0'),('commission_cents','INTEGER NOT NULL DEFAULT 0'),('commission_locked','INTEGER NOT NULL DEFAULT 0')]:
@@ -2834,6 +2836,44 @@ class Handler(BaseHTTPRequestHandler):
         return self.respond({'created':created,'archived':len(drafts),'photos':photo_count,
                              'illustrations':created-photo_count,'retained':len(names)-created})
 
+    def import_store_product_photos(self, db, data):
+        items = data.get('rows')
+        if not isinstance(items, list) or not 1 <= len(items) <= 5000:
+            raise ValueError('ارفع حتى 5000 صورة في الدفعة')
+        merchant_id = int(data.get('merchant_id') or 0)
+        db.execute('BEGIN IMMEDIATE')
+        if not db.execute('SELECT 1 FROM merchants WHERE id=? AND NOT deleted', (merchant_id,)).fetchone():
+            raise ValueError('المحل غير موجود')
+        products = {}
+        for row in db.execute('SELECT id,name,image FROM products WHERE merchant_id=? AND NOT deleted', (merchant_id,)):
+            products.setdefault(row['name'], []).append(row)
+        catalog_photos = {row['image'] for row in db.execute("SELECT DISTINCT image FROM products WHERE NOT deleted AND image LIKE '/product-photo-%.jpg'")}
+        pending = []
+        seen = set()
+        skipped = 0
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError('صف الصورة غير صحيح')
+            name, image = item.get('name'), item.get('image')
+            credit = cell_text(item.get('credit'))
+            if not isinstance(name, str) or name in seen or not isinstance(image, str):
+                raise ValueError('راجع أسماء المنتجات وروابط الصور')
+            seen.add(name)
+            external = re.fullmatch(r'https://openfoodfacts-images[.]s3[.]eu-west-3[.]amazonaws[.]com/data/[0-9]{3}/[0-9]{3}/[0-9]{3}/[0-9]{4,5}/[0-9]+[.]400[.]jpg', image)
+            if image not in catalog_photos and not (external and 1 <= len(credit) <= 120):
+                raise ValueError('رابط الصورة أو حقوقها غير صالحة: ' + name)
+            matches = products.get(name, ())
+            if len(matches) != 1:
+                raise ValueError('اسم الصنف غير موجود أو مكرر في المحل: ' + name)
+            product = matches[0]
+            if product['image'] and product['image'] != f"/product-illustration/{product['id']}.svg":
+                skipped += 1
+            else:
+                pending.append((image, credit if external else '', product['id']))
+        db.executemany('UPDATE products SET image=?,image_credit=? WHERE id=?', pending)
+        db.commit()
+        return self.respond({'updated': len(pending), 'skipped': skipped})
+
     def do_POST(self):
         try:
             path = urlparse(self.path).path
@@ -3728,6 +3768,10 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('UPDATE settings SET value=? WHERE key=?',(str(threshold.normalize()),key+'_base_km'))
                     for suffix,value in zip(('_base','_extra'),values):
                         db.execute('UPDATE settings SET value=? WHERE key=?',(value,key+suffix))
+                elif path == '/api/products/import-store-photos':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'استيراد الصور للمسؤول الرئيسي فقط'},403)
+                    return self.import_store_product_photos(db, data)
                 elif path == '/api/products/replace-store-drafts':
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'استيراد المنتجات للمسؤول الرئيسي فقط'},403)
