@@ -705,7 +705,8 @@ const number=new Intl.NumberFormat('ar-EG');
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
 const dateTime=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const cancelledStatuses=new Set(['cancelled','returned','delivery_failed']);
-const statusLabels={new:'طلب جديد للتجهيز',awaiting_driver:'بانتظار الطيار',offered:'جاري تعيين الطيار',
+const statusLabels={medicine_review:'روشتة جديدة للمراجعة',quote_pending:'بانتظار موافقة العميل على السعر',
+  payment_review:'بانتظار تأكيد دفع العميل',new:'طلب جديد للتجهيز',awaiting_driver:'بانتظار الطيار',offered:'جاري تعيين الطيار',
   assigned:'الطيار في الطريق للمحل',ready:'جاهز للاستلام',picked_up:'استلم الطيار الطلب',
   on_way:'استلم الطيار الطلب · في الطريق للتسليم',delivered:'تم التسليم للعميل',
   cancelled:'ملغي',returning:'تعذر التسليم · جاري الإرجاع',returned:'تم الإرجاع',delivery_failed:'تعذر التسليم'};
@@ -883,11 +884,18 @@ function orderCard(order){
   const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
   const status=node('p',stage||'جاري متابعة الطلب');
   status.className='order-status';
-  card.append(node('h2','طلب #'+(order.order_number ?? order.id)),status,
+  card.append(node('h2',(order.pharmacy_reply!==null&&order.pharmacy_reply!==undefined?'روشتة #':'طلب #')+(order.order_number ?? order.id)),status,
     node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
     node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
     node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
     node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
+  if(order.can_view_prescription)card.append(prescriptionPhoto(order));
+  if(order.pharmacy_reply){
+    const reply=node('p','رد الصيدلية: '+order.pharmacy_reply);
+    reply.style.whiteSpace='pre-wrap';
+    card.append(reply);
+  }
+  if(order.can_reply_prescription)card.append(prescriptionReplyForm(order));
   for(const item of order.items){
     const amount=item.requested_amount?item.requested_amount+' جنيه':item.unit==='كجم'&&item.quantity<1?number.format(item.quantity*1000)+' جرام':number.format(item.quantity)+' '+item.unit;
     const line=node('li'), label=node('span',item.name+' · '+amount);
@@ -930,6 +938,64 @@ function orderCard(order){
     card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
   }
   return card;
+}
+function prescriptionPhoto(order){
+  const section=node('div'), button=node('button','عرض صورة الروشتة');
+  button.className='secondary';
+  const feedback=node('p');
+  feedback.setAttribute('role','status');
+  button.onclick=async()=>{
+    button.disabled=true;
+    try{
+      const data=await request('store/prescription?id='+order.id);
+      const image=node('img');
+      image.alt='صورة الروشتة';
+      image.style.cssText='display:block;width:100%;height:auto;margin-block:8px';
+      image.onerror=()=>{feedback.textContent='تعذر عرض صورة الروشتة';image.remove();button.disabled=false;};
+      image.src=data.image;
+      feedback.textContent='';
+      section.append(image);
+    }catch(error){
+      feedback.textContent=error.message;
+      button.disabled=false;
+    }
+  };
+  section.append(button,feedback);
+  return section;
+}
+function prescriptionReplyForm(order){
+  const form=node('form'), noteLabel=node('label','رد للعميل (اكتب الأصناف الناقصة أو سبب التعذر)'),
+    note=node('textarea'), priceLabel=node('label','قيمة الأصناف المتوفرة بالجنيه'),
+    price=node('input'), quote=node('button','إرسال السعر والرد'), unavailable=node('button','تعذّر تنفيذ الروشتة');
+  note.maxLength=600;
+  note.rows=3;
+  price.type='number';
+  price.min='0.01';
+  price.max='100000';
+  price.step='0.01';
+  price.required=true;
+  unavailable.type='submit';
+  unavailable.formNoValidate=true;
+  unavailable.className='secondary';
+  noteLabel.append(note);
+  priceLabel.append(price);
+  form.append(noteLabel,priceLabel,quote,unavailable);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const action=event.submitter===unavailable?'unavailable':'quote';
+    if(action==='unavailable'&&!note.value.trim()){
+      message('اكتب سبب تعذّر تنفيذ الروشتة');
+      note.focus();
+      return;
+    }
+    quote.disabled=unavailable.disabled=true;
+    try{
+      await request('store/prescription-reply',{id:order.id,action,note:note.value,products_amount:price.value});
+      await refresh(true);
+    }catch(error){message(error.message)}
+    finally{quote.disabled=unavailable.disabled=false}
+  };
+  return form;
 }
 const orderViewSnapshots=new Map(), orderViewLoads=new Map();
 async function loadOrderView(view){

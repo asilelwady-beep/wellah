@@ -220,17 +220,16 @@ def health_catalog_item(item):
 
 
 def without_health_catalog(value):
-    """Keep historic/admin records, but never offer health ordering to customers."""
+    """Keep medicines outside the direct-purchase product catalog."""
     if not isinstance(value, dict) or value.get('user', {}).get('role') == 'admin':
         return value
-    for key in ('categories', 'merchants', 'products', 'draft_catalog'):
-        if key not in value: continue
-        if key == 'categories':
-            value[key] = [item for item in value[key] if item['name'] not in HEALTH_CATEGORIES]
-        elif key == 'merchants':
-            value[key] = [item for item in value[key] if item['category'] not in HEALTH_CATEGORIES]
-        else:
+    for key in ('products', 'draft_catalog'):
+        if key in value:
             value[key] = [item for item in value[key] if not health_catalog_item(item)]
+    if 'categories' in value and 'merchants' in value:
+        pharmacy_categories = {shop['category'] for shop in value['merchants'] if shop.get('accepts_prescriptions')}
+        value['categories'] = [category for category in value['categories']
+            if category['name'] not in HEALTH_CATEGORIES or category['name'] in pharmacy_categories]
     return value
 
 
@@ -511,7 +510,7 @@ def init():
         if 'quote_accepted' not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN quote_accepted INTEGER DEFAULT 0')
             db.execute("UPDATE orders SET quote_accepted=1 WHERE kind='products' OR status NOT IN ('awaiting_quote','payment_review')")
-        for table,column,definition in [('products','requires_prescription','INTEGER DEFAULT 0'),('orders','client_request_id','TEXT'),('orders','prescription',"TEXT DEFAULT ''"),('orders','prescription_only','INTEGER NOT NULL DEFAULT 0'),('orders','medicine_review','INTEGER DEFAULT 0'),('orders','cash_collected','INTEGER DEFAULT 0'),('orders','cash_settled','INTEGER DEFAULT 0')]:
+        for table,column,definition in [('products','requires_prescription','INTEGER DEFAULT 0'),('orders','client_request_id','TEXT'),('orders','prescription',"TEXT DEFAULT ''"),('orders','prescription_only','INTEGER NOT NULL DEFAULT 0'),('orders','pharmacy_reply','TEXT'),('orders','medicine_review','INTEGER DEFAULT 0'),('orders','cash_collected','INTEGER DEFAULT 0'),('orders','cash_settled','INTEGER DEFAULT 0')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         if 'service_key' not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
@@ -1302,9 +1301,11 @@ def store_waits_for_preparation(db, order):
                                (order['id'],)).fetchone()
     if pickup_status[0]:
         return pickup_status[0] != pickup_status[1]
-    return order['kind']=='products' and not order['shop_anywhere'] and bool(db.execute('''SELECT 1 FROM merchant_accounts
-        WHERE merchant_id=? AND NOT EXISTS (SELECT 1 FROM merchant_handoffs WHERE order_id=?)''',
-        (order['merchant_id'],order['id'])).fetchone())
+    if order['kind'] != 'products' or order['shop_anywhere']:
+        return False
+    if order['pharmacy_reply'] is None and not db.execute('SELECT 1 FROM merchant_accounts WHERE merchant_id=?', (order['merchant_id'],)).fetchone():
+        return False
+    return not db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=?', (order['id'],)).fetchone()
 
 
 def pending_store_item(db, order_id):
@@ -1394,7 +1395,7 @@ def assign(db, oid):
     if not db.in_transaction:
         db.execute('BEGIN IMMEDIATE')
     o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
-    if not o or o['status'] not in ('new','awaiting_driver','offered') or o["payment_status"] != "confirmed" or (o['kind']!='products' and not o['quote_accepted']) or o['medicine_review']:
+    if not o or o['status'] not in ('new','awaiting_driver','offered') or o["payment_status"] != "confirmed" or (o['kind']!='products' and not o['quote_accepted']) or o['medicine_review'] or (o['prescription_only'] and not o['quote_accepted']):
         return
     if store_waits_for_preparation(db,o):
         return
@@ -1601,6 +1602,12 @@ def init_customer_live_sync(db):
             db.execute(f"CREATE TRIGGER IF NOT EXISTS customer_live_{table}_{action.lower()} AFTER {action} ON {table} BEGIN UPDATE customer_live_state SET version=version+1{extra} WHERE id=1; END")
 
 
+    db.execute("""CREATE TRIGGER IF NOT EXISTS customer_live_pharmacy_account_status AFTER UPDATE OF disabled ON users
+        WHEN NEW.role='merchant' AND OLD.disabled IS NOT NEW.disabled
+        BEGIN
+          UPDATE admin_catalog_revision SET revision=lower(hex(randomblob(16))) WHERE id=1;
+          UPDATE customer_live_state SET version=version+1,reload_version=version+1 WHERE id=1;
+        END""")
     db.execute("""CREATE TABLE IF NOT EXISTS customer_account_revision (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, version INTEGER NOT NULL)""")
     for table in ('orders', 'events', 'featured_rewards'):
@@ -1736,10 +1743,22 @@ def customer_products(db, ids=None):
 
 
 def customer_merchants(db):
-    return rows(db,'''SELECT m.*,EXISTS (
-        SELECT 1 FROM merchant_accounts a JOIN users u ON u.id=a.user_id AND NOT u.disabled
-        WHERE a.merchant_id=m.id) AS supports_combined_pickup
-        FROM merchants m WHERE m.active=1 ORDER BY m.id DESC''')
+    shops = rows(db, '''SELECT m.*, EXISTS (
+        SELECT 1 FROM merchant_accounts a JOIN users u ON u.id=a.user_id
+        WHERE a.merchant_id=m.id AND u.role='merchant' AND NOT u.disabled
+    ) AS has_store_account FROM merchants m WHERE m.active=1 AND NOT m.deleted ORDER BY m.id DESC''')
+    active_categories = {row['name'] for row in db.execute('SELECT name FROM categories WHERE active=1 AND NOT deleted')}
+    available = []
+    for shop in shops:
+        has_account = shop.pop('has_store_account')
+        shop['supports_combined_pickup'] = has_account
+        if shop['category'] in HEALTH_CATEGORIES:
+            if not has_account or shop['category'] not in active_categories:
+                continue
+            shop['accepts_prescriptions'] = True
+            shop['supports_combined_pickup'] = 0
+        available.append(shop)
+    return available
 
 
 def load_customer_catalog(db):
@@ -2369,6 +2388,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(audio[start:end+1])
             return
+        if path == '/api/store/prescription':
+            with connect() as db:
+                user = self.user(db)
+                if not user or user['role'] != 'merchant':
+                    return self.respond({'error':'خاص بحساب الصيدلية'},403)
+                shop = merchant_shop(db, user['id'])
+                oid = parse_qs(urlparse(self.path).query).get('id', [''])[0]
+                order = db.execute('''SELECT prescription FROM orders WHERE id=? AND merchant_id=?
+                    AND pharmacy_reply IS NOT NULL AND NOT shop_anywhere
+                    AND status IN ('medicine_review','quote_pending','payment_review','new','awaiting_driver')
+                    AND NOT EXISTS (SELECT 1 FROM merchant_handoffs WHERE order_id=orders.id)''', (oid, shop['id'])).fetchone() if shop and shop['category'] in HEALTH_CATEGORIES else None
+                if not order:
+                    return self.respond({'error':'الروشتة غير متاحة لهذه الصيدلية'},404)
+                return self.respond({'image':order['prescription']})
         if path in ('/api/store/orders','/api/store/order-alerts','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
             with connect() as db:
                 user=self.user(db)
@@ -2381,8 +2414,9 @@ class Handler(BaseHTTPRequestHandler):
                     orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
                         JOIN merchant_order_pickups h ON h.order_id=o.id
                         WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
-                        AND o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
-                        AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)
+                        AND ((o.pharmacy_reply IS NOT NULL AND o.status='medicine_review')
+                        OR (o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
+                        AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)))
                         AND h.secret IS NULL
                         AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
                             ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
@@ -2428,13 +2462,17 @@ class Handler(BaseHTTPRequestHandler):
                 if view == 'wallet':
                     return self.respond({'wallet': store_wallet(db, shop['id'])})
                 historical_orders = "o.status IN ('delivered','cancelled','returned','delivery_failed')"
-                current_orders = """(o.status='returning' OR (
+                current_orders = """(o.status='returning' OR
+                    (o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review')) OR (
                     o.payment_status='confirmed' AND o.medicine_review=0 AND
                     (NOT o.prescription_only OR o.quote_accepted) AND
                     o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))"""
                 conditions = {'current': current_orders, 'history': historical_orders}
                 condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
                 orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
+                    o.pharmacy_reply,
+                    o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review','new','awaiting_driver')
+                        AND h.secret IS NULL AS can_view_prescription,
                     d.name AS driver_name,h.secret IS NOT NULL AS prepared,h.combined,
                     h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
                     COALESCE(h.collected_at,(SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
@@ -2455,6 +2493,7 @@ class Handler(BaseHTTPRequestHandler):
                         order['pickup_qr']=store_pickup_qr(order['id'],secret)
                     pending=pending_store_item(db,order['id']) if order['status'] in ('new','awaiting_driver') else None
                     order['unavailable_item']=pending['name'] if pending else ''
+                    order['can_reply_prescription'] = order['pharmacy_reply'] is not None and order['status']=='medicine_review'
                     order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
                     order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash' and not order['combined']
                     items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,oi.line_cents,
@@ -2811,8 +2850,10 @@ class Handler(BaseHTTPRequestHandler):
             if user['staff_permissions'] is not None and not set(json.loads(user['staff_permissions'])).intersection({'admin-orders','admin-driver-list','admin-map-section','admin-daily','admin-overview'}):
                 clause, args = ' WHERE 0', ()
             # Proof photos have a separate authenticated endpoint. Read only their presence here.
-            columns=[f'o."{col[1]}"' for col in db.execute('PRAGMA table_info(orders)') if col[1] not in ('pickup_photo','delivery_photo','return_photo')]
-            columns.extend(["length(o.pickup_photo)>0 AS has_pickup_photo","length(o.delivery_photo)>0 AS has_delivery_photo","length(o.return_photo)>0 AS has_return_photo"])
+            columns=[f'o."{col[1]}"' for col in db.execute('PRAGMA table_info(orders)') if col[1] not in ('pickup_photo','delivery_photo','return_photo','prescription')]
+            columns.extend(["length(o.pickup_photo)>0 AS has_pickup_photo","length(o.delivery_photo)>0 AS has_delivery_photo","length(o.return_photo)>0 AS has_return_photo","length(o.prescription)>0 AS has_prescription"])
+            if user['role']=='driver':
+                columns.append("CASE WHEN o.pharmacy_reply IS NULL AND o.status IN ('assigned','ready','picked_up','on_way','returning') THEN o.prescription ELSE '' END AS prescription")
             driver_photo="NULL" if user['role']=='admin' else "d.photo"
             orders = rows(db, "SELECT "+",".join(columns)+",d.name AS driver_name,d.phone AS driver_phone,d.vehicle_type AS driver_vehicle,"+driver_photo+" AS driver_photo,d.lat AS driver_lat,d.lon AS driver_lon,d.location_at AS driver_location_at,m.name AS merchant_name,m.address AS merchant_address FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id LEFT JOIN merchants m ON m.id=o.merchant_id"+clause+" ORDER BY o.id DESC", args)
             item_groups, event_groups = {}, {}
@@ -2865,17 +2906,18 @@ class Handler(BaseHTTPRequestHandler):
                         if o['status']!='delivered':
                             o['driver_name']=o['driver_phone']=o['driver_photo']=o['driver_vehicle']=None
                     o['has_proof']=bool(o['proof'])
-                    o['has_prescription']=bool(o['prescription'])
+                    o['has_prescription']=bool(o['has_prescription'])
                     o.pop('proof', None)
                     o.pop('reference', None)
-                    if user['role']!='driver' or o['status'] not in ('assigned','ready','picked_up','on_way','returning'): o.pop('prescription', None)
+                    if user['role']=='driver':
+                        o.pop('pharmacy_reply', None)
                     for key in list(o):
                         if key.startswith('commission_'): o.pop(key)
                     if user['role']=='customer':
                         o.pop('driver_earning_cents',None);o.pop('driver_earning_paid',None)
             profile=db.execute('SELECT id,name,phone,photo,area,vehicle_type,available,break_until,lat,lon,location_at,identity_blocked_shift FROM drivers WHERE user_id=?',(user['id'],)).fetchone() if user['role']=='driver' else None
             wallets={str(d['id']):driver_wallet(db,d['id']) for d in db.execute('SELECT id FROM drivers')} if user['role']=='admin' and unlocked(self,db) else {}
-            view={**feature_state(db,user),"draft_catalog":apply_customer_product_prices(db,preview_catalog(db)) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name") if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM merchants WHERE active=1 ORDER BY id DESC") if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else customer_products(db) if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
+            view={**feature_state(db,user),"draft_catalog":apply_customer_product_prices(db,preview_catalog(db)) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name") if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else customer_merchants(db) if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else customer_products(db) if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
             if profile:
                 view['driver_announcements']=rows(db, """SELECT a.id,a.body,a.created_at,i.read_at
                     FROM driver_announcement_inbox i JOIN driver_announcements a ON a.id=i.announcement_id
@@ -3092,7 +3134,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/offers','/api/store/discounts','/api/products/import-file'
+                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet): return
@@ -3420,6 +3462,43 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('UPDATE orders SET total=?,discount_cents=? WHERE id=?',(total/100,discount,oid))
                             log(db,oid,('استبدل العميل الصنف بـ '+replacement['name']) if replacement else ('حذف العميل الصنف: '+item['name']))
                         db.execute('DELETE FROM store_unavailable WHERE order_id=?',(oid,))
+                    db.commit()
+                    return self.respond({'ok':True})
+                if path == '/api/store/prescription-reply':
+                    if user['role'] != 'merchant':
+                        return self.respond({'error':'خاص بحساب الصيدلية'},403)
+                    db.execute('BEGIN IMMEDIATE')
+                    shop = merchant_shop(db, user['id'])
+                    oid = int(data['id'])
+                    order = db.execute('''SELECT status, original_delivery_fee FROM orders
+                        WHERE id=? AND merchant_id=? AND pharmacy_reply IS NOT NULL''', (oid, shop['id'])).fetchone() if shop and shop['category'] in HEALTH_CATEGORIES else None
+                    if not order:
+                        return self.respond({'error':'الروشتة غير متاحة لهذه الصيدلية'},404)
+                    if order['status'] != 'medicine_review':
+                        return self.respond({'error':'تم الرد على الروشتة أو إلغاؤها بالفعل'},409)
+                    action = data.get('action')
+                    note = data.get('note', '')
+                    if not isinstance(note, str) or len(note.strip()) > 600:
+                        raise ValueError('اكتب ردًا بحد أقصى ٦٠٠ حرف')
+                    note = note.strip()
+                    if action == 'unavailable':
+                        if not note:
+                            raise ValueError('اكتب الأصناف غير المتوفرة أو سبب تعذر تنفيذ الروشتة')
+                        db.execute("UPDATE orders SET pharmacy_reply=?,medicine_review=0,status='cancelled' WHERE id=?", (note, oid))
+                        log(db,oid,'تعذّر على الصيدلية تنفيذ الروشتة')
+                    elif action == 'quote':
+                        try:
+                            products_amount = Decimal(str(data.get('products_amount', '')))
+                        except InvalidOperation:
+                            raise ValueError('اكتب قيمة الأصناف المتوفرة')
+                        if not products_amount.is_finite() or not 0 < products_amount <= 100000 or products_amount != products_amount.quantize(Decimal('0.01')):
+                            raise ValueError('اكتب قيمة الأصناف بحد أقصى منزلتين عشريتين')
+                        delivery = Decimal(str(order['original_delivery_fee']))
+                        db.execute("""UPDATE orders SET pharmacy_reply=?,medicine_review=0,status='quote_pending',
+                            total=?,delivery_fee=? WHERE id=?""", (note, float(products_amount + delivery), float(delivery), oid))
+                        log(db,oid,'أرسلت الصيدلية السعر للعميل للموافقة')
+                    else:
+                        raise ValueError('اختر نوع الرد على الروشتة')
                     db.commit()
                     return self.respond({'ok':True})
                 if path=='/api/store/ready':
@@ -4242,8 +4321,6 @@ class Handler(BaseHTTPRequestHandler):
                     if email: db.execute('UPDATE users SET email=? WHERE id=?',(email,uid))
                     db.execute("INSERT INTO drivers(user_id,name,phone,area,vehicle_type) VALUES (?,?,?,?,?)", (uid,str(data["name"]).strip(), str(data["phone"]).strip(), data["area"],vehicle))
                 elif path == "/api/order":
-                    if data.get("prescription_only") or data.get("prescription"):
-                        raise ValueError(HEALTH_DISABLED_MESSAGE)
                     if user['role']!='customer': return self.respond({'error':'غير مصرح'},403)
                     request_id=str(data.get('client_request_id','')).strip()
                     if not request_id or len(request_id)>100: raise ValueError('معرف الطلب غير صالح')
@@ -4288,21 +4365,29 @@ class Handler(BaseHTTPRequestHandler):
                     medicine_review = False
                     requires_prescription = False
                     prescription_only = data.get('prescription_only') is True
-                    if prescription_only and kind!='products': raise ValueError('طلب الروشتة خاص بالأدوية')
+                    if (prescription_only and kind!='products') or (data.get('prescription') and not prescription_only):
+                        raise ValueError('أرسل الروشتة بطلب مستقل إلى صيدلية محددة')
                     merchant=None
                     shops=combined_pickups(db,data)
                     pickup_ids={shop['id'] for shop in shops}
                     catalog_order = kind == "products" and data.get("catalog_order") is True
                     if kind == "products":
-                        merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1',(int(data.get('merchant_id') or 0),)).fetchone()
+                        merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1 AND NOT deleted',(int(data.get('merchant_id') or 0),)).fetchone()
                         if not merchant and not catalog_order: raise ValueError('اختر محلًا أو صيدلية متاحة')
                         order_time = datetime.now(CAIRO)
                         require_open_merchant(merchant, order_time)
-                        if merchant and merchant['category'] in HEALTH_CATEGORIES: raise ValueError(HEALTH_DISABLED_MESSAGE)
-                        if catalog_order and prescription_only: raise ValueError('طلب الروشتة يحتاج صيدلية محددة')
                         if prescription_only:
-                            if merchant['category']!='أدوية' or data.get('items'): raise ValueError('اختر صيدلية لطلب الروشتة دون منتجات')
+                            if (not merchant or merchant['category'] not in HEALTH_CATEGORIES or catalog_order
+                                or data.get('shop_anywhere') or pickup_ids or data.get('items')):
+                                raise ValueError('اختر صيدلية لطلب الروشتة دون منتجات')
+                            if not db.execute('''SELECT 1 FROM merchant_accounts a JOIN users u ON u.id=a.user_id
+                                JOIN categories c ON c.name=? AND c.active=1 AND NOT c.deleted
+                                WHERE a.merchant_id=? AND u.role='merchant' AND NOT u.disabled''',
+                                (merchant['category'], merchant['id'])).fetchone():
+                                raise ValueError('الصيدلية غير متاحة لاستقبال الروشتات')
                             medicine_review = requires_prescription = True
+                        elif merchant and merchant['category'] in HEALTH_CATEGORIES:
+                            raise ValueError(HEALTH_DISABLED_MESSAGE)
                         shop_anywhere=catalog_order or bool(data.get('shop_anywhere'))
                         if shop_anywhere and not catalog_order and merchant['category']!='سوبر ماركت': raise ValueError('الشراء من أي متجر متاح للسوبر ماركت فقط')
                         product_discounts = merchant_product_discounts(db)
@@ -4364,7 +4449,7 @@ class Handler(BaseHTTPRequestHandler):
                     ride_rate_key=RIDE_RATE_KEYS.get(data.get('vehicle','')) if kind=='ride' else None
                     ride_prices={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN (?,?,?)",(ride_rate_key+'_base_km',ride_rate_key+'_base',ride_rate_key+'_extra'))} if ride_rate_key else {}
                     ride_priced=bool(ride_rate_key and all(ride_prices.get(ride_rate_key+suffix) for suffix in ('_base_km','_base','_extra')))
-                    if shops or (delivery_priced and not prescription_only and kind in ('products','delivery') and not (kind=='products' and shop_anywhere)) or (kind=='ride' and ride_priced):
+                    if shops or (delivery_priced and kind in ('products','delivery') and not (kind=='products' and shop_anywhere)) or (kind=='ride' and ride_priced):
                         km_quote=verify_delivery_quote(db,user['id'],data)
                         fee=km_quote['fee']
                     customer_terms=customer_discount_terms(db,user['id'])
@@ -4403,7 +4488,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('UPDATE orders SET welcome_shipping_used=1 WHERE id=?',(oid,))
                     if kind=='delivery' and km_quote:
                         db.execute('UPDATE orders SET return_percent=? WHERE id=?',(km_quote.get('return_percent'),oid))
-                    db.execute('UPDATE orders SET original_delivery_fee=? WHERE id=?',(0 if prescription_only else original_fee_cents/100,oid))
+                    db.execute('UPDATE orders SET original_delivery_fee=? WHERE id=?',(original_fee_cents/100,oid))
                     if not prescription_only:
                         total_cents=int((Decimal(str(subtotal+fee))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
                         applied_order_discount=min(order_discount_cents,total_cents)
@@ -4430,7 +4515,7 @@ class Handler(BaseHTTPRequestHandler):
                             reason = ' · '.join(dict.fromkeys(filter(None,reasons)))
                             db.execute('UPDATE orders SET total=?,discount_cents=?,discount_reason=? WHERE id=?',(total_cents/100,applied_discount,reason,oid))
                             log(db,oid,f'خصم عميل مميز بقيمة {applied_discount/100:.2f} جنيه')
-                    if prescription_only: db.execute('UPDATE orders SET prescription_only=1,total=0,delivery_fee=0,quote_accepted=0 WHERE id=?',(oid,))
+                    if prescription_only: db.execute("UPDATE orders SET prescription_only=1,pharmacy_reply='',total=0,delivery_fee=0,quote_accepted=0 WHERE id=?",(oid,))
                     if km_quote:
                         db.execute('UPDATE orders SET route_km=?,km_rate=?,km_base_km=?,km_base_fee=? WHERE id=?',(km_quote['km'],km_quote['rate'],km_quote['base_km'],km_quote['base_fee'],oid))
                         if kind in ('delivery','ride'):
@@ -4454,7 +4539,7 @@ class Handler(BaseHTTPRequestHandler):
                     oid=int(data.get('id',0))
                     o=db.execute('SELECT * FROM orders WHERE id=?',(oid,)).fetchone()
                     if not o: raise ValueError('الطلب غير موجود')
-                    if o['status'] in ('delivered','cancelled','awaiting_quote','quote_pending'): raise ValueError('لا يمكن تعديل الرسوم قبل اعتماد السعر أو بعد إكمال الطلب')
+                    if o['status'] in ('delivered','cancelled','awaiting_quote','quote_pending') or (o['pharmacy_reply'] is not None and not o['quote_accepted']): raise ValueError('لا يمكن تعديل الرسوم قبل اعتماد السعر أو بعد إكمال الطلب')
                     if o['driver_earning_paid']: raise ValueError('تمت تسوية مستحقات الطيار لهذا الطلب')
                     try: amount=Decimal(str(data.get('amount','0')).strip() or '0')
                     except InvalidOperation: raise ValueError('اكتب مبلغًا صحيحًا')
@@ -4572,11 +4657,11 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == 'approve_order' and o['status']=='new' and o['payment_status']=='confirmed':
                         log(db,oid,'راجع المسؤول الطلب ووافق على توزيعه')
                         assign(db,oid)
-                    elif action == 'approve_medicine' and o['status']=='medicine_review' and o['medicine_review']:
+                    elif action == 'approve_medicine' and o['status']=='medicine_review' and o['medicine_review'] and o['pharmacy_reply'] is None:
                         db.execute("UPDATE orders SET medicine_review=0,status=? WHERE id=?",('awaiting_quote' if o['prescription_only'] else 'payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'راجع المسؤول طلب الأدوية')
                         if o['payment']=='cash' and not o['prescription_only']: assign(db,oid)
-                    elif action == "price" and (o["kind"] != "products" or o['prescription_only']) and o["status"] in ('awaiting_quote','quote_pending'):
+                    elif action == "price" and o['pharmacy_reply'] is None and (o["kind"] != "products" or o['prescription_only']) and o["status"] in ('awaiting_quote','quote_pending'):
                         try:
                             amount=Decimal(str(data.get('amount','')))
                         except InvalidOperation: raise ValueError('السعر غير صحيح')
