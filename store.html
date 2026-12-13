@@ -206,6 +206,7 @@ li { margin: .25rem 0 }
 </section>
 <section id="history-screen" aria-labelledby="history-title" hidden>
 <h2 id="history-title">سجل الطلبات</h2>
+<p id="history-status" role="status"></p>
 <div id="history-filters" role="group" aria-label="حالة الطلبات السابقة">
 <button type="button" class="secondary" data-history="delivered" aria-controls="delivered-orders" aria-pressed="true">المسلّمة <span></span></button>
 <button type="button" class="secondary" data-history="cancelled" aria-controls="cancelled-orders" aria-pressed="false">الملغية <span></span></button>
@@ -283,11 +284,13 @@ li { margin: .25rem 0 }
 <p id="product-status" role="status"></p>
 <section id="products" aria-label="منتجات المتجر"></section>
 <p id="no-product-matches" class="empty" hidden>مفيش منتجات مطابقة للبحث.</p>
+<button id="more-products" class="secondary" type="button" hidden>عرض منتجات أكتر</button>
 </section>
 </section>
 <section id="wallet-screen" hidden>
 <article class="wallet-card" aria-labelledby="wallet-title">
 <h2 id="wallet-title">محفظة المتجر</h2>
+<p id="wallet-status" role="status"></p>
 <div class="wallet">
 <p>رصيد الطلبات المسلّمة<strong id="balance"></strong></p>
 <p>مستلم من المحل وفي انتظار التسليم<strong id="pending"></strong></p>
@@ -591,11 +594,17 @@ function showScreen(screen, navigate=true){
     else button.removeAttribute('aria-current');
   }
   if(navigate)window.scrollTo(0,0);
+  if(screen==='history'&&navigate)loadOrderView('history');
+  if(screen==='wallet'&&navigate)loadOrderView('wallet');
   if(screen==='discounts'&&navigate)loadProductDiscount();
   if(screen==='offers'&&navigate){
+    renderOfferOptions();
     Promise.all([loadOffers(),loadProducts()]).catch(error=>{offerStatus.textContent=error.message});
   }
-  if(screen==='products'&&navigate)loadProducts().catch(error=>{byId('product-status').textContent=error.message});
+  if(screen==='products'&&navigate){
+    renderProducts();
+    loadProducts(true).catch(error=>{byId('product-status').textContent=error.message});
+  }
 }
 for(const button of navButtons)button.onclick=()=>showScreen(button.dataset.screen);
 profileToggle.onclick=()=>showScreen('account');
@@ -607,18 +616,6 @@ function showHistory(status){
   }
 }
 for(const button of historyButtons)button.onclick=()=>showHistory(button.dataset.history);
-function filterProducts(){
-  const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
-  let matches=0;
-  for(const card of products.querySelectorAll('.product-card')){
-    card.hidden=!card.querySelector('h3').textContent.toLocaleLowerCase('ar-EG').includes(query);
-    if(!card.hidden)matches++;
-  }
-  byId('no-product-matches').hidden=!query||matches>0;
-  const empty=products.querySelector('.empty');
-  if(empty)empty.hidden=Boolean(query);
-}
-productSearch.addEventListener('input',filterProducts);
 function setShopPhoto(image){
   if(image&&/^data:image\/(jpeg|png|webp);base64,/.test(image)){
     if(shopPhoto.getAttribute('src')!==image){shopPhoto.hidden=true;shopPhoto.src=image}
@@ -834,7 +831,7 @@ async function request(path,data){
     throw error;
   }finally{clearTimeout(timeout)}
   if(!response.ok){
-    if(response.status===401&&version===sessionVersion&&path!=='login'&&path!=='logout'&&path!=='store/orders')clearSession();
+    if(response.status===401&&version===sessionVersion&&path!=='login'&&path!=='logout'&&path!=='store/orders?view=current')clearSession();
     const error=new Error(result.error||'تعذر الاتصال بولعه');
     error.status=response.status;
     throw error;
@@ -856,8 +853,12 @@ function clearSession(){
   storeTone='clear';
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
+  for(const id of ['history-status','wallet-status','balance','pending'])byId(id).textContent='';
+  orderViewSnapshots.clear();orderViewLoads.clear();
   showHistory('delivered');
-  productRevision='';products.replaceChildren();byId('product-status').textContent='';resetProductForm();productSearch.value='';filterProducts();login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
+  productRevision='';storeProducts=null;productLimit=productPageSize;renderOfferOptions();
+  byId('product-status').textContent='';resetProductForm();productSearch.value='';renderProducts();
+  login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
 }
 function node(tag,value){
   const element=document.createElement(tag);
@@ -869,77 +870,103 @@ function render(data,force){
   if(next===snapshot||(!force&&orders.contains(document.activeElement)))return;
   snapshot=next;byId('shop').textContent=data.shop;
   byId('shop-initial').textContent=Array.from(data.shop.trim()).slice(0,1).join('');
-  byId('balance').textContent=money.format(data.wallet.balance_cents/100);
-  byId('pending').textContent=money.format(data.wallet.pending_cents/100);
-  const current=[], delivered=[], cancelled=[];
-  for(const order of data.orders){
-    const card=node('article'), items=node('ul');
-    items.className='order-items';
-    const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
-    const status=node('p',stage||'جاري متابعة الطلب');
-    status.className='order-status';
-    card.append(node('h2','طلب #'+(order.order_number ?? order.id)),status,
-      node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
-      node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
-      node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
-      node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
-    for(const item of order.items){
-      const amount=item.requested_amount?item.requested_amount+' جنيه':item.unit==='كجم'&&item.quantity<1?number.format(item.quantity*1000)+' جرام':number.format(item.quantity)+' '+item.unit;
-      const line=node('li'), label=node('span',item.name+' · '+amount);
-      line.className='order-item';
-      label.className='order-item-label';
-      if(isProductImage(item.image)){
-        const photo=node('img');
-        photo.className='order-item-photo';
-        photo.alt='';
-        photo.loading='lazy';
-        photo.decoding='async';
-        photo.onerror=()=>photo.remove();
-        photo.src=item.image;
-        line.append(photo);
-      }
-      line.append(label);
-      if(order.can_report_unavailable){
-        const missing=node('button','غير متوفر');
-        missing.className='secondary';
-        missing.setAttribute('aria-label',item.name+' غير متوفر');
-        missing.onclick=()=>confirmUnavailable(missing,order,item);
-        line.append(missing);
-      }
-      items.append(line);
+  renderOrderList(orders,data.orders,'مفيش طلبات جارية.');
+}
+function renderOrderList(container,items,empty){
+  const cards=document.createDocumentFragment();
+  for(const order of items)cards.append(orderCard(order));
+  container.replaceChildren(items.length?cards:node('p',empty));
+}
+function orderCard(order){
+  const card=node('article'), items=node('ul');
+  items.className='order-items';
+  const stage=order.unavailable_item?'بانتظار رد العميل على الصنف الناقص':order.status==='on_way'&&order.delivery_failure_reason?'تعذر التسليم · الطلب مع الطيار':statusLabels[order.status];
+  const status=node('p',stage||'جاري متابعة الطلب');
+  status.className='order-status';
+  card.append(node('h2','طلب #'+(order.order_number ?? order.id)),status,
+    node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
+    node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
+    node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
+    node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
+  for(const item of order.items){
+    const amount=item.requested_amount?item.requested_amount+' جنيه':item.unit==='كجم'&&item.quantity<1?number.format(item.quantity*1000)+' جرام':number.format(item.quantity)+' '+item.unit;
+    const line=node('li'), label=node('span',item.name+' · '+amount);
+    line.className='order-item';
+    label.className='order-item-label';
+    if(isProductImage(item.image)){
+      const photo=node('img');
+      photo.className='order-item-photo';
+      photo.alt='';
+      photo.loading='lazy';
+      photo.decoding='async';
+      photo.onerror=()=>photo.remove();
+      photo.src=item.image;
+      line.append(photo);
     }
-    if(order.items.length)card.append(items);
-    if(order.unavailable_item)card.append(node('p','الصنف الناقص: '+order.unavailable_item));
-    if(order.can_prepare){
-      const ready=node('button','تم التجهيز');
-      ready.onclick=()=>mutate(ready,'store/ready',{id:order.id});
-      card.append(ready);
-    }else if(order.pickup_qr){
-      const qr=qrcode(0,'M');
-      qr.addData(order.pickup_qr);
-      qr.make();
-      const img=node('img');
-      img.src=qr.createDataURL(6,24);
-      img.alt='رمز استلام طلب '+(order.order_number ?? order.id);
-      img.style.cssText='display:block;max-width:100%;height:auto;background:white';
-      card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
+    line.append(label);
+    if(order.can_report_unavailable){
+      const missing=node('button','غير متوفر');
+      missing.className='secondary';
+      missing.setAttribute('aria-label',item.name+' غير متوفر');
+      missing.onclick=()=>confirmUnavailable(missing,order,item);
+      line.append(missing);
     }
-    if(order.status==='delivered')delivered.push(card);
-    else if(cancelledStatuses.has(order.status))cancelled.push(card);
-    else current.push(card);
+    items.append(line);
   }
-  orders.replaceChildren(...(current.length?current:[node('p','مفيش طلبات جارية.')]));
-  deliveredOrders.replaceChildren(...(delivered.length?delivered:[node('p','مفيش طلبات مسلّمة.')]));
-  cancelledOrders.replaceChildren(...(cancelled.length?cancelled:[node('p','مفيش طلبات ملغية أو غير مسلّمة.')]));
-  historyButtons[0].querySelector('span').textContent='('+delivered.length+')';
-  historyButtons[1].querySelector('span').textContent='('+cancelled.length+')';
+  if(order.items.length)card.append(items);
+  if(order.unavailable_item)card.append(node('p','الصنف الناقص: '+order.unavailable_item));
+  if(order.can_prepare){
+    const ready=node('button','تم التجهيز');
+    ready.onclick=()=>mutate(ready,'store/ready',{id:order.id});
+    card.append(ready);
+  }else if(order.pickup_qr){
+    const qr=qrcode(0,'M');
+    qr.addData(order.pickup_qr);
+    qr.make();
+    const img=node('img');
+    img.src=qr.createDataURL(6,24);
+    img.alt='رمز استلام طلب '+(order.order_number ?? order.id);
+    img.style.cssText='display:block;max-width:100%;height:auto;background:white';
+    card.append(node('p','اعرض رمز الاستلام للطيار عند استلام الطلب.'),img);
+  }
+  return card;
+}
+const orderViewSnapshots=new Map(), orderViewLoads=new Map();
+async function loadOrderView(view){
+  if(sessionState!=='signed-in'||signingOut||orderViewLoads.has(view))return;
+  const session=sessionVersion, status=byId(view+'-status');
+  orderViewLoads.set(view,session);
+  if(!orderViewSnapshots.has(view))status.textContent='جاري التحميل…';
+  try{
+    const data=await request('store/orders?view='+view);
+    if(session!==sessionVersion||signingOut)return;
+    status.textContent='';
+    const next=JSON.stringify(data);
+    if(next===orderViewSnapshots.get(view))return;
+    if(view==='wallet'){
+      byId('balance').textContent=money.format(data.wallet.balance_cents/100);
+      byId('pending').textContent=money.format(data.wallet.pending_cents/100);
+    }else{
+      const delivered=data.orders.filter(order=>order.status==='delivered');
+      const cancelled=data.orders.filter(order=>cancelledStatuses.has(order.status));
+      renderOrderList(deliveredOrders,delivered,'مفيش طلبات مسلّمة.');
+      renderOrderList(cancelledOrders,cancelled,'مفيش طلبات ملغية أو غير مسلّمة.');
+      historyButtons[0].querySelector('span').textContent='('+delivered.length+')';
+      historyButtons[1].querySelector('span').textContent='('+cancelled.length+')';
+    }
+    orderViewSnapshots.set(view,next);
+  }catch(error){
+    if(session===sessionVersion&&!signingOut)status.textContent=error.message;
+  }finally{
+    if(orderViewLoads.get(view)===session)orderViewLoads.delete(view);
+  }
 }
 async function refresh(force=false){
   if(!sessionReady||sessionState==='signed-out'||loading||signingOut)return;
   loading=true;
   const session=sessionVersion;
   try{
-    const data=await request('store/orders');
+    const data=await request('store/orders?view=current');
     if(sessionVersion!==session||signingOut)return;
     storeTone=storeToneKeys.has(data.notification_tone)||/^custom-[0-9a-f]{64}$/.test(data.notification_tone)?data.notification_tone:'clear';
     storeChimesPerAlert=data.notification_repeat?.count??4;
@@ -981,19 +1008,42 @@ async function mutate(button,path,data){
   catch(error){message(error.message)}
   finally{button.disabled=false}
 }
-let productRevision='',productRequestSequence=0,productPollBusy=false;
+const productPageSize=48, moreProducts=byId('more-products');
+let storeProducts=null, productLimit=productPageSize;
+let productRevision='',productRequestSequence=0,productRequestsPending=0;
 async function loadProducts(conditional=false){
+  if(conditional&&productRequestsPending)return;
   const session=sessionVersion, sequence=++productRequestSequence;
   const query=conditional&&productRevision?'?revision='+encodeURIComponent(productRevision):'';
-  const data=await request('store/products'+query);
-  if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
-  productRevision=data.revision||'';
+  productRequestsPending++;
+  try{
+    const data=await request('store/products'+query);
+    if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
+    productRevision=data.revision||'';
+    storeProducts=data.items;
+    if(!byId('offers-screen').hidden)renderOfferOptions();
+    if(!byId('products-screen').hidden)renderProducts();
+  }finally{productRequestsPending--}
+}
+let offerOptionProducts;
+function renderOfferOptions(){
+  if(offerOptionProducts===storeProducts)return;
+  offerOptionProducts=storeProducts;
   const previous=offerSelect.value;
-  offerSelect.replaceChildren(new Option('عرض جديد بسعر مستقل','new'),...data.items.filter(product=>
-    product.active&&Number(product.stock)>0&&Number(product.price)>0).map(product=>new Option(product.name,product.id)));
-  if(previous&&Array.from(offerSelect.options).some(option=>option.value===previous))offerSelect.value=previous;
-  else offerSelect.onchange();
-  const cards=data.items.map(product=>{
+  const options=document.createDocumentFragment();
+  options.append(new Option('عرض جديد بسعر مستقل','new'));
+  for(const product of storeProducts||[]){
+    if(product.active&&Number(product.stock)>0&&Number(product.price)>0)options.append(new Option(product.name,product.id));
+  }
+  offerSelect.replaceChildren(options);
+  if(previous)offerSelect.value=previous;
+  if(!offerSelect.value){offerSelect.value='new';offerSelect.onchange()}
+}
+function renderProducts(append=false){
+  const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
+  const items=(storeProducts||[]).filter(product=>!query||product.name.toLocaleLowerCase('ar-EG').includes(query));
+  const start=append?productLimit-productPageSize:0;
+  const cards=items.slice(start,productLimit).map(product=>{
     const card=node('article'), actions=node('div');
     card.className='product-card';
     actions.className='actions';
@@ -1061,11 +1111,18 @@ async function loadProducts(conditional=false){
     actions.append(edit,visibility,archive);card.append(actions);
     return card;
   });
-  const empty=node('p','مفيش منتجات في المتجر حالياً.');
-  empty.className='empty';
-  products.replaceChildren(...(cards.length?cards:[empty]));
-  filterProducts();
+  if(!append)products.replaceChildren();
+  products.append(...cards);
+  if(storeProducts&&!query&&!items.length){
+    const empty=node('p','مفيش منتجات في المتجر حالياً.');
+    empty.className='empty';
+    products.append(empty);
+  }
+  byId('no-product-matches').hidden=!storeProducts||!query||items.length>0;
+  moreProducts.hidden=items.length<=productLimit;
 }
+productSearch.addEventListener('input',()=>{productLimit=productPageSize;renderProducts()});
+moreProducts.onclick=()=>{productLimit+=productPageSize;renderProducts(true)};
 async function updateProduct(button,data){
   button.disabled=true;
   try{
@@ -1131,15 +1188,15 @@ byId('logout').onclick=async()=>{
   finally{signingOut=false}
 };
 async function pollStoreProducts(){
-  if(productPollBusy||sessionState!=='signed-in'||byId('products-screen').hidden)return;
-  productPollBusy=true;
+  if(sessionState!=='signed-in'||byId('products-screen').hidden)return;
   try{await loadProducts(true)}
   catch{/* The next poll retries without clearing the displayed catalog. */}
-  finally{productPollBusy=false}
 }
 function syncStore(force=false){
   if(document.hidden)return;
   void refresh(force);
+  if(!byId('history-screen').hidden)void loadOrderView('history');
+  if(!byId('wallet-screen').hidden)void loadOrderView('wallet');
   void pollStoreProducts();
 }
 setInterval(syncStore,2500);
