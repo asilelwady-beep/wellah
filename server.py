@@ -2895,8 +2895,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('راجع أسماء المنتجات وروابط الصور')
             seen.add(name)
             external = re.fullmatch(r'https://openfoodfacts-images[.]s3[.]eu-west-3[.]amazonaws[.]com/data/[0-9]{3}/[0-9]{3}/[0-9]{3}/[0-9]{4,5}/[0-9]+[.]400[.]jpg', image)
-            valid_image = 1 <= len(credit) <= 120 if external else catalog_photo_bytes(image) is not None
-            if not valid_image:
+            uploaded = image.startswith('data:image/jpeg;base64,')
+            if uploaded:
+                raw_image = banner_jpeg(image)
+                valid_photo = 1 <= len(credit) <= 120
+            elif external:
+                valid_photo = 1 <= len(credit) <= 120
+            else:
+                valid_photo = catalog_photo_bytes(image) is not None
+            if not valid_photo:
                 raise ValueError('رابط الصورة أو حقوقها غير صالحة: ' + name)
             matches = products.get(name, ())
             if len(matches) != 1:
@@ -2905,7 +2912,9 @@ class Handler(BaseHTTPRequestHandler):
             if product['image'] and product['image'] != f"/product-illustration/{product['id']}.svg":
                 skipped += 1
             else:
-                pending.append((image, credit if external else '', product['id']))
+                if uploaded:
+                    image = store_banner_image(db, raw_image)
+                pending.append((image, credit if external or uploaded else '', product['id']))
         db.executemany('UPDATE products SET image=?,image_credit=? WHERE id=?', pending)
         db.commit()
         return self.respond({'updated': len(pending), 'skipped': skipped})
