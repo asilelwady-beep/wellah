@@ -46,6 +46,23 @@ class BannerOfferTests(unittest.TestCase):
         self.assertEqual(self.publish(self.app.owner, 0, [bad])[0], 400)
         self.assertEqual(self.state(self.app.customer, '/api/catalog')['banner_offers'], [])
 
+    def test_remove_published_offer_updates_open_customers_and_rejects_stale_retries(self):
+        code, saved = self.publish(self.app.owner, 0, self.offers)
+        self.assertEqual(code, 200, saved)
+        catalog = self.state(self.app.customer, '/api/catalog?customer_catalog=compact')
+        path = '/api/admin/banner-offers'
+        removal = {'action': 'remove', 'revision': saved['revision'], 'index': 0}
+        self.assertEqual(self.app.request(self.app.customer, path, removal)[0], 403)
+        code, updated = self.app.request(self.app.owner, path, removal)
+        self.assertEqual(code, 200, updated)
+        self.assertEqual(updated['offers'], self.offers[1:])
+        self.assertEqual(self.app.request(self.app.owner, path, removal)[0], 409)
+        sync_path = '/api/customer-sync?since=' + str(catalog['customer_live_revision'])
+        expected = [offer['title'] for offer in self.offers[1:] if offer['visible']]
+        for endpoint in (sync_path, '/api/catalog', '/api/state'):
+            visible = self.state(self.app.customer, endpoint)['banner_offers']
+            self.assertEqual([offer['title'] for offer in visible], expected)
+
     def test_upload_and_publish_image(self):
         raw=(Path(__file__).resolve().parents[1]/'banner-art/care.jpg').read_bytes()
         image='data:image/jpeg;base64,'+base64.b64encode(raw).decode()

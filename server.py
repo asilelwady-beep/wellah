@@ -1822,6 +1822,25 @@ def upload_banner_image(handler, db, data):
     return handler.respond({'image':url})
 
 
+def remove_banner_offer(handler, db, data):
+    revision, index = data.get('revision'), data.get('index')
+    if type(revision) is not int or type(index) is not int or index < 0:
+        raise ValueError('راجع بيانات العرض')
+    db.execute('BEGIN IMMEDIATE')
+    saved = banner_settings(db)
+    if revision != saved['revision']:
+        db.rollback()
+        return handler.respond({'error': 'اتغيّرت العروض من جلسة تانية. حمّل آخر نسخة قبل التعديل.'}, 409)
+    if index >= len(saved['offers']):
+        raise ValueError('العرض غير موجود')
+    del saved['offers'][index]
+    saved['revision'] += 1
+    db.execute('UPDATE banner_settings SET revision=?,offers=? WHERE id=1',
+               (saved['revision'], json.dumps(saved['offers'], ensure_ascii=False)))
+    db.commit()
+    return handler.respond(saved)
+
+
 def publish_banner_offers(handler, db, data):
     revision = data.get('revision')
     items = data.get('offers')
@@ -3126,6 +3145,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({'error':'إدارة العروض للمالك فقط'},403)
                     if path.endswith('/banner-image'):
                         return upload_banner_image(self, db, data)
+                    if data.get('action') == 'remove':
+                        return remove_banner_offer(self, db, data)
                     return publish_banner_offers(self, db, data)
                 if path == '/api/order/call':
                     return self.respond({'error':'الاتصال داخل التطبيق غير متاح. استخدم رقم الهاتف أو الشات.'},410)

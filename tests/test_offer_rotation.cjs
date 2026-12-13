@@ -47,11 +47,17 @@ assert.match(linked,/openOfferMerchant\(0\)/);
 assert.ok(!linked.includes('disabled'),'A store-only offer has one working store action, not a dead purchase button');
 const features=fs.readFileSync('features.js','utf8');
 const savedState={banner_editor:{revision:0,offers:[]},user:{role:'admin'}};
-let sent;
+let sent,confirmDeletion=false;
 const editor=vm.createContext({
   state:savedState,adminPage:'admin-banner-offers',esc:ctx.esc,
-  document:{querySelector:()=>null},window:{appNotify(){}},render(){editor.adminBannerOffers()},
-  async featureAPI(path,payload){assert.equal(path,'admin/banner-offers');sent=JSON.parse(JSON.stringify(payload));return {revision:1,offers:sent.offers}}
+  document:{querySelector:()=>null},window:{appNotify(){},async appConfirm(){return confirmDeletion}},render(){editor.adminBannerOffers()},
+  async featureAPI(path,payload){
+    assert.equal(path,'admin/banner-offers');
+    sent=JSON.parse(JSON.stringify(payload));
+    const previous=savedState.banner_editor;
+    const offers=sent.action==='remove'?previous.offers.filter((_,index)=>index!==sent.index):sent.offers;
+    return {revision:previous.revision+1,offers};
+  }
 });
 vm.runInContext(features.slice(features.indexOf('let bannerDraft='),features.indexOf('function adminNeedsProducts')),editor);
 (async()=>{
@@ -64,6 +70,19 @@ vm.runInContext(features.slice(features.indexOf('let bannerDraft='),features.ind
   await editor.publishOffers({preventDefault(){}});
   assert.deepEqual(sent.offers.map(o=>o.title),['ب','د','ج']);assert.equal(sent.offers[0].visible,false);
   assert.equal(savedState.banner_editor.revision,1);
+  editor.editBannerOffer(2,'title','تعديل قيد الحفظ');
+  editor.moveBannerOffer(1,-1);
+  sent=null;
+  await editor.removeBannerOffer(0);
+  assert.equal(sent,null);
+  confirmDeletion=true;
+  await editor.removeBannerOffer(0);
+  assert.deepEqual(sent,{action:'remove',revision:1,index:1});
+  assert.deepEqual(savedState.banner_editor.offers.map(o=>o.title),['ب','ج']);
+  assert.match(editor.adminBannerOffers(),/تعديل قيد الحفظ/);
+  await editor.publishOffers({preventDefault(){}});
+  assert.equal(sent.revision,2);
+  assert.deepEqual(sent.offers.map(o=>o.title),['ب','تعديل قيد الحفظ']);
   console.log('Passed owner add, edit, reorder, hide, remove and publish.');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
