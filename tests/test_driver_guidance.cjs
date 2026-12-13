@@ -42,6 +42,26 @@ const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude
   clock+=8000;await fix(29.87,31.29);assert.match(cells.get('.guidance-text').textContent,/وصلت/);
   windowEvents.popstate();assert.equal(dialog.open,false);assert.ok(cleared&&removed);
   const source=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to,html.indexOf(from)));
+  vm.runInContext(source('async function confirmStorePickupScan(', 'async function openStorePickupScanner('),ctx);
+  const pickupEvents=[];
+  const scanner={open:true,close(){this.open=false;pickupEvents.push('close')}};
+  Object.assign(ctx,{driverCheckedItems:new Map(),driverShopDrafts:new Map(),openTrip:id=>pickupEvents.push(['trip',id]),
+    api:async()=>{throw Error('QR مرفوض')}});
+  order.status='ready';
+  await assert.rejects(ctx.confirmStorePickupScan(4,'wrong','proof',scanner),/QR مرفوض/);
+  assert.equal(scanner.open,true);
+  assert.deepEqual(pickupEvents,[]);
+  assert.equal(order.status,'ready');
+  ctx.api=async(path,data)=>{
+    assert.equal(path,'order/action');assert.equal(data.action,'store_qr_pickup');assert.equal(data.pickup_photo,'proof');
+  };
+  await ctx.confirmStorePickupScan(4,'valid','proof',scanner);
+  assert.deepEqual(pickupEvents,['close',['trip',4]]);
+  assert.equal(order.status,'on_way');
+  assert.ok(dialog.open);
+  clock+=8000;await fix(29.84,31.27);
+  assert.deepEqual(routes.at(-1).end,[31.29,29.87]);
+  dialog.close();
   vm.runInContext(source('function returnAction(', 'async function submitQuote('),ctx);
   vm.runInContext(source('async function act(', 'function jumpAdmin('),ctx);
   const opened=[],uploads=[],alerts=[];

@@ -2650,12 +2650,18 @@ function loadStoreQrReader(){
   });
   return storeQrReader;
 }
-async function confirmStorePickupScan(id,qr,photo){
+async function confirmStorePickupScan(id,qr,photo,scanner){
   await api('order/action',{id,action:'store_qr_pickup',qr,pickup_photo:photo});
   driverCheckedItems.delete(id);
   driverShopDrafts.delete(id);
-  selectedTripId=id;
-  render();
+  if(scanner.open)scanner.close();
+  const order=state?.orders?.find(o=>o.id===id);
+  if(tab!=='driver'||!order)return;
+  // The pickup response confirms dispatch even if the state refresh failed.
+  if(['assigned','ready'].includes(order.status))order.status='on_way';
+  if(!['picked_up','on_way'].includes(order.status))return;
+  openTrip(id);
+  void startDriverGuidance(id);
 }
 async function openStorePickupScanner(id){
   if(document.getElementById('store-pickup-scanner'))return;
@@ -2702,8 +2708,7 @@ async function openStorePickupScanner(id){
             notice.textContent='جارٍ التحقق من كود الاستلام…';
             close.disabled=true;
             try{
-              await confirmStorePickupScan(id,scan.data,photo);
-              if(scanner.open)scanner.close();
+              await confirmStorePickupScan(id,scan.data,photo,scanner);
             }catch(error){
               if(scanner.open){
                 notice.textContent=error.message+' · وجّه الكاميرا للكود الصحيح واضغط إعادة المسح.';
