@@ -210,7 +210,8 @@ function adminBannerOffers(){
   const saved=state.banner_editor;
   if(!saved)return '<section class="card">تعذّر تحميل العروض. حدّث الصفحة.</section>';
   if(!bannerDraft||(!bannerDraft.dirty&&bannerDraft.revision!==saved.revision)){
-    bannerDraft={revision:saved.revision,offers:saved.offers.map(o=>({...o})),dirty:false};
+    const offers=saved.offers.map(o=>({...o}));
+    bannerDraft={revision:saved.revision,offers,publishedOffers:offers.slice(),dirty:false};
   }
   const items=bannerDraft.offers;
   const cards=items.map((o,i)=>`<article>
@@ -278,10 +279,33 @@ function moveBannerOffer(i,step){
   bannerDraft.dirty=true;
   render();
 }
-function removeBannerOffer(i){
-  bannerDraft.offers.splice(i,1);
-  bannerDraft.dirty=true;
-  render();
+async function removeBannerOffer(i){
+  const draft=bannerDraft, offer=draft?.offers[i];
+  if(!offer||publishingOffers)return;
+  const publishedIndex=draft.publishedOffers.indexOf(offer);
+  if(publishedIndex<0){
+    draft.offers.splice(i,1);
+    draft.dirty=true;
+    render();
+    return;
+  }
+  if(!await window.appConfirm('حذف «'+offer.title+'» من تطبيق العميل؟',{title:'حذف العرض',confirmText:'حذف العرض'}))return;
+  if(bannerDraft!==draft||publishingOffers||draft.offers[i]!==offer)return;
+  publishingOffers=true;
+  try{
+    const saved=await featureAPI('admin/banner-offers',{action:'remove',revision:draft.revision,index:publishedIndex});
+    draft.offers.splice(i,1);
+    draft.publishedOffers.splice(publishedIndex,1);
+    draft.revision=saved.revision;
+    if(state?.banner_editor&&state.banner_editor.revision<=saved.revision)state.banner_editor=saved;
+    window.appNotify('تم حذف العرض من تطبيق العميل',{tone:'success'});
+  }catch(e){
+    window.appNotify(e.message,{tone:'error'});
+    await refresh(true);
+  }finally{
+    publishingOffers=false;
+    if(adminPage==='admin-banner-offers'&&state?.user?.role==='admin')render();
+  }
 }
 function reloadBannerDraft(){
   bannerDraft=null;
@@ -678,7 +702,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')toggleAdminM
 
 function adminEmptyPanel(icon,title,detail){return `<div class="admin-empty-panel">${adminIcon(icon)}<h3>${title}</h3><p>${detail}</p></div>`}
 function adminPolishedPage(current,content){const descriptions={
-'admin-banner-offers':'رتّب عروض البانر كما تريد أن تظهر في تطبيق العميل، ثم اضغط نشر العروض.',
+'admin-banner-offers':'حذف عرض منشور يطبّق فور تأكيد الحذف. لحفظ الإضافات والتعديلات والترتيب، اضغط نشر العروض.',
 'admin-orders':'تابع حالة الطلبات، راجع التفاصيل ووزّع المهام على الطيارين.',
 'admin-driver-list':'حسابات الطيارين وصورهم ومركباتهم وسجل مشاويرهم في مكان واحد.',
 'admin-driver-shifts':'راجع صور بداية الشيفت والصورة الثانية، ثم أكد الهوية أو اتخذ الإجراء المناسب.',
