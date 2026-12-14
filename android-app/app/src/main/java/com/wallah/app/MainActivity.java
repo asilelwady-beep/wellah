@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Base64;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -38,6 +39,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLDecoder;
 import java.util.Collections;
 import java.util.regex.Matcher;
@@ -54,8 +58,11 @@ public class MainActivity extends Activity {
     private static final int LOCATION_SETTINGS_REQUEST = 44;
     private static final int NOTIFICATION_REQUEST = 45;
     private static final int CUSTOMER_LOCATION_REQUEST = 46;
+    private static final int STORE_PHOTO_REQUEST = 47;
+    private static final int MAX_STORE_PHOTO_BYTES = 8 * 1024 * 1024;
     private final Handler gpsHandler = new Handler(Looper.getMainLooper());
     private JavaScriptReplyProxy customerGpsReply;
+    private JavaScriptReplyProxy storeCameraReply;
     private LocationListener customerGpsListener;
     private final Runnable customerGpsTimeout = () -> finishCustomerGps(null, "timeout");
     private static final long BACK_PRESS_WINDOW_MS = 2000;
@@ -158,10 +165,7 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 try {
-                    Uri page = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
-                    boolean storeCamera = "store".equals(BuildConfig.FLAVOR) && "https".equals(page.getScheme())
-                        && isAppHost(page.getHost()) && "/store".equals(page.getPath());
-                    if (params.isCaptureEnabled() && ("driver".equals(BuildConfig.FLAVOR) || storeCamera)) {
+                    if ("driver".equals(BuildConfig.FLAVOR) && params.isCaptureEnabled()) {
                         startActivityForResult(new Intent(MainActivity.this, CameraCaptureActivity.class), FILE_REQUEST);
                     } else {
                         startActivityForResult(params.createIntent(), FILE_REQUEST);
@@ -198,6 +202,18 @@ public class MainActivity extends Activity {
                     String url = view.getUrl();
                     if (!isMainFrame || url == null || !"/store".equals(Uri.parse(url).getPath())) return;
                     reply.postMessage(configureStoreAlerts(message.getData()));
+                });
+            WebViewCompat.addWebMessageListener(web, "WallahaStoreCamera", Collections.singleton("https://walla3ha.com"),
+                (view, message, origin, isMainFrame, reply) -> {
+                    String url = view.getUrl();
+                    if (!isMainFrame || url == null || !"/store".equals(Uri.parse(url).getPath())
+                        || !"capture".equals(message.getData()) || storeCameraReply != null) return;
+                    storeCameraReply = reply;
+                    try {
+                        startActivityForResult(new Intent(this, CameraCaptureActivity.class), STORE_PHOTO_REQUEST);
+                    } catch (RuntimeException error) {
+                        finishStorePhoto("error");
+                    }
                 });
         }
         pendingDestination = incomingLocation(getIntent());
@@ -392,6 +408,11 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == LOCATION_SETTINGS_REQUEST && resultCode == RESULT_OK) gpsPromptShown = false;
+        if (requestCode == STORE_PHOTO_REQUEST && storeCameraReply != null) {
+            if (resultCode != RESULT_OK) finishStorePhoto("cancelled");
+            else if (data == null || data.getData() == null) finishStorePhoto("error");
+            else sendStorePhoto(data.getData());
+        }
         if (requestCode == FILE_REQUEST && fileCallback != null) {
             Uri[] results = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -402,6 +423,32 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(results);
             fileCallback = null;
         }
+    }
+
+    private void sendStorePhoto(Uri photo) {
+        new Thread(() -> {
+            String response = "error";
+            try (InputStream input = getContentResolver().openInputStream(photo)) {
+                if (input != null) {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (bytes.size() + count > MAX_STORE_PHOTO_BYTES) throw new IOException("Photo too large");
+                        bytes.write(buffer, 0, count);
+                    }
+                    response = "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (IOException | SecurityException ignored) { }
+            String result = response;
+            runOnUiThread(() -> finishStorePhoto(result));
+        }, "store-product-photo").start();
+    }
+
+    private void finishStorePhoto(String result) {
+        JavaScriptReplyProxy reply = storeCameraReply;
+        storeCameraReply = null;
+        if (reply != null) reply.postMessage(result);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -470,6 +517,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         finishCustomerGps(null, "unavailable");
+        storeCameraReply = null;
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         if (cameraRequest != null) { cameraRequest.deny(); cameraRequest = null; }
         web.destroy();
