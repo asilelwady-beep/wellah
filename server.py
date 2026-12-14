@@ -1595,7 +1595,7 @@ def admin_catalog_state(db, known_revision='', summary=False):
                   draft_catalog=preview_catalog(db),
                   categories=rows(db,'SELECT * FROM categories WHERE deleted=0 ORDER BY sort_order,name'),
                   merchants=rows(db,'SELECT * FROM merchants ORDER BY id DESC'),
-                  archived_products=rows(db,'SELECT p.id,p.name,p.category,p.price,p.stock FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=1 AND c.deleted=0 ORDER BY p.id DESC'))
+                  archived_products=rows(db,'SELECT p.id,p.name,p.category,p.price,p.stock,p.merchant_id FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=1 AND c.deleted=0 ORDER BY p.id DESC'))
     return result
 
 
@@ -3872,6 +3872,24 @@ class Handler(BaseHTTPRequestHandler):
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     cur=db.execute('UPDATE products SET active=0,catalog_preview=0 WHERE id=?',(int(data['id']),))
                     if not cur.rowcount: raise ValueError('المنتج غير موجود')
+                elif path == '/api/products/archive-store':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'حذف منتجات المحل للمسؤول الرئيسي فقط'},403)
+                    merchant_id = int(data['merchant_id'])
+                    expected_count = data.get('expected_count')
+                    if type(expected_count) is not int or expected_count < 1:
+                        raise ValueError('عدد منتجات المحل غير صالح')
+                    db.execute('BEGIN IMMEDIATE')
+                    merchant = db.execute('SELECT name FROM merchants WHERE id=? AND deleted=0', (merchant_id,)).fetchone()
+                    if not merchant or merchant['name'] != data.get('confirm_name'):
+                        raise ValueError('اسم المحل غير مطابق؛ حدّث الصفحة')
+                    current_count = db.execute('SELECT COUNT(*) FROM products WHERE merchant_id=? AND deleted=0', (merchant_id,)).fetchone()[0]
+                    if current_count != expected_count:
+                        raise ValueError('عدد منتجات المحل اتغيّر. حدّث الصفحة وأعد المحاولة')
+                    archived = db.execute('UPDATE products SET deleted=1,active=0,catalog_preview=0 WHERE merchant_id=? AND deleted=0',
+                                          (merchant_id,)).rowcount
+                    db.commit()
+                    return self.respond({'ok':True,'merchant_id':merchant_id,'archived':archived})
                 elif path in ('/api/product/archive','/api/product/restore'):
                     if user['role']!='admin' or user['staff_permissions'] is not None:
                         return self.respond({'error':'إدارة المنتجات للمسؤول الرئيسي فقط'},403)
