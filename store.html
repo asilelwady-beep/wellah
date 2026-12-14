@@ -284,7 +284,7 @@ li { margin: .25rem 0 }
 <button type="button" id="take-product-photo">تصوير المنتج</button>
 <button type="button" class="secondary" id="choose-product-photo">اختيار صورة من الجهاز</button>
 </div>
-<input id="product-camera" type="file" accept="image/*" capture="environment" hidden>
+<input id="product-camera" type="file" accept="image/jpeg" capture="environment" hidden>
 <input id="product-photo" type="file" accept="image/*" hidden>
 <img id="product-preview" alt="معاينة صورة المنتج" hidden>
 <p id="product-photo-status" class="muted" role="status"></p>
@@ -645,7 +645,7 @@ async function loadProfile(){
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
 async function resizePhoto(file,side){
-  const url=typeof file==='string'?file:URL.createObjectURL(file);
+  const url=URL.createObjectURL(file);
   try{
     const photo=new Image();
     photo.src=url;
@@ -658,13 +658,12 @@ async function resizePhoto(file,side){
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(photo,0,0,canvas.width,canvas.height);
     return canvas.toDataURL('image/jpeg',.86);
-  }finally{if(typeof file!=='string')URL.revokeObjectURL(url)}
+  }finally{URL.revokeObjectURL(url)}
 }
 const productPhoto=byId('product-photo'), productCamera=byId('product-camera');
-const takeProductPhoto=byId('take-product-photo'), nativeStoreCamera=window.WallahaStoreCamera;
+const takeProductPhoto=byId('take-product-photo');
 const productPreview=byId('product-preview'), productPhotoStatus=byId('product-photo-status'), saveProduct=byId('save-product');
 let newProductImage='', imageSelection=0;
-let cameraSelection=null;
 const isProductImage=image=>typeof image==='string'&&/^(?:\/banner-image\/[a-f0-9]{64}\.jpg$|\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(image);
 function previewProductImage(image){
   productPreview.hidden=true;
@@ -700,31 +699,14 @@ function productFileSelected(input){
 }
 productPhoto.onchange=()=>productFileSelected(productPhoto);
 productCamera.onchange=()=>productFileSelected(productCamera);
-function finishProductCamera(result){
-  const selection=cameraSelection;
-  cameraSelection=null;
-  takeProductPhoto.disabled=false;
-  if(selection===null||selection!==imageSelection)return;
-  saveProduct.disabled=false;
-  if(typeof result==='string'&&result.startsWith('data:image/jpeg;base64,')){
-    void selectProductImage(result);
-  }else{
-    productPhotoStatus.textContent=result==='cancelled'?'':'تعذر فتح الكاميرا أو تجهيز الصورة. جرّب التصوير مرة تانية.';
-  }
-}
-if(nativeStoreCamera)nativeStoreCamera.onmessage=event=>finishProductCamera(event.data);
 takeProductPhoto.onclick=()=>{
-  if(!nativeStoreCamera){
-    if(window.WallahaNative)productPhotoStatus.textContent='حدّث تطبيق ولعه للمتاجر عشان تفتح الكاميرا مباشرة.';
-    else productCamera.click();
+  const nativeApp=window.WallahaNative;
+  if(nativeApp&&!nativeApp.opensStoreProductCamera?.()){
+    productPhotoStatus.textContent='حدّث تطبيق ولعه للمتاجر عشان تفتح الكاميرا مباشرة.';
     return;
   }
-  cameraSelection=++imageSelection;
-  takeProductPhoto.disabled=true;
-  saveProduct.disabled=true;
   productPhotoStatus.textContent='';
-  try{nativeStoreCamera.postMessage('capture')}
-  catch{finishProductCamera('error')}
+  productCamera.click();
 };
 byId('choose-product-photo').onclick=()=>productPhoto.click();
 photoForm.onsubmit=async event=>{
