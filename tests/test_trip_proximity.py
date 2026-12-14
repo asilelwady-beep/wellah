@@ -112,6 +112,54 @@ class TripProximityTests(unittest.TestCase):
         self.assertIsNone(wallet['cash_limit'])
         self.assertEqual(wallet['cash_due'], 10)
 
+    def test_platform_debt_limit_grace_discount_and_credit(self):
+        password='proximity-test-only'
+        path='/api/admin/wallet/change'
+        self.post(self.owner,'/api/admin/wallet/unlock',{'wallet_password':password})
+        change={'driver_id':self.did,'wallet_password':password,'reason':'Debt limit test'}
+        with server.connect() as db:
+            db.execute("UPDATE drivers SET lat=30,lon=31,location_at=? WHERE id=?",(server.now(),self.did))
+            db.execute("UPDATE orders SET pickup_lat=30,pickup_lon=31 WHERE id=?",(self.oid,))
+            debt_order=db.execute("""INSERT INTO orders(driver_id,kind,customer,phone,area,address,
+                payment,payment_status,status,total,commission_cents,cash_collected,created_at)
+                VALUES(?,'products','Test','0','A','Test','cash','confirmed','delivered',2000,20000,1,?)""",
+                (self.did,server.now())).lastrowid
+        payload={**change,'action':'debt_limit','amount':'200','grace':'100','request_id':'debt-limit-1'}
+        self.assertEqual(self.request(self.owner,path,{**payload,'grace':'100.001'})[0],400)
+        wallet=self.post(self.owner,path,payload)['wallet']
+        self.assertEqual(wallet['debt'],{'balance_cents':-20000,'limit_cents':20000,
+                                         'grace_cents':10000,'remaining_cents':10000,'state':'grace'})
+        self.assertIsNone(wallet['cash_limit'])
+        self.assertEqual([o['id'] for o in self.request(self.driver,'/api/driver/offers')[1]['offers']],[self.oid])
+        with server.connect() as db:
+            db.execute("UPDATE orders SET commission_cents=30000 WHERE id=?",(debt_order,))
+        self.assertEqual(self.request(self.driver,'/api/order/action',{'id':self.oid,'action':'accept_offer'}),
+                         [400,{'error':server.DEBT_LIMIT_MESSAGE}])
+        payload={**payload,'request_id':'debt-limit-2'}
+        self.assertEqual(self.post(self.owner,path,payload)['wallet']['debt']['state'],'blocked')
+        self.assertEqual(self.request(self.driver,'/api/driver/offers')[1]['offers'],[])
+        self.assertEqual(self.request(self.owner,'/api/order/reassign',{'id':self.oid,'driver_id':self.did}),
+                         [400,{'error':server.DEBT_LIMIT_MESSAGE}])
+        credit={**change,'action':'credit','amount':'40','request_id':'debt-credit-1'}
+        for _ in range(2):
+            wallet=self.post(self.owner,path,credit)['wallet']
+            self.assertEqual(wallet['debt']['balance_cents'],-26000)
+        self.assertEqual(wallet['debt']['state'],'grace')
+        self.assertEqual([o['id'] for o in self.request(self.driver,'/api/driver/offers')[1]['offers']],[self.oid])
+        self.action(self.driver,'accept_offer')
+
+        with server.connect() as db:
+            # A further 270-pound credit covers the 260-pound debt and leaves 10.
+            promo=db.execute("""INSERT INTO orders(driver_id,kind,customer,phone,area,address,payment,
+                payment_status,status,total,discount_cents,commission_cents,created_at)
+                VALUES(?,'products','Test','0','A','Test','wallet','confirmed','delivered',0,27000,-27000,?)""",
+                (self.did,server.now())).lastrowid
+        wallet=self.request(self.driver,'/api/state')[1]['driver_wallet']
+        self.assertEqual(wallet['debt']['balance_cents'],1000)
+        self.assertEqual(wallet['debt']['state'],'open')
+        self.assertEqual(wallet['cash_due'],2000)
+        self.assertEqual(next(o for o in wallet['entries'] if o['id']==promo)['discount_cents'],27000)
+
     def test_auto_priced_cash_ride_waits_and_dispatches_when_driver_becomes_available(self):
         order = {
             'kind': 'ride', 'vehicle': 'موتوسيكل', 'area': server.AREAS[0],
