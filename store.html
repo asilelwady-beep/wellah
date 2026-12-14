@@ -118,7 +118,10 @@ li { margin: .25rem 0 }
 .offer-entry p { margin-block: .25rem; }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
-.product-fields label:first-child, .product-photo-field { grid-column: 1 / -1 }
+.product-fields label:first-child { grid-column: 1 / -1 }
+.product-photo-field { border: 0; padding: 0; margin: .65rem 0; min-inline-size: 0 }
+.product-photo-field legend { padding: 0; margin-bottom: .45rem; font-weight: 700 }
+.product-photo-field .actions { justify-content: flex-start; margin-bottom: .55rem }
 #product-preview { display:block; width:96px; height:96px; object-fit:contain; border:1px solid var(--line); border-radius:12px; background:white; margin-bottom:.6rem }
 #products { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .7rem }
 .product-card { display: flex; flex-direction: column; margin: 0; padding: .7rem; min-width: 0; box-shadow: 0 4px 16px #7140220b }
@@ -275,9 +278,17 @@ li { margin: .25rem 0 }
 <label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="1" disabled>
 <small class="muted">سيبها ١ عشان العميل يكتب أي وزن، زي ١٠٠ أو ٢٥٠ جرام. اختار زيادة أكبر لو المنتج بيتباع بأوزان محددة.</small></label>
 </div>
-<label class="product-photo-field">صورة المنتج (اختياري)<input id="product-photo" type="file" accept="image/*"></label>
+<fieldset class="product-photo-field">
+<legend>صورة المنتج (اختياري)</legend>
+<div class="actions">
+<button type="button" id="take-product-photo">تصوير المنتج</button>
+<button type="button" class="secondary" id="choose-product-photo">اختيار صورة من الجهاز</button>
+</div>
+<input id="product-camera" type="file" accept="image/*" capture="environment" hidden>
+<input id="product-photo" type="file" accept="image/*" hidden>
 <img id="product-preview" alt="معاينة صورة المنتج" hidden>
 <p id="product-photo-status" class="muted" role="status"></p>
+</fieldset>
 <button id="save-product">إضافة المنتج</button>
 <button type="button" class="secondary" id="cancel-edit" hidden>إلغاء</button>
 </form>
@@ -649,8 +660,9 @@ async function resizePhoto(file,side){
     return canvas.toDataURL('image/jpeg',.86);
   }finally{URL.revokeObjectURL(url)}
 }
-const productPhoto=byId('product-photo'), productPreview=byId('product-preview'), productPhotoStatus=byId('product-photo-status'), saveProduct=byId('save-product');
-let currentProductImage='', newProductImage='', imageSelection=0;
+const productPhoto=byId('product-photo'), productCamera=byId('product-camera');
+const productPreview=byId('product-preview'), productPhotoStatus=byId('product-photo-status'), saveProduct=byId('save-product');
+let newProductImage='', imageSelection=0;
 const isProductImage=image=>typeof image==='string'&&/^(?:\/banner-image\/[a-f0-9]{64}\.jpg$|\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(image);
 function previewProductImage(image){
   productPreview.hidden=true;
@@ -661,13 +673,13 @@ function previewProductImage(image){
 }
 productPreview.onload=()=>{productPreview.hidden=false};
 productPreview.onerror=()=>{productPreview.hidden=true};
-productPhoto.onchange=async()=>{
-  const selection=++imageSelection, file=productPhoto.files[0];
-  newProductImage='';
-  productPhotoStatus.textContent=file?'جاري تجهيز الصورة…':'';
-  saveProduct.disabled=Boolean(file);
-  previewProductImage(currentProductImage);
+async function selectProductImage(input){
+  const file=input.files[0];
+  input.value='';
   if(!file)return;
+  const selection=++imageSelection;
+  productPhotoStatus.textContent='جاري تجهيز الصورة…';
+  saveProduct.disabled=true;
   try{
     const image=await resizePhoto(file,768);
     if(selection!==imageSelection)return;
@@ -676,11 +688,15 @@ productPhoto.onchange=async()=>{
     productPhotoStatus.textContent='';
   }catch{
     if(selection!==imageSelection)return;
-    productPhotoStatus.textContent='تعذر فتح الصورة. اختار صورة تانية، أو الغِ التعديل.';
+    productPhotoStatus.textContent='تعذر تجهيز الصورة. جرّب تصور تاني أو اختار صورة من الجهاز.';
   }finally{
-    if(selection===imageSelection)saveProduct.disabled=!newProductImage;
+    if(selection===imageSelection)saveProduct.disabled=false;
   }
-};
+}
+productPhoto.onchange=()=>selectProductImage(productPhoto);
+productCamera.onchange=()=>selectProductImage(productCamera);
+byId('take-product-photo').onclick=()=>productCamera.click();
+byId('choose-product-photo').onclick=()=>productPhoto.click();
 photoForm.onsubmit=async event=>{
   event.preventDefault();
   const file=photoForm.elements.photo.files[0], button=photoForm.querySelector('button');
@@ -775,7 +791,7 @@ function resetProductForm(){
   saleMode.disabled=false;
   updateProductSaleMode();
   imageSelection++;
-  currentProductImage='';newProductImage='';
+  newProductImage='';
   previewProductImage('');
   productPhotoStatus.textContent='';
   saveProduct.disabled=false;
@@ -1151,8 +1167,7 @@ function renderProducts(append=false){
     edit.onclick=()=>{
       resetProductForm();
       editingProduct=product.id;
-      currentProductImage=product.image;
-      previewProductImage(currentProductImage);
+      previewProductImage(product.image);
       productForm.hidden=false;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
       legacySaleMode.hidden=!(product.sold_by_weight&&product.sale_step_grams==null);

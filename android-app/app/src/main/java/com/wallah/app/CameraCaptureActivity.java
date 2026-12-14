@@ -30,7 +30,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import java.io.File;
 import java.util.concurrent.ExecutionException;
 
-/** In-app camera used by the driver order-photo inputs. */
+/** In-app camera for order proofs and store product photos. */
 public final class CameraCaptureActivity extends ComponentActivity {
     private static final int CAMERA_PERMISSION_REQUEST = 501;
     private PreviewView previewView;
@@ -51,6 +51,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
     }
 
     private void buildCameraScreen() {
+        boolean productPhoto = "store".equals(BuildConfig.FLAVOR);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(17, 24, 31));
@@ -62,7 +63,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView hint = new TextView(this);
-        hint.setText("صوّر الشحنة كاملة بوضوح");
+        hint.setText(productPhoto ? "صوّر المنتج كامل بوضوح" : "صوّر الشحنة كاملة بوضوح");
         hint.setTextColor(Color.WHITE);
         hint.setTextSize(16);
         hint.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -83,7 +84,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
         controls.setBackgroundColor(Color.rgb(17, 24, 31));
 
         captureButton = new Button(this);
-        captureButton.setText("التقاط صورة الشحنة");
+        captureButton.setText(productPhoto ? "التقاط صورة المنتج" : "التقاط صورة الشحنة");
         captureButton.setTextColor(Color.WHITE);
         captureButton.setTextSize(16);
         captureButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -95,7 +96,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
 
         TextView cancel = new TextView(this);
-        cancel.setText("إلغاء والعودة للطلب");
+        cancel.setText(productPhoto ? "إلغاء والعودة للمنتج" : "إلغاء والعودة للطلب");
         cancel.setTextColor(Color.WHITE);
         cancel.setTextSize(14);
         cancel.setGravity(Gravity.CENTER);
@@ -137,7 +138,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
         File directory = new File(getCacheDir(), "order-captures");
         if ((!directory.exists() && !directory.mkdirs()) || !directory.isDirectory()) {
             captureButton.setEnabled(true);
-            Toast.makeText(this, "تعذر تجهيز صورة الشحنة", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show();
             return;
         }
         final File photo;
@@ -145,7 +146,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
             photo = File.createTempFile("wallah-order-", ".jpg", directory);
         } catch (Exception error) {
             captureButton.setEnabled(true);
-            Toast.makeText(this, "تعذر تجهيز صورة الشحنة", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show();
             return;
         }
         ImageCapture.OutputFileOptions output = new ImageCapture.OutputFileOptions.Builder(photo).build();
@@ -161,7 +162,7 @@ public final class CameraCaptureActivity extends ComponentActivity {
                 } catch (Exception error) {
                     photo.delete();
                     captureButton.setEnabled(true);
-                    Toast.makeText(CameraCaptureActivity.this, "تعذر حفظ صورة الشحنة", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(CameraCaptureActivity.this, "تعذر حفظ الصورة", Toast.LENGTH_SHORT).show();
                 }
             }
 
