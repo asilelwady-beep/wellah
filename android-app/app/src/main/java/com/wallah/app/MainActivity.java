@@ -158,7 +158,10 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 try {
-                    if ("driver".equals(BuildConfig.FLAVOR) && params.isCaptureEnabled()) {
+                    Uri page = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
+                    boolean storeCamera = "store".equals(BuildConfig.FLAVOR) && "https".equals(page.getScheme())
+                        && isAppHost(page.getHost()) && "/store".equals(page.getPath());
+                    if (params.isCaptureEnabled() && ("driver".equals(BuildConfig.FLAVOR) || storeCamera)) {
                         startActivityForResult(new Intent(MainActivity.this, CameraCaptureActivity.class), FILE_REQUEST);
                     } else {
                         startActivityForResult(params.createIntent(), FILE_REQUEST);
