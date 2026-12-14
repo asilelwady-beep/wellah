@@ -14,6 +14,37 @@ import test_trip_proximity as fixtures
 
 
 class StoreDraftReplacementTests(unittest.TestCase):
+    def test_archive_store_products_is_scoped_and_recoverable(self):
+        app = fixtures.TripProximityTests()
+        app.setUp()
+        self.addCleanup(app.doCleanups)
+        with server.connect() as db:
+            shop, other_shop = [
+                db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES(?,'سوبر ماركت','A','Street',30,31)",
+                           (name,)).lastrowid for name in ('New Grocery', 'Other Grocery')
+            ]
+            active = db.execute("INSERT INTO products(name,category,price,stock,merchant_id,active) VALUES('Active','سوبر ماركت',20,6,?,1)", (shop,)).lastrowid
+            db.execute("INSERT INTO products(name,category,price,stock,merchant_id,active) VALUES('Draft','سوبر ماركت',0,0,?,0)", (shop,))
+            other = db.execute("INSERT INTO products(name,category,price,stock,merchant_id,active) VALUES('Other','سوبر ماركت',20,6,?,1)", (other_shop,)).lastrowid
+            before = server.admin_catalog_state(db)['admin_catalog_revision']
+        path = '/api/products/archive-store'
+        payload = {'merchant_id':shop, 'confirm_name':'New Grocery', 'expected_count':2}
+        self.assertEqual(app.request(app.customer, path, payload)[0], 403)
+        self.assertEqual(app.request(app.owner, path, {**payload, 'expected_count':1})[0], 400)
+        self.assertEqual(app.request(app.owner, path, {**payload, 'confirm_name':'Other Grocery'})[0], 400)
+        with server.connect() as db:
+            self.assertEqual(server.admin_catalog_state(db)['admin_catalog_revision'], before)
+        self.assertEqual(app.post(app.owner, path, payload), {'ok':True,'merchant_id':shop,'archived':2})
+        with server.connect() as db:
+            catalog = server.admin_catalog_state(db, before)
+            self.assertFalse(catalog['admin_catalog_unchanged'])
+            self.assertEqual(sum(p['merchant_id']==shop for p in catalog['archived_products']), 2)
+            self.assertFalse(any(p['merchant_id']==shop for p in catalog['products']))
+            self.assertEqual(db.execute('SELECT active,deleted FROM products WHERE id=?', (other,)).fetchone()[:], (1,0))
+        app.post(app.owner, '/api/product/restore', {'id':active})
+        with server.connect() as db:
+            self.assertEqual(db.execute('SELECT price,stock,active,deleted FROM products WHERE id=?', (active,)).fetchone()[:], (20,6,0,0))
+
     def test_photo_import_stores_uploaded_jpeg_without_changing_the_draft(self):
         app = fixtures.TripProximityTests()
         app.setUp()
