@@ -31,7 +31,8 @@ from itertools import groupby
 import chat_notifications
 from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file
 from threading import BoundedSemaphore, Lock
-from wallet_controls import init_wallet_controls, wallet_post, unlocked, verify_owner, redact_wallet
+from wallet_controls import (CASH_LIMIT_MESSAGE, cash_due_cents, cash_limit_cents, init_wallet_controls,
+                             wallet_cash_blocked, wallet_post, unlocked, verify_owner, redact_wallet)
 from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
 
 ROOT = Path(__file__).parent
@@ -1401,7 +1402,7 @@ def assign(db, oid):
         return
     merchant = db.execute('SELECT area,lat,lon FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone() if o['merchant_id'] else None
     # Area labels and featured status must not override distance from pickup.
-    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,
+    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,
         EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
             AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
@@ -1421,7 +1422,9 @@ def assign(db, oid):
         a,b=map(math.radians,(origin[0],d['lat']))
         da=math.radians(d['lat']-origin[0]);dl=math.radians(d['lon']-origin[1])
         return 6371*2*math.asin(min(1,math.sqrt(math.sin(da/2)**2+math.cos(a)*math.cos(b)*math.sin(dl/2)**2)))
-    d=min(candidates,key=lambda x:(x['declined'],distance(x),x['id'])) if candidates else None
+    candidates = (d for d in candidates if d['cash_limit_cents'] is None or
+                  cash_due_cents(db, d['id']) < d['cash_limit_cents'])
+    d=min(candidates,key=lambda x:(x['declined'],distance(x),x['id']),default=None)
     if d:
         if not o['commission_locked']:
             percent,share,net=order_commission_split(db,o,d['vehicle_type'])
@@ -1434,6 +1437,14 @@ def assign(db, oid):
     else:
         db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=? AND (status<>'awaiting_driver' OR driver_id IS NOT NULL OR offer_until IS NOT NULL)", (oid,))
         if o['status']!='awaiting_driver': log(db, oid, "بانتظار طيار متاح بشيفت نشط وموقع GPS حديث")
+
+
+def release_wallet_offers(db, driver_id):
+    if not wallet_cash_blocked(db, driver_id):
+        return
+    for offer in db.execute("SELECT id FROM orders WHERE driver_id=? AND status='offered'", (driver_id,)).fetchall():
+        log(db,offer['id'],'أُعيد توزيع العرض بعد وصول الطيار إلى حد المحفظة')
+        assign(db, offer['id'])
 
 
 def refresh_offers(db):
@@ -2130,11 +2141,15 @@ def driver_wallet(db, driver_id):
     entries=rows(db,"SELECT id,order_number,status,total,return_fee,payment,cash_collected,cash_settled,original_delivery_fee,discount_cents,driver_earning_cents,driver_earning_paid,commission_percent,commission_cents,commission_settled,created_at FROM orders WHERE driver_id=? AND status IN ('delivered','returned') ORDER BY id DESC",(driver_id,))
     adjustments=rows(db,'SELECT id,amount_cents,reason,at,settled,kind FROM wallet_adjustments WHERE driver_id=? ORDER BY id DESC',(driver_id,))
     audit=rows(db,'SELECT action,details,at FROM wallet_audit WHERE driver_id=? ORDER BY id DESC LIMIT 100',(driver_id,))
+    cash_due = cash_due_cents(db, driver_id)
+    cash_limit = cash_limit_cents(db, driver_id)
     return {'balance':(sum(o['driver_earning_cents'] for o in entries if not o['driver_earning_paid'])+sum(a['amount_cents'] for a in adjustments if not a['settled']))/100,
             'earned':(sum(o['driver_earning_cents'] for o in entries)+sum(a['amount_cents'] for a in adjustments))/100,
             'paid':(sum(o['driver_earning_cents'] for o in entries if o['driver_earning_paid'])+sum(a['amount_cents'] for a in adjustments if a['settled']))/100,
             'commission_due':sum(o['commission_cents'] for o in entries if not o['commission_settled'])/100,
-            'cash_due':round(sum((o['total'] if o['payment']=='cash' else o['return_fee']) for o in entries if o['cash_collected'] and not o['cash_settled']),2),
+            'cash_due':cash_due/100,
+            'cash_limit':cash_limit/100 if cash_limit is not None else None,
+            'cash_limit_blocked':cash_limit is not None and cash_due >= cash_limit,
             'entries':entries,'adjustments':adjustments,'audit':audit}
 
 STAFF_SECTIONS = {'admin-overview','admin-orders','admin-driver-list','admin-driver-shifts','admin-map-section','admin-daily','admin-activity','admin-products','admin-merchants','admin-categories','admin-delivery-rate','admin-commission','admin-services','admin-ratings','admin-featured','admin-support'}
@@ -3137,7 +3152,7 @@ class Handler(BaseHTTPRequestHandler):
                     '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
-                if wallet_post(self,db,path,data,actor,now,driver_wallet): return
+                if wallet_post(self,db,path,data,actor,now,driver_wallet,release_wallet_offers): return
                 if feature_post(self, db, path, data, actor, create_user, AREAS, now): return
                 if path == '/api/app-terms/accept':
                     if not actor or actor['role'] not in ('customer', 'driver'):
@@ -4300,6 +4315,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('بدأ الطيار استلام الطلب المجمع')
                     if not o or not d or (o['kind']=='ride' and d['vehicle_type']!=o['vehicle']) or o['area']!=d['area'] or not d['available'] or d['break_until']>int(time.time()) or o['payment_status']!='confirmed' or o['status'] not in ('assigned','awaiting_driver','ready') or (o['kind']!='products' and not o['quote_accepted']):
                         raise ValueError('تعذر إسناد الطلب لهذا المندوب')
+                    if o['driver_id']!=did and wallet_cash_blocked(db,did):
+                        raise ValueError(CASH_LIMIT_MESSAGE)
                     if store_waits_for_preparation(db,o): raise ValueError('انتظر تجهيز الطلب من المتجر')
                     if not o['commission_locked']:
                         percent,share,net=order_commission_split(db,o,d['vehicle_type'])
@@ -4580,6 +4597,7 @@ class Handler(BaseHTTPRequestHandler):
                         d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                         if user['role']!='driver' or not d or o['driver_id']!=d['id']: return self.respond({'error':'غير مصرح'},403)
                         if action=='accept_offer':
+                            if wallet_cash_blocked(db,d['id']): raise ValueError(CASH_LIMIT_MESSAGE)
                             shift=db.execute('SELECT started_at,second_selfie FROM driver_shifts WHERE driver_id=? AND ended_at IS NULL',(d['id'],)).fetchone()
                             if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+86400<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
                             if datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time() and not shift['second_selfie']: raise ValueError('التقط صورة الشيفت الثانية قبل قبول طلب جديد')
@@ -4733,6 +4751,7 @@ class Handler(BaseHTTPRequestHandler):
                         driver=db.execute('SELECT vehicle_type FROM drivers WHERE id=?',(o['driver_id'],)).fetchone()
                         percent,share,earning=order_commission_split(db,o,driver[0],o['return_fee'])
                         db.execute("UPDATE orders SET status='returned',return_photo=?,cash_collected=1,commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?",(return_photo,percent,share,earning,oid))
+                        release_wallet_offers(db, d['id'])
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         log(db,oid,'تم إرجاع الشحنة للمرسل والتحصيل وإرفاق صورة المرتجع')
                     elif action=='delivered' and o['status']=='delivered' and o['delivery_photo']:
@@ -4769,7 +4788,9 @@ class Handler(BaseHTTPRequestHandler):
                         else: db.execute("UPDATE orders SET status=? WHERE id=?",(action,oid))
                         if action=='delivered' and o['tier_reward_base'] is not None:
                             db.execute('UPDATE users SET customer_tier_last_reward_orders=MAX(COALESCE(customer_tier_last_reward_orders,0),?) WHERE id=?',(o['tier_reward_base'],o['user_id']))
-                        if action=='delivered' and o['payment']=='cash': db.execute('UPDATE orders SET cash_collected=1 WHERE id=?',(oid,))
+                        if action=='delivered' and o['payment']=='cash':
+                            db.execute('UPDATE orders SET cash_collected=1 WHERE id=?',(oid,))
+                            release_wallet_offers(db, d['id'])
                         log(db, oid, {"picked_up": "استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم", "on_way": "المندوب في الطريق", "delivered": "تم التسليم وأرفق الطيار صورة المكان"}[action])
                     elif action=='settle_cash' and (o['payment']=='cash' or o['status']=='returned') and o['status'] in ('delivered','returned') and o['cash_collected'] and not o['cash_settled']:
                         if not unlocked(self,db): raise ValueError('افتح المحفظة بكلمة السر أولًا')

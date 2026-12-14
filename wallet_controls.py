@@ -16,8 +16,29 @@ def init_wallet_controls(db):
     ''')
     if 'kind' not in {r['name'] for r in db.execute('PRAGMA table_info(wallet_adjustments)')}:
         db.execute("ALTER TABLE wallet_adjustments ADD COLUMN kind TEXT NOT NULL DEFAULT 'adjust'")
+    if 'cash_limit_cents' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
+        db.execute('ALTER TABLE drivers ADD COLUMN cash_limit_cents INTEGER CHECK(cash_limit_cents > 0)')
     if 'commission_settled' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
         db.execute('ALTER TABLE orders ADD COLUMN commission_settled INTEGER NOT NULL DEFAULT 0')
+
+
+CASH_LIMIT_MESSAGE = 'وصلت لحد المحفظة. اشحن محفظتك عن طريق الإدارة عشان تستقبل طلبات جديدة.'
+
+
+def cash_due_cents(db, driver_id):
+    return db.execute("""SELECT CAST(ROUND(COALESCE(SUM(CASE WHEN payment='cash' THEN total
+        ELSE return_fee END),0)*100) AS INTEGER)
+        FROM orders WHERE driver_id=? AND status IN ('delivered','returned')
+        AND cash_collected AND NOT cash_settled""", (driver_id,)).fetchone()[0]
+
+
+def cash_limit_cents(db, driver_id):
+    return db.execute('SELECT cash_limit_cents FROM drivers WHERE id=?', (driver_id,)).fetchone()[0]
+
+
+def wallet_cash_blocked(db, driver_id):
+    limit_cents = cash_limit_cents(db, driver_id)
+    return limit_cents is not None and cash_due_cents(db, driver_id) >= limit_cents
 
 
 def session_hash(handler):
@@ -52,7 +73,7 @@ def redact_wallet(wallet):
     return wallet
 
 
-def wallet_post(handler,db,path,data,user,now,driver_wallet):
+def wallet_post(handler,db,path,data,user,now,driver_wallet,release_wallet_offers):
     if path not in ('/api/admin/wallet/unlock','/api/admin/wallet/lock','/api/admin/wallet/change','/api/admin/chat/archive'): return False
     if not user or user['role']!='admin':
         handler.respond({'error':'غير مصرح'},403);return True
@@ -99,6 +120,16 @@ def wallet_post(handler,db,path,data,user,now,driver_wallet):
             db.execute('UPDATE wallet_adjustments SET settled=1 WHERE driver_id=?',(driver_id,))
         if action in ('settle','cash'):
             db.execute("UPDATE orders SET cash_settled=1,commission_settled=1 WHERE driver_id=? AND status IN ('delivered','returned')",(driver_id,))
+    elif action=='cash_limit':
+        raw = intent['amount'].strip()
+        if raw and not re.fullmatch(r'[0-9]{1,6}(?:\.[0-9]{1,2})?', raw):
+            raise ValueError('اكتب حدًا بالجنيه بمنزلتين عشريتين على الأكثر، أو اتركه فارغًا لإلغائه')
+        amount = Decimal(raw) if raw else None
+        if amount is not None and not 0 < amount <= 100000:
+            raise ValueError('اكتب حدًا أكبر من صفر وحتى ١٠٠٬٠٠٠ جنيه')
+        db.execute('UPDATE drivers SET cash_limit_cents=? WHERE id=?',
+                   (int(amount*100) if amount is not None else None,driver_id))
+        release_wallet_offers(db, driver_id)
     elif action=='identity':
         email=intent['email']
         if len(email)>254 or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email): raise ValueError('اكتب بريد الطيار الصحيح')

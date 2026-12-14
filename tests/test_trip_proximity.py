@@ -60,6 +60,58 @@ class TripProximityTests(unittest.TestCase):
     def action(self, uid, action):
         self.post(uid,'/api/order/action',{'id':self.oid,'action':action})
 
+    def test_cash_limit_pauses_new_orders_until_owner_records_cash(self):
+        password = 'proximity-test-only'
+        path = '/api/admin/wallet/change'
+        self.post(self.owner, '/api/admin/wallet/unlock', {'wallet_password': password})
+        change = {'driver_id': self.did, 'wallet_password': password, 'reason': 'Wallet limit test'}
+        with server.connect() as db:
+            db.execute("UPDATE drivers SET lat=30,lon=31,location_at=? WHERE id=?",
+                       (server.now(), self.did))
+            db.execute("UPDATE orders SET pickup_lat=30,pickup_lon=31 WHERE id=?", (self.oid,))
+            existing = db.execute("""INSERT INTO orders(driver_id,kind,customer,phone,area,address,
+                payment,payment_status,status,total,cash_collected,created_at)
+                VALUES(?,'products','Test','0','A','Test','cash','confirmed','delivered',100.20,1,?)""",
+                (self.did,server.now())).lastrowid
+            active = db.execute("""INSERT INTO orders(driver_id,kind,customer,phone,area,address,
+                payment,payment_status,status,total,created_at)
+                VALUES(?,'products','Test','0','A','Test','cash','confirmed','on_way',10,?)""",
+                (self.did,server.now())).lastrowid
+
+        payload = {**change, 'action': 'cash_limit', 'amount': '100.20', 'request_id': 'cash-limit-1'}
+        self.assertEqual(self.request(self.driver, path, payload)[0], 403)
+        self.assertEqual(self.request(self.owner, path, {**payload, 'amount': '100.201'})[0], 400)
+        wallet = self.post(self.owner, path, payload)['wallet']
+        self.assertTrue(wallet['cash_limit_blocked'])
+        self.assertEqual(wallet['cash_due'], wallet['cash_limit'])
+        self.assertEqual(self.post(self.owner, path, payload)['wallet']['cash_limit'], 100.20)
+        self.assertEqual(self.request(self.driver, '/api/driver/offers')[1]['offers'], [])
+        self.assertTrue(self.request(self.driver, '/api/state')[1]['driver_wallet']['cash_limit_blocked'])
+        self.assertEqual(self.request(self.owner, '/api/order/reassign',
+                                      {'id': self.oid, 'driver_id': self.did}),
+                         [400, {'error': server.CASH_LIMIT_MESSAGE}])
+
+        # An older client may still try to accept an outstanding offer.
+        with server.connect() as db:
+            db.execute("UPDATE orders SET driver_id=?,status='offered',offer_until=? WHERE id=?",
+                       (self.did,int(time.time())+60,self.oid))
+        self.assertEqual(self.request(self.driver, '/api/order/action',
+                                      {'id': self.oid, 'action': 'accept_offer'}),
+                         [400, {'error': server.CASH_LIMIT_MESSAGE}])
+        self.post(self.driver, '/api/order/action', {'id': active, 'action': 'delivered',
+                  'cash_collected': True, 'delivery_photo': 'data:image/png;base64,iVBORw0KGgo='})
+        self.assertEqual(self.request(self.driver, '/api/driver/offers')[1]['offers'], [])
+
+        self.post(self.owner, '/api/order/action', {'id': existing, 'action': 'settle_cash',
+                  'wallet_password': password})
+        self.assertEqual([offer['id'] for offer in self.request(self.driver, '/api/driver/offers')[1]['offers']],
+                         [self.oid])
+        self.assertFalse(self.request(self.driver, '/api/state')[1]['driver_wallet']['cash_limit_blocked'])
+        self.action(self.driver, 'accept_offer')
+        wallet = self.post(self.owner, path, {**payload, 'amount': '', 'request_id': 'cash-limit-2'})['wallet']
+        self.assertIsNone(wallet['cash_limit'])
+        self.assertEqual(wallet['cash_due'], 10)
+
     def test_auto_priced_cash_ride_waits_and_dispatches_when_driver_becomes_available(self):
         order = {
             'kind': 'ride', 'vehicle': 'موتوسيكل', 'area': server.AREAS[0],
