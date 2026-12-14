@@ -645,7 +645,7 @@ async function loadProfile(){
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
 async function resizePhoto(file,side){
-  const url=URL.createObjectURL(file);
+  const url=typeof file==='string'?file:URL.createObjectURL(file);
   try{
     const photo=new Image();
     photo.src=url;
@@ -658,11 +658,13 @@ async function resizePhoto(file,side){
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(photo,0,0,canvas.width,canvas.height);
     return canvas.toDataURL('image/jpeg',.86);
-  }finally{URL.revokeObjectURL(url)}
+  }finally{if(typeof file!=='string')URL.revokeObjectURL(url)}
 }
 const productPhoto=byId('product-photo'), productCamera=byId('product-camera');
+const takeProductPhoto=byId('take-product-photo'), nativeStoreCamera=window.WallahaStoreCamera;
 const productPreview=byId('product-preview'), productPhotoStatus=byId('product-photo-status'), saveProduct=byId('save-product');
 let newProductImage='', imageSelection=0;
+let cameraSelection=null;
 const isProductImage=image=>typeof image==='string'&&/^(?:\/banner-image\/[a-f0-9]{64}\.jpg$|\/product-photo-\d+\.jpg$|https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/.test(image);
 function previewProductImage(image){
   productPreview.hidden=true;
@@ -673,9 +675,7 @@ function previewProductImage(image){
 }
 productPreview.onload=()=>{productPreview.hidden=false};
 productPreview.onerror=()=>{productPreview.hidden=true};
-async function selectProductImage(input){
-  const file=input.files[0];
-  input.value='';
+async function selectProductImage(file){
   if(!file)return;
   const selection=++imageSelection;
   productPhotoStatus.textContent='جاري تجهيز الصورة…';
@@ -693,9 +693,39 @@ async function selectProductImage(input){
     if(selection===imageSelection)saveProduct.disabled=false;
   }
 }
-productPhoto.onchange=()=>selectProductImage(productPhoto);
-productCamera.onchange=()=>selectProductImage(productCamera);
-byId('take-product-photo').onclick=()=>productCamera.click();
+function productFileSelected(input){
+  const file=input.files[0];
+  input.value='';
+  void selectProductImage(file);
+}
+productPhoto.onchange=()=>productFileSelected(productPhoto);
+productCamera.onchange=()=>productFileSelected(productCamera);
+function finishProductCamera(result){
+  const selection=cameraSelection;
+  cameraSelection=null;
+  takeProductPhoto.disabled=false;
+  if(selection===null||selection!==imageSelection)return;
+  saveProduct.disabled=false;
+  if(typeof result==='string'&&result.startsWith('data:image/jpeg;base64,')){
+    void selectProductImage(result);
+  }else{
+    productPhotoStatus.textContent=result==='cancelled'?'':'تعذر فتح الكاميرا أو تجهيز الصورة. جرّب التصوير مرة تانية.';
+  }
+}
+if(nativeStoreCamera)nativeStoreCamera.onmessage=event=>finishProductCamera(event.data);
+takeProductPhoto.onclick=()=>{
+  if(!nativeStoreCamera){
+    if(window.WallahaNative)productPhotoStatus.textContent='حدّث تطبيق ولعه للمتاجر عشان تفتح الكاميرا مباشرة.';
+    else productCamera.click();
+    return;
+  }
+  cameraSelection=++imageSelection;
+  takeProductPhoto.disabled=true;
+  saveProduct.disabled=true;
+  productPhotoStatus.textContent='';
+  try{nativeStoreCamera.postMessage('capture')}
+  catch{finishProductCamera('error')}
+};
 byId('choose-product-photo').onclick=()=>productPhoto.click();
 photoForm.onsubmit=async event=>{
   event.preventDefault();
