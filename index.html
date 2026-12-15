@@ -2585,7 +2585,7 @@ async function updateChatUnread(order,key,result){
   if(!state||chatKey(order)!==key||!Number.isInteger(result.unread_count))return;
   const latest=result.latest_incoming, count=result.unread_count;
   const reading=document.visibilityState==='visible'&&$('trip-conversation')?.dataset.key===key;
-  if(count && latest>(chatSeenIds.get(key)||0) && !reading)playMessageTone();
+  if(count && latest>(chatSeenIds.get(key)||0) && (!reading||chatSeenIds.has(key)))playMessageTone();
   chatSeenIds.set(key,Math.max(latest,chatSeenIds.get(key)||0));
   chatUnread.set(key,{count});drawChatNotifications();
   if(count&&reading){
@@ -2598,12 +2598,45 @@ async function updateChatUnread(order,key,result){
   }
 }
 let pushBoundSession='',offerPushEnabled=false;
+let androidChatRegistrationPending = false;
+async function bindAndroidChatPush(interactive, session) {
+  if (androidChatRegistrationPending) return;
+  androidChatRegistrationPending = true;
+  const bridge = window.WallahaChatAlerts;
+  try {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(session));
+    const fingerprint = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+    if (token !== session) return;
+    const registration = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(Error('انتهت مهلة تفعيل التنبيهات. حاول مرة أخرى.')), 90000);
+      bridge.onmessage = event => { clearTimeout(timeout); resolve(event.data); };
+      bridge.postMessage(JSON.stringify({session: fingerprint, prompt: interactive}));
+    });
+    if (token !== session || registration === 'inactive') return;
+    if (registration === 'permission') throw Error('اسمح بإشعارات ولعة من إعدادات التطبيق على الموبايل.');
+    if (registration === 'unavailable') throw Error('خدمة إشعارات التطبيق غير متاحة حاليًا.');
+    const {response, data} = await fetchJsonWithTimeout('/api/chat/subscribe-android', {
+      method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + session},
+      body: registration,
+    }, 15000);
+    if (!response.ok) throw Error(data.error || 'تعذر تفعيل إشعارات التطبيق.');
+    if (interactive && token === session) alert('تم تفعيل تنبيهات رسائل الطلبات على الموبايل.');
+  } catch (error) {
+    if (interactive && token === session) alert(error.message);
+  } finally {
+    androidChatRegistrationPending = false;
+    bridge.onmessage = null;
+  }
+}
 async function bindChatPush(interactive,offersEnabled){
   if(!token||!['customer','driver'].includes(tab))return;
   const session=token;
+  if(offersEnabled===undefined&&window.WallahaChatAlerts?.postMessage){
+    return bindAndroidChatPush(interactive,session);
+  }
   try{
     if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
-      if(interactive)alert('لتنبيهات الموبايل والتطبيق مقفول، افتح walla3ha.com/'+tab+' في Chrome وسجّل بنفس الحساب وفعّل التنبيهات.');return;
+      if(interactive)alert(window.WallahaNative?'حدّث تطبيق ولعة لتفعيل تنبيهات الموبايل من داخل التطبيق.':'المتصفح الحالي لا يدعم إشعارات الموبايل. افتح ولعة في Chrome وفعّل التنبيهات.');return;
     }
     const permission=interactive&&offersEnabled!==false?await Notification.requestPermission():Notification.permission;
     if(permission!=='granted'){if(interactive)alert('اسمح بإشعارات ولعه من إعدادات المتصفح لتصلك الرسائل خارج التطبيق.');return}
@@ -3284,7 +3317,7 @@ async function login(){
   }
 }
 async function registerLegacy(){try{await api('register',{name:$('reg-name').value,phone:$('reg-phone').value,password:$('reg-pass').value});alert('تم إنشاء الحساب. سجل الدخول الآن.')}catch(e){alert(e.message)}}
-async function logout(){if(previewMode)return leavePreview();try{await api('logout',{})}catch(e){}stopLocation(false);stopBackgroundTracking();locationAccount=null;locationAttempted=false;token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;chatDrafts.clear();chatCache.clear();checkoutDraft={};checkoutFiles={};rememberedAccount='';chosenPoint=null;chosenPickup=null;merchantPoint=null;trackingOrderId=null;render();checkoutDraft={};checkoutFiles={}}
+async function logout(){if(previewMode)return leavePreview();window.WallahaChatAlerts?.postMessage('stop');try{await api('logout',{})}catch(e){}stopLocation(false);stopBackgroundTracking();locationAccount=null;locationAttempted=false;token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;chatDrafts.clear();chatCache.clear();checkoutDraft={};checkoutFiles={};rememberedAccount='';chosenPoint=null;chosenPickup=null;merchantPoint=null;trackingOrderId=null;render();checkoutDraft={};checkoutFiles={}}
 async function changePassword(){let old=$('current-pass').value, next=$('new-pass').value;if(!old||next.length<10){alert('اكتب كلمة المرور الحالية وجديدة من 10 أحرف على الأقل');return}try{await api('change-password',{current_password:old,new_password:next});alert('تم تغيير كلمة المرور وإغلاق الجلسات الأخرى')}catch(e){alert(e.message)}}
 async function saveRecoveryAnswer(){let answer=$('account-recovery-answer').value.trim();if(answer.length<3){alert('اكتب إجابة استرداد من 3 أحرف على الأقل');return}try{await api('account/recovery-answer',{current_password:$('current-pass').value,recovery_answer:answer});alert('تم حفظ إجابة استرداد الحساب')}catch(e){alert(e.message)}}
 function privacyPolicyLink(){const raw=String(state?.privacy_policy_url||'').trim();try{const url=new URL(raw);if(url.protocol!=='https:')return '<p class="muted">سياسة الخصوصية غير متاحة حاليًا.</p>';return `<a class="route-link" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">قراءة سياسة الخصوصية</a>`}catch{return '<p class="muted">سياسة الخصوصية غير متاحة حاليًا.</p>'}}

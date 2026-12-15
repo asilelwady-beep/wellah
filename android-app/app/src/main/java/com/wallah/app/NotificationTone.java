@@ -43,7 +43,7 @@ final class NotificationTone {
         player.start();
     }
 
-    private static int resource(String tone) {
+    static int resource(String tone) {
         switch (tone) {
             case "soft": return R.raw.tone_soft;
             case "bell": return R.raw.tone_bell;

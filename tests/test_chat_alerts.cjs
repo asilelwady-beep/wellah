@@ -30,5 +30,22 @@ vm.runInContext(html.slice(html.indexOf('function drawChatNotifications('),html.
   assert.equal(notification.data.body,'عرض العصير');
   handlers.notificationclick({notification:{data:notification.data.data,close(){}},waitUntil(){}});
   assert.equal(url,'https://walla3ha.com/customer?offer_product=25&offer_store=9');
+  const bridge={postMessage(raw){
+    const request=JSON.parse(raw);
+    assert.equal(request.prompt,true);
+    assert.match(request.session,/^[0-9a-f]{64}$/);
+    this.onmessage({data:JSON.stringify({registration:'native-registration',binding:'device-binding'})});
+  }};
+  const nativeContext=vm.createContext({token:'test',tab:'driver',window:{WallahaChatAlerts:bridge},
+    crypto:require('node:crypto').webcrypto,TextEncoder,setTimeout,clearTimeout,alert(text){nativeContext.notice=text;},
+    async fetchJsonWithTimeout(path, options){
+      assert.equal(path,'/api/chat/subscribe-android');
+      assert.equal(options.headers.Authorization,'Bearer test');
+      assert.equal(JSON.parse(options.body).registration,'native-registration');
+      return {response:{ok:true},data:{ok:true}};
+    }});
+  vm.runInContext(html.slice(html.indexOf('let pushBoundSession'),html.indexOf('function chatPushButton')),nativeContext);
+  await nativeContext.bindChatPush(true);
+  assert.match(nativeContext.notice,/تم تفعيل تنبيهات رسائل الطلبات/);
   console.log('Passed first unread alert, sticky and deduplicated display, visible-only reads, notification click to order.');
 })().catch(e=>{console.error(e);process.exitCode=1});

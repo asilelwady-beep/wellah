@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="order_captures" path="order-captures/" />
+    <files-path name="chat_tones" path="chat-tones/" />
 </paths>
