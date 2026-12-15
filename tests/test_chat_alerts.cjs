@@ -18,6 +18,15 @@ vm.runInContext(html.slice(html.indexOf('function drawChatNotifications('),html.
   ctx.document.visibilityState='hidden';await ctx.updateChatUnread(order,key,incoming);assert.equal(reads,0);
   ctx.document.visibilityState='visible';await ctx.updateChatUnread(order,key,incoming);
   assert.equal(reads,1);assert.ok(!elements.has('incoming-chat-toast'));
+  ctx.chatCache.set(key,[{id:16}]);
+  ctx.chatAPI=async request=>{assert.equal(request.through,16);return {unread_count:0};};
+  for(let i=0;i<2;i++)await ctx.updateChatUnread(order,key,{unread_count:1,latest_incoming:16});
+  assert.equal(tones,2);
+  const app=vm.createContext({window:{WallahaNative:{}},unlockMessageAudio(){},messageAudio:{state:'running'},playMessageTone(){tones++;}});
+  vm.runInContext(html.slice(html.indexOf('async function previewChatTone'),html.indexOf('function offerPushLabel')),app);
+  assert.match(app.chatPushButton(),/previewChatTone/);
+  await app.previewChatTone();assert.equal(tones,3);
+  app.window={};assert.match(app.chatPushButton(),/bindChatPush/);
   const handlers={};let notification,url;
   const sw=vm.createContext({self:{location:{origin:'https://walla3ha.com'},registration:{showNotification(title,data){notification={title,data};}},
     addEventListener:(k,f)=>{handlers[k]=f;}},URL,clients:{openWindow(href){url=href;}}});
