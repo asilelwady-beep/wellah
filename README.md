@@ -77,3 +77,20 @@ docker run --rm -p 127.0.0.1:8080:8080 -v wallaha_data:/data \
 ## الدومين المسجل
 
 أفاد صاحب المشروع بشراء `walla3ha.com`. اقرأ `DOMAIN_SETUP.md` لخطوات ربطه بعد اختيار استضافة مناسبة. تسجيل الاسم لا يعني أن الموقع منشور حاليًا.
+
+### Android order-chat notifications
+
+FCM handles the Android chat notification when the app is in the background. The
+web app retains its existing Web Push subscription. Register the Android apps
+`com.wallah.customer` and `com.wallah.courier` in the same Firebase project. Place
+the project's Android client configuration at `android-app/app/google-services.json`.
+For a debug build with live push, also register its package with the `.debug` suffix
+in that project. Configure the backend with `WALLAHA_FCM_SERVICE_ACCOUNT_JSON`
+as a secret for a service account allowed to send FCM messages for the project.
+
+After deploying, install the correctly signed updates. In both apps, open settings
+and use «تفعيل تنبيهات الرسائل على الموبايل» to grant Android notification permission.
+With an assigned order, send a message each way while the receiving screen is locked.
+Verify that both recipients hear the tone set for their app, and that tapping the
+notification opens the corresponding order chat. Repeat after selecting an uploaded
+tone and verify that a signed-out device receives no order-chat notification.

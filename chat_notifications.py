@@ -1,12 +1,14 @@
-"""Read receipts and opt-in Web Push delivery for messages and merchant offers."""
+"""Read receipts and opt-in Android and Web Push notifications."""
 import base64
 import importlib.util
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 import time
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 
@@ -107,6 +109,57 @@ def subscribe(db,user,authorization,subscription,offers_enabled=None,chat_enable
                            (endpoint,user['role'])).fetchone()[0])
 
 
+@lru_cache(maxsize=1)
+def firebase_credentials():
+    raw = os.getenv('WALLAHA_FCM_SERVICE_ACCOUNT_JSON')
+    if not raw:
+        return None
+    from google.oauth2 import service_account
+    return service_account.Credentials.from_service_account_info(
+        json.loads(raw), scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+
+
+def subscribe_android(db, user, session_hash, data):
+    registration = data.get('registration')
+    binding = data.get('binding')
+    if not isinstance(registration, str) or not re.fullmatch(r'[A-Za-z0-9_:-]{20,4096}', registration):
+        raise ValueError('معرّف إشعارات الجهاز غير صالح')
+    if not isinstance(binding, str) or not re.fullmatch(r'[a-f0-9-]{36}', binding):
+        raise ValueError('معرّف ربط الجهاز غير صالح')
+    if not firebase_credentials():
+        raise ValueError('خدمة إشعارات تطبيق أندرويد لم تُفعّل على الخادم بعد')
+    endpoint = 'android:' + hashlib.sha256(registration.encode()).hexdigest()
+    subscription = json.dumps({'registration': registration, 'binding': binding})
+    # A reinstall or token refresh may replace this device's registration.
+    db.execute("DELETE FROM chat_push_devices WHERE role=? AND endpoint LIKE 'android:%' AND endpoint!=? "
+               "AND json_extract(subscription,'$.binding')=?", (user['role'], endpoint, binding))
+    db.execute('DELETE FROM chat_push_devices WHERE endpoint=? AND role=? AND (user_id!=? OR session_hash!=?)',
+               (endpoint, user['role'], user['id'], session_hash))
+    db.execute("""INSERT INTO chat_push_devices(endpoint,role,user_id,session_hash,subscription,chat_enabled)
+        VALUES(?,?,?,?,?,1) ON CONFLICT(endpoint,role) DO UPDATE SET subscription=excluded.subscription,chat_enabled=1""",
+        (endpoint, user['role'], user['id'], session_hash, subscription))
+
+
+def send_android(registration, payload):
+    from google.auth.transport.requests import AuthorizedSession
+    credentials = firebase_credentials()
+    if not credentials:
+        raise RuntimeError('Android chat push is unavailable')
+    with AuthorizedSession(credentials) as session:
+        response = session.post(
+            f'https://fcm.googleapis.com/v1/projects/{credentials.project_id}/messages:send',
+            json={'message': {'token': registration, 'data': {k: str(v) for k, v in payload.items()},
+                              'android': {'priority': 'HIGH', 'ttl': '900s'}}},
+            timeout=8)
+        if response.status_code == 404 and any(
+            detail.get('errorCode') == 'UNREGISTERED'
+            for detail in response.json().get('error', {}).get('details', [])
+        ):
+            return False
+        response.raise_for_status()
+        return True
+
+
 def enqueue_offer(db,product_id,publication_id):
     db.execute("""INSERT INTO offer_push_queue(device_id,product_id,publication_id,expires)
         SELECT id,?,?,? FROM chat_push_devices WHERE role='customer' AND offers_enabled
@@ -160,32 +213,41 @@ def enqueue(db,message_id,recipient):
                (message_id,recipient))
 
 
-def deliver_next(connect,send):
+def deliver_next(connect,send,send_native=send_android):
     with connect() as db:
-        job=db.execute("""SELECT q.*, d.subscription,d.user_id,d.role,m.order_id,m.driver_id,k.scalar,
+        job=db.execute("""SELECT q.*, d.subscription,d.endpoint,d.chat_enabled,d.user_id,d.role,m.order_id,m.driver_id,k.scalar,
             o.status,o.driver_id AS assigned,o.user_id AS customer_id,c.user_id AS courier_id,s.expires,u.disabled,
-            COALESCE(r.through_id,0) AS through_id FROM chat_push_queue q JOIN chat_push_devices d ON d.id=q.device_id
-            JOIN chat_push_key k ON k.id=1 JOIN sessions s ON s.token_hash=d.session_hash JOIN users u ON u.id=d.user_id
+            COALESCE(r.through_id,0) AS through_id, t.value AS tone
+            FROM chat_push_queue q JOIN chat_push_devices d ON d.id=q.device_id
+            LEFT JOIN chat_push_key k ON k.id=1 JOIN sessions s ON s.token_hash=d.session_hash JOIN users u ON u.id=d.user_id
             JOIN order_messages m ON m.id=q.message_id JOIN orders o ON o.id=m.order_id JOIN drivers c ON c.id=m.driver_id
             LEFT JOIN chat_reads r ON r.user_id=d.user_id AND r.order_id=m.order_id AND r.driver_id=m.driver_id
+            LEFT JOIN settings t ON t.key='notification_tone_' || d.role
             WHERE q.retry_at<=? ORDER BY q.retry_at,q.message_id LIMIT 1""",(int(time.time()),)).fetchone()
     if job is None:return False
     attempts=job['attempts'];remove_device=False;retry=False
     allowed=job['user_id']==(job['customer_id'] if job['role']=='customer' else job['courier_id'])
-    if (allowed and not job['disabled'] and (not job['expires'] or job['expires']>time.time()) and
+    native=job['endpoint'].startswith('android:')
+    if (allowed and job['chat_enabled'] and not job['disabled'] and (not job['expires'] or job['expires']>time.time()) and
         job['message_id']>job['through_id'] and job['driver_id']==job['assigned'] and
         job['status'] in ('assigned','ready','picked_up','on_way','returning')):
         try:
-            send(subscription_info=json.loads(job['subscription']),data=json.dumps({'order':job['order_id'],
-                 'role':job['role'],'message':job['message_id']}),vapid_private_key=job['scalar'],
-                 vapid_claims={'sub':'https://walla3ha.com'},ttl=900,timeout=8)
+            subscription = json.loads(job['subscription'])
+            payload = {'order': job['order_id'], 'role': job['role'], 'message': job['message_id']}
+            if native:
+                payload.update(type='order-chat', binding=subscription['binding'], tone=job['tone'] or 'bell')
+                remove_device = not send_native(subscription['registration'], payload)
+            elif job['scalar'] and send:
+                send(subscription_info=subscription,data=json.dumps(payload),vapid_private_key=job['scalar'],
+                     vapid_claims={'sub':'https://walla3ha.com'},ttl=900,timeout=8)
         except Exception as error:
             status=getattr(getattr(error,'response',None),'status_code',None)
-            remove_device=status in (404,410)
+            remove_device=not native and status in (404,410)
             retry=not remove_device and attempts<6 and (not status or status==429 or status>=500)
             logging.warning('Chat push delivery failed (status %s)',status)
     with connect() as db:
-        if remove_device:db.execute('DELETE FROM chat_push_devices WHERE id=?',(job['device_id'],))
+        if remove_device:db.execute('DELETE FROM chat_push_devices WHERE id=? AND subscription=?',
+                                    (job['device_id'],job['subscription']))
         elif retry:db.execute('UPDATE chat_push_queue SET attempts=attempts+1,retry_at=? WHERE device_id=? AND message_id=?',
                               (int(time.time())+min(300,5*2**attempts),job['device_id'],job['message_id']))
         else:db.execute('DELETE FROM chat_push_queue WHERE device_id=? AND message_id=?',(job['device_id'],job['message_id']))
@@ -197,11 +259,11 @@ def start_worker(connect):
         from pywebpush import webpush
     except ImportError:
         logging.warning('Install requirements.txt to enable chat Web Push on this server')
-        return
+        webpush = None
     def work():
         while True:
             try:
-                if deliver_next(connect,webpush) or deliver_offer(connect,webpush):continue
+                if deliver_next(connect,webpush) or (webpush and deliver_offer(connect,webpush)):continue
             except Exception:
                 logging.exception('Could not process the chat notification queue')
             time.sleep(4)

@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import serialization
@@ -63,3 +63,37 @@ class ChatNotificationTests(unittest.TestCase):
         self.assertEqual(send.call_count,1)
         self.app.post(self.app.customer,'/api/logout',{})
         with server.connect() as db:self.assertEqual(db.execute('SELECT count(*) FROM chat_push_devices').fetchone()[0],0)
+
+    def test_android_push_without_web_push_routes_both_ways_with_dashboard_tone(self):
+        binding = '4a6fc7b2-c14e-4d22-b0aa-8d2b7f9f6883'
+        tokens = {role: 'registration-token-for-' + role for role in ('customer', 'driver')}
+        with patch.object(notices, 'firebase_credentials', return_value=object()):
+            for role in ('driver', 'customer'):
+                response = self.app.post(getattr(self.app, role), '/api/chat/subscribe-android',
+                                         {'registration': tokens[role], 'binding': binding})
+                self.assertEqual(response, {'ok': True})
+        with server.connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES('notification_tone_driver','bright')")
+            self.assertIsNone(db.execute('SELECT 1 FROM chat_push_key').fetchone())
+
+        send_native = Mock(return_value=True)
+        send_web = Mock()
+        self.send(self.app.customer)
+        self.assertTrue(notices.deliver_next(server.connect, send_web, send_native))
+        registration, payload = send_native.call_args.args
+        self.assertEqual(registration, tokens['driver'])
+        self.assertEqual(payload['role'], 'driver')
+        self.assertEqual(payload['tone'], 'bright')
+        self.assertEqual(payload['binding'], binding)
+        self.assertNotIn('body', payload)
+
+        self.send(self.app.driver)
+        self.assertTrue(notices.deliver_next(server.connect, send_web, send_native))
+        registration, payload = send_native.call_args.args
+        self.assertEqual(registration, tokens['customer'])
+        self.assertEqual(payload['tone'], 'bell')
+        send_web.assert_not_called()
+
+        self.send(self.app.driver)
+        self.app.post(self.app.customer, '/api/logout', {})
+        self.assertFalse(notices.deliver_next(server.connect, send_web, send_native))

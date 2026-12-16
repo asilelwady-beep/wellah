@@ -29,6 +29,8 @@ import android.widget.Toast;
 import android.os.Build;
 import android.os.SystemClock;
 import com.google.android.gms.common.api.ResolvableApiException;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationSettingsRequest;
@@ -45,6 +47,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.util.Collections;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,6 +63,9 @@ public class MainActivity extends Activity {
     private static final int NOTIFICATION_REQUEST = 45;
     private static final int CUSTOMER_LOCATION_REQUEST = 46;
     private static final int STORE_PHOTO_REQUEST = 47;
+    private static final int CHAT_NOTIFICATION_REQUEST = 48;
+    private JavaScriptReplyProxy pendingChatPermission;
+    private String pendingChatSession;
     private final Handler gpsHandler = new Handler(Looper.getMainLooper());
     private JavaScriptReplyProxy customerGpsReply;
     private LocationListener customerGpsListener;
@@ -209,9 +215,102 @@ public class MainActivity extends Activity {
                     reply.postMessage(configureStoreAlerts(message.getData()));
                 });
         }
-        pendingDestination = incomingLocation(getIntent());
+        if (ChatMessagingService.supportedRole() && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "WallahaChatAlerts", Collections.singleton("https://walla3ha.com"),
+                (view, message, origin, isMainFrame, reply) -> {
+                    if (!isMainFrame) return;
+                    configureChatAlerts(message.getData(), reply);
+                });
+        }
+        pendingDestination = incomingChat(getIntent());
+        if (pendingDestination == null) pendingDestination = incomingLocation(getIntent());
         pendingState = state;
         loadInitialPage();
+    }
+
+    private void configureChatAlerts(String message, JavaScriptReplyProxy reply) {
+        if ("stop".equals(message)) {
+            pendingChatPermission = null;
+            pendingChatSession = null;
+            android.content.SharedPreferences prefs = ChatMessagingService.preferences(this);
+            prefs.edit().clear().apply();
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                for (android.service.notification.StatusBarNotification notification : manager.getActiveNotifications()) {
+                    String tag = notification.getTag();
+                    if (tag != null && tag.startsWith("chat:")) manager.cancel(tag, notification.getId());
+                }
+            }
+            return;
+        }
+        if (!ChatMessagingService.supportedRole()) return;
+        try {
+            JSONObject request = new JSONObject(message);
+            String session = request.getString("session");
+            if (!session.matches("[a-f0-9]{64}")) return;
+            boolean prompt = request.optBoolean("prompt");
+            android.content.SharedPreferences prefs = ChatMessagingService.preferences(this);
+            if (!session.equals(prefs.getString("session", ""))) {
+                prefs.edit().clear().apply();
+                if (!prompt) {
+                    reply.postMessage("inactive");
+                    return;
+                }
+            }
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                reply.postMessage("unavailable");
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                if (!prompt || pendingChatPermission != null) {
+                    reply.postMessage("permission");
+                    return;
+                }
+                pendingChatPermission = reply;
+                pendingChatSession = session;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, CHAT_NOTIFICATION_REQUEST);
+                return;
+            }
+            chatRegistration(session, reply);
+        } catch (JSONException ignored) {
+            reply.postMessage("unavailable");
+        }
+    }
+
+    private void chatRegistration(String session, JavaScriptReplyProxy reply) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) {
+            reply.postMessage("permission");
+            return;
+        }
+        android.content.SharedPreferences prefs = ChatMessagingService.preferences(this);
+        String binding = prefs.getString("binding", UUID.randomUUID().toString());
+        prefs.edit().putString("session", session).putString("binding", binding).apply();
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (!binding.equals(prefs.getString("binding", ""))) return;
+            if (!task.isSuccessful()) {
+                reply.postMessage("unavailable");
+                return;
+            }
+            try {
+                reply.postMessage(new JSONObject().put("registration", task.getResult())
+                    .put("binding", binding).toString());
+            } catch (JSONException ignored) {
+                reply.postMessage("unavailable");
+            }
+        });
+    }
+
+    private String incomingChat(Intent intent) {
+        if (!ChatMessagingService.supportedRole() || intent == null
+            || !ChatMessagingService.OPEN_CHAT.equals(intent.getAction()) || intent.getData() == null) return null;
+        Uri data = intent.getData();
+        if (!"https".equals(data.getScheme()) || !"walla3ha.com".equals(data.getHost())) return null;
+        String order = data.getQueryParameter(ChatMessagingService.CHAT_ORDER);
+        if (order == null || !order.matches("[1-9][0-9]{0,17}")) return null;
+        return Uri.parse(BuildConfig.HOME_URL).buildUpon()
+            .appendQueryParameter(ChatMessagingService.CHAT_ORDER, order).build().toString();
     }
 
     private String configureStoreAlerts(String message) {
@@ -259,12 +358,19 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String destination = incomingLocation(intent);
+        String destination = incomingChat(intent);
+        if (destination == null) destination = incomingLocation(intent);
         if (destination != null && web != null) web.loadUrl(destination);
+    }
+
+    @Override protected void onPause() {
+        ChatMessagingService.foreground = false;
+        super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        ChatMessagingService.foreground = ChatMessagingService.supportedRole();
         if (!"customer".equals(BuildConfig.FLAVOR)) return;
         LocationManager locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         boolean locationEnabled;
@@ -374,6 +480,14 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == CHAT_NOTIFICATION_REQUEST && pendingChatPermission != null) {
+            JavaScriptReplyProxy reply = pendingChatPermission;
+            String session = pendingChatSession;
+            pendingChatPermission = null;
+            pendingChatSession = null;
+            if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) chatRegistration(session, reply);
+            else reply.postMessage("permission");
+        }
         if (requestCode == CUSTOMER_LOCATION_REQUEST) startCustomerGps();
         if (requestCode == NOTIFICATION_REQUEST) {
             notificationPermissionAsked = true;

@@ -15,6 +15,8 @@ android {
         customer {
             dimension 'role'
             applicationId 'com.wallah.customer'
+            versionCode 27
+            versionName '1.1.16'
             resValue 'string', 'app_name', 'ولعه'
             buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/customer"'
         }
@@ -35,8 +37,8 @@ android {
         driver {
             dimension 'role'
             applicationId 'com.wallah.courier'
-            versionCode 31
-            versionName '1.1.20'
+            versionCode 32
+            versionName '1.1.21'
             resValue 'string', 'app_name', 'ولعه - الطيار'
             buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/driver"'
         }
@@ -49,6 +51,28 @@ android {
     }
 }
 
+def firebaseConfig = file('google-services.json')
+if (firebaseConfig.exists()) {
+    def config = new groovy.json.JsonSlurper().parse(firebaseConfig)
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        def client = config.client.find {
+            it.client_info.android_client_info.package_name == variant.applicationId.get()
+        }
+        if (client) {
+            def firebaseResources = [
+                google_app_id: client.client_info.mobilesdk_app_id,
+                google_api_key: client.api_key.first().current_key,
+                project_id: config.project_info.project_id,
+                gcm_defaultSenderId: config.project_info.project_number,
+            ]
+            firebaseResources.each { name, value ->
+                variant.resValues.put(variant.makeResValueKey('string', name),
+                    new com.android.build.api.variant.ResValue(value.toString(), null))
+            }
+        }
+    }
+}
+
 dependencies {
     implementation 'androidx.core:core:1.15.0'
     implementation 'androidx.webkit:webkit:1.12.1'
@@ -58,4 +82,5 @@ dependencies {
     implementation 'androidx.camera:camera-lifecycle:1.4.2'
     implementation 'androidx.camera:camera-view:1.4.2'
     implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
 }

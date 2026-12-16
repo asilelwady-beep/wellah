@@ -3765,6 +3765,11 @@ class Handler(BaseHTTPRequestHandler):
                     more=len(messages)>100
                     messages=messages[:100]
                     return self.respond({'messages':messages,'next_id':messages[-1]['id'] if messages else after,'has_more':more})
+                if path == '/api/chat/subscribe-android':
+                    if user['role'] not in ('customer','driver'):
+                        return self.respond({'error':'غير مصرح'},403)
+                    chat_notifications.subscribe_android(db, user, self.session_digest(), data)
+                    return self.respond({'ok':True})
                 if path in ('/api/chat/push-key','/api/chat/subscribe'):
                     if user['role'] not in ('customer','driver'):return self.respond({'error':'غير مصرح'},403)
                     if path.endswith('push-key'):
