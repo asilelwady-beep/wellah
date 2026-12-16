@@ -2473,6 +2473,8 @@ class Handler(BaseHTTPRequestHandler):
                                 item['discount_percent']=percent
                                 item['discounted_price']=merchant_product_price(item,discounts)
                         item['sold_by_weight']=sold_by_weight(item)
+                        if item['sold_by_weight'] and item['sale_step_grams'] is None:
+                            item['stock_kg']=round(item['stock'] * weight_basis(item), 6)
                         for key in ('merchant_id','category','requires_prescription','price_pending','category_active','price_basis_weight_kg'):
                             item.pop(key)
                     return self.respond({'items':items,'revision':revision})

@@ -2665,7 +2665,19 @@ async function bindChatPush(interactive,offersEnabled){
       offerPushEnabled?'تم تفعيل إشعارات عروض المحلات.':'تم إيقاف إشعارات عروض المحلات على الجهاز.');
   }catch(e){if(interactive)alert('تعذر تفعيل تنبيهات الجهاز. '+e.message);else if(token===session)pushBoundSession=''}
 }
-function chatPushButton(){return '<button type="button" class="secondary" onclick="bindChatPush(true)">تفعيل تنبيهات الرسائل على الموبايل</button>'}
+async function previewChatTone(){
+  unlockMessageAudio();
+  try{
+    if(messageAudio?.state==='suspended')await messageAudio.resume();
+    if(messageAudio?.state==='running'){playMessageTone();return}
+  }catch{}
+  alert('تعذّر تشغيل الصوت. تأكد من إعدادات الصوت على الموبايل.');
+}
+function chatPushButton(){
+  if(window.WallahaNative&&!window.WallahaChatAlerts?.postMessage){
+    return '<button type="button" class="secondary" onclick="previewChatTone()">سماع نغمة الرسائل</button><p class="muted">تنبيهات الرسائل في الإصدار ده بتشتغل والتطبيق مفتوح.</p>';
+  }
+  return '<button type="button" class="secondary" onclick="bindChatPush(true)">تفعيل تنبيهات الرسائل على الموبايل</button>'}
 function offerPushLabel(){return offerPushEnabled?'إيقاف إشعارات عروض المحلات':'تفعيل إشعارات عروض المحلات'}
 function offerPushButton(){
   return '<button id="offer-push-setting" class="secondary" type="button" onclick="bindChatPush(true,!offerPushEnabled)">'+offerPushLabel()+'</button>';
