@@ -115,8 +115,40 @@ def firebase_credentials():
     if not raw:
         return None
     from google.oauth2 import service_account
-    return service_account.Credentials.from_service_account_info(
-        json.loads(raw), scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+    try:
+        info = json.loads(raw)
+        if (not isinstance(info, dict) or info.get('type') != 'service_account'
+            or info.get('token_uri') != 'https://oauth2.googleapis.com/token'
+            or info.get('project_id') != 'walla3ha'):
+            return None
+        return service_account.Credentials.from_service_account_info(
+            info, scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def validate_android_push():
+    if not os.getenv('WALLAHA_FCM_SERVICE_ACCOUNT_JSON'):
+        return
+    try:
+        credentials = firebase_credentials()
+        if not credentials:
+            logging.warning('FCM validation: invalid configuration')
+            return
+        from google.auth.transport.requests import AuthorizedSession
+        with AuthorizedSession(credentials) as session:
+            response = session.post(
+                'https://fcm.googleapis.com/v1/projects/walla3ha/messages:send',
+                json={'validate_only': True, 'message': {
+                    'topic': 'walla3ha-config-check', 'data': {'type': 'config-check'}}},
+                timeout=8, allow_redirects=False)
+            logging.getLogger(__name__).log(
+                logging.INFO if response.status_code == 200 else logging.WARNING,
+                'FCM validation: HTTP %s', response.status_code)
+            if response.status_code == 200:
+                print('FCM validation: passed', flush=True)
+    except Exception as exc:
+        logging.warning('FCM validation: %s', type(exc).__name__)
 
 
 def subscribe_android(db, user, session_hash, data):
@@ -260,6 +292,7 @@ def start_worker(connect):
     except ImportError:
         logging.warning('Install requirements.txt to enable chat Web Push on this server')
         webpush = None
+    threading.Thread(target=validate_android_push, name='fcm-check', daemon=True).start()
     def work():
         while True:
             try:

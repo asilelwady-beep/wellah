@@ -97,3 +97,18 @@ class ChatNotificationTests(unittest.TestCase):
         self.send(self.app.driver)
         self.app.post(self.app.customer, '/api/logout', {})
         self.assertFalse(notices.deliver_next(server.connect, send_web, send_native))
+
+
+class AndroidConfigurationTests(unittest.TestCase):
+    def test_validation_never_delivers_or_uses_a_device(self):
+        with patch.dict(notices.os.environ, {'WALLAHA_FCM_SERVICE_ACCOUNT_JSON':'configured'}), \
+             patch.object(notices, 'firebase_credentials', return_value=object()), \
+             patch('google.auth.transport.requests.AuthorizedSession') as session:
+            send = session.return_value.__enter__.return_value.post
+            send.return_value.status_code = 200
+            notices.validate_android_push()
+            send.assert_called_once()
+            request = send.call_args.kwargs['json']
+            self.assertIs(request['validate_only'], True)
+            self.assertNotIn('token', request['message'])
+            self.assertFalse(send.call_args.kwargs['allow_redirects'])
