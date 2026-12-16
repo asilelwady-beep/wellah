@@ -135,6 +135,8 @@ li { margin: .25rem 0 }
 .product-price-original { color: var(--muted); font-size: .85rem }
 .product-discount-label { color: #286044; background: #e7f4e9; border-radius: 6px; padding: .12rem .32rem; font-size: .78rem; font-weight: 700 }
 .product-status { font-size: .78rem; font-weight: 700; color: #286044; background: #e7f4e9; border-radius: 6px; padding: .14rem .32rem }
+.stock-warning { color: #833400; background: #ffebcc; border-radius: 7px; padding: .25rem .5rem; font-weight: 800 }
+.stock-warning.empty-stock { color: #991b1b; background: #fee2e2 }
 .product-status.is-hidden { color: #6c5140; background: #f3ece5 }
 .product-card .actions { margin-top: auto; justify-content: flex-start; border-top: 1px solid var(--line); padding-top: .6rem }
 .product-card .actions button { font-size: .85rem }
@@ -1114,7 +1116,7 @@ async function loadProducts(conditional=false){
     const data=await request('store/products'+query);
     if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
     productRevision=data.revision||'';
-    storeProducts=data.items;
+    storeProducts=prioritizeLowStock(data.items);
     if(!byId('offers-screen').hidden)renderOfferOptions();
     if(!byId('products-screen').hidden)renderProducts();
   }finally{productRequestsPending--}
@@ -1132,6 +1134,27 @@ function renderOfferOptions(){
   offerSelect.replaceChildren(options);
   if(previous)offerSelect.value=previous;
   if(!offerSelect.value){offerSelect.value='new';offerSelect.onchange()}
+}
+function remainingStock(product){
+  return Number(product.stock_kg ?? product.stock);
+}
+function lowStock(product){
+  const quantity=remainingStock(product);
+  return quantity>0 && quantity<=20;
+}
+function prioritizeLowStock(items){
+  const low=[], other=[];
+  for(const product of items)(lowStock(product)?low:other).push(product);
+  return low.concat(other);
+}
+function stockLabel(product){
+  const quantity=remainingStock(product);
+  const unit=product.sold_by_weight || product.sale_step_grams>0?' كجم':' قطعة';
+  const low=lowStock(product);
+  const stock=node('span',quantity<=0?'نفد المخزون':
+    (low?'قرب يخلص · باقي ':'المخزون ')+number.format(quantity)+unit);
+  stock.className=quantity<=0?'stock-warning empty-stock':low?'stock-warning':'muted';
+  return stock;
 }
 function renderProducts(append=false){
   const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
@@ -1168,9 +1191,7 @@ function renderProducts(append=false){
     }else prices.append(price);
     const status=node('span',product.active?'معروض':'مخفي');
     status.className='product-status'+(product.active?'':' is-hidden');
-    const stock=node('span',product.stock?'المخزون '+number.format(product.stock)+(perKg?' كجم':''):'نفد المخزون');
-    stock.className='muted';
-    meta.append(prices,status,stock);
+    meta.append(prices,status,stockLabel(product));
     card.append(media,node('h3',product.name),meta);
     const visibility=node('button',product.active?'إخفاء المنتج':'نشر المنتج');
     const archive=node('button','حذف المنتج');
