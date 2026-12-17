@@ -2498,7 +2498,9 @@ class Handler(BaseHTTPRequestHandler):
             if not shop: return response({'error':'حساب المتجر غير نشط'},403)
             if path.endswith('/order-alerts'):
                 db.execute('BEGIN')
-                orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
+                orders=rows(db,'''SELECT CASE WHEN o.status='medicine_review' THEN -(o.id*8+1) ELSE o.id END AS id,
+                    o.id AS order_id,o.order_number,CASE WHEN o.status='medicine_review' THEN 'روشتة جديدة للمراجعة'
+                    WHEN o.prescription_only THEN 'تمت الموافقة على الطلب للتجهيز' ELSE 'طلب جديد للتجهيز' END AS detail FROM orders o
                     JOIN merchant_order_pickups h ON h.order_id=o.id
                     WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
                     AND ((o.pharmacy_reply IS NOT NULL AND o.status='medicine_review')
@@ -2508,6 +2510,15 @@ class Handler(BaseHTTPRequestHandler):
                     AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
                         ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
                     ORDER BY o.id''',(shop['id'],))
+                orders.extend(chat_notifications.store_activity(db,shop['id']))
+                # Older Android clients wrap the display number in a fixed
+                # preparation prompt. Keep non-preparation alerts unambiguous.
+                if self.headers.get('User-Agent','').startswith('Dalvik/') and 'details' not in parse_qs(urlparse(self.path).query):
+                    for alert in orders:
+                        if alert['id']<0:
+                            number=alert['order_number'] or alert['order_id']
+                            alert['number']=number
+                            alert['order_number']=f"{number} · {alert['detail']} · الطلب ده مش"
                 return response({'orders':orders,**notification_audio_settings(db, 'merchant')})
             if path.endswith('/profile'):
                 details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
@@ -2556,6 +2567,8 @@ class Handler(BaseHTTPRequestHandler):
                 o.payment_status='confirmed' AND o.medicine_review=0 AND
                 (NOT o.prescription_only OR o.quote_accepted) AND
                 o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))"""
+            if view=='history' and parse_qs(urlparse(self.path).query).get('include_returns')==['1']:
+                historical_orders = f"({historical_orders} OR o.status='returning')"
             conditions = {'current': current_orders, 'history': historical_orders}
             condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
             orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
@@ -2596,9 +2609,11 @@ class Handler(BaseHTTPRequestHandler):
                     wallet['balance_cents']+=order['products_cents']
                 elif order['status'] in ('picked_up','on_way'):
                     wallet['pending_cents']+=order['products_cents']
-            if view == 'history':
+            if view in ('history','returns'):
                 return response({'orders':orders})
             result = {'shop':shop['name'],'orders':orders,**notification_audio_settings(db, 'merchant')}
+            if view == 'current':
+                result['activity']=chat_notifications.store_activity(db,shop['id'])
             if view != 'current':
                 result['wallet'] = wallet
             return response(result)
@@ -3276,7 +3291,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
+                    '/api/logout','/api/change-password','/api/login','/api/store/subscribe','/api/store/push-key','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet,release_wallet_offers): return
@@ -3606,6 +3621,16 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('DELETE FROM store_unavailable WHERE order_id=?',(oid,))
                     db.commit()
                     return self.respond({'ok':True})
+                if path in ('/api/store/subscribe','/api/store/push-key'):
+                    if user['role']!='merchant' or not merchant_shop(db,user['id']):
+                        return self.respond({'error':'خاص بالمتجر'},403)
+                    if path.endswith('push-key'):
+                        return self.respond({'key':chat_notifications.public_key(db)})
+                    enabled=data.get('enabled') is True
+                    chat_notifications.subscribe(db,user,self.headers['Authorization'],data.get('subscription'),
+                                                 chat_enabled=enabled,session_hash=self.session_digest())
+                    db.commit()
+                    return self.respond({'enabled':enabled})
                 if path == '/api/store/prescription-reply':
                     if user['role'] != 'merchant':
                         return self.respond({'error':'خاص بحساب الصيدلية'},403)
@@ -3641,6 +3666,7 @@ class Handler(BaseHTTPRequestHandler):
                         log(db,oid,'أرسلت الصيدلية السعر للعميل للموافقة')
                     else:
                         raise ValueError('اختر نوع الرد على الروشتة')
+                    chat_notifications.order_update(db,oid,'price' if action=='quote' else 'unavailable')
                     db.commit()
                     return self.respond({'ok':True})
                 if path=='/api/store/ready':
@@ -4698,6 +4724,10 @@ class Handler(BaseHTTPRequestHandler):
                         if catalog_order or not (kind=='products' and shop_anywhere): adjust_product_stock(db,p["id"],-stock_qty)
                         db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents,pickup_merchant_id) VALUES (?,?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents,p['merchant_id'] if shops else None))
                     log(db, oid, "أنشأ العميل الطلب")
+                    if prescription_only:
+                        chat_notifications.order_update(db,oid,'request')
+                    elif status=='new' and merchant and not shop_anywhere and not shops:
+                        chat_notifications.order_update(db,oid,'order')
                     if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
                     db.commit()
@@ -4823,6 +4853,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "confirm_payment" and o["payment_status"] == "pending" and o["proof"] and o["status"] == "payment_review":
                         db.execute("UPDATE orders SET payment_status='confirmed',status='new' WHERE id=?", (oid,))
                         log(db, oid, "أكد المسؤول وصول التحويل")
+                        if o['kind']=='products' and o['merchant_id'] and not o['shop_anywhere']:
+                            chat_notifications.order_update(db,oid,'confirmed')
                         assign(db,oid)
                     elif action == 'approve_order' and o['status']=='new' and o['payment_status']=='confirmed':
                         log(db,oid,'راجع المسؤول الطلب ووافق على توزيعه')
@@ -4846,12 +4878,16 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == 'accept_quote' and o['status']=='quote_pending':
                         db.execute("UPDATE orders SET quote_accepted=1,status=? WHERE id=?",('payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'وافق العميل على السعر')
+                        if o['pharmacy_reply'] is not None:
+                            chat_notifications.order_update(db,oid,'payment' if o['payment']=='wallet' else 'approved')
                         if o['payment']=='cash':
                             db.execute('UPDATE orders SET quote_accepted=1 WHERE id=?',(oid,))
                             assign(db,oid)
                     elif action == 'decline_quote' and o['status']=='quote_pending':
                         db.execute("UPDATE orders SET status='cancelled' WHERE id=?",(oid,))
                         log(db,oid,'رفض العميل السعر')
+                        if o['pharmacy_reply'] is not None:
+                            chat_notifications.order_update(db,oid,'declined')
                     elif action == "submit_proof" and o["status"] == "payment_review" and o["payment"] == "wallet":
                         proof = str(data.get("proof", ""))
                         if not valid_image(proof,2_500_000): raise ValueError("صورة إثبات صالحة مطلوبة")
@@ -4896,6 +4932,7 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('راجع الإدارة لترتيب إرجاع هذا الطلب')
                             db.execute("UPDATE orders SET status='returning',return_fee=0 WHERE id=?",(oid,))
                             log(db,oid,'جاري الإرجاع للمحل بدون رسوم إضافية')
+                            chat_notifications.order_update(db,oid,'returning')
                         if o['kind']=='delivery' and o['return_percent'] is not None:
                             fee=(Decimal(str(o['original_delivery_fee']))*Decimal(str(o['return_percent']))/100).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
                             db.execute("UPDATE orders SET status='returning',return_fee=?,total=ROUND(total+?,2) WHERE id=?",(float(fee),float(fee),oid))
@@ -4913,6 +4950,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET status='returned',return_photo=?,return_fee=0,commission_cents=0,driver_earning_cents=0,commission_locked=1 WHERE id=?",(photo,oid))
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         log(db,oid,'تم الإرجاع للمحل بدون تحصيل. على المتجر مراجعة حالة المنتجات قبل إعادة الكمية للمخزون.')
+                        chat_notifications.order_update(db,oid,'returned')
                     elif action=='returned' and o['kind']=='delivery' and o['status']=='returning':
                         return_photo=data.get('return_photo')
                         if not valid_image(return_photo,1_000_000): raise ValueError('صوّر الشحنة عند تسليم المرتجع للمرسل أولًا')
@@ -4986,6 +5024,8 @@ class Handler(BaseHTTPRequestHandler):
                         if reason.strip():
                             message+=" · سبب الإلغاء: "+reason.strip()
                         log(db, oid, message)
+                        if action=='customer_cancel' and o['pharmacy_reply'] is not None:
+                            chat_notifications.order_update(db,oid,'cancelled')
                         if alternate_store:
                             db.commit()
                             return self.respond({'ok':True,'merchant_category':alternate_store['category']})
