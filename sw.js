@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v130-location';
+const SHELL='wallaha-shell-v131-orders';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{
@@ -86,6 +86,14 @@ self.addEventListener('fetch',event=>{
 self.addEventListener('push',event=>{
   let data;
   try{data=event.data.json()}catch{return}
+  if(data?.type==='order-update'){
+    if(!['merchant','customer'].includes(data.role)||!Number.isSafeInteger(data.order)||data.order<=0||typeof data.body!=='string')return;
+    event.waitUntil(self.registration.showNotification('ولعه · تحديث الطلب',{
+      body:data.body,icon:'/icon-192.png',tag:'update-'+data.role+'-'+data.order,renotify:true,
+      data:{type:'order-update',role:data.role,order:data.order}
+    }));
+    return;
+  }
   if(data?.type==='merchant-offer'){
     if(!Number.isSafeInteger(data.product)||data.product<=0||!Number.isSafeInteger(data.merchant)||data.merchant<=0
         ||typeof data.title!=='string'||typeof data.shop!=='string')return;
@@ -104,6 +112,13 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   const data=event.notification.data;
+  if(data?.type==='order-update'){
+    event.notification.close();
+    const url=new URL(data.role==='merchant'?'/store':'/customer',self.location.origin);
+    url.searchParams.set('order_update',String(data.order));
+    event.waitUntil(clients.openWindow(url.href));
+    return;
+  }
   if(Number.isSafeInteger(data?.merchant)&&Number.isSafeInteger(data.product)){
     event.notification.close();
     const url=new URL('/customer',self.location.origin);
