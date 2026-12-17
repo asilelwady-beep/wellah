@@ -249,6 +249,11 @@ function clearMaps(){closeExpandedMap();for(const map of mapViews){if(map._gpsWa
 function showMyLocationOnMap(id){
   const map=mapViews.find(m=>m.getContainer().id===id);
   if(!map||!navigator.geolocation){alert('GPS غير متاح على هذا الجهاز');return}
+  if(id==='driver-map'){
+    map._focusDriver=true;
+    startLocation();
+    return;
+  }
   expandMap(map);
   if(map._gpsWatch!=null)navigator.geolocation.clearWatch(map._gpsWatch);
   let first=true;
@@ -626,14 +631,36 @@ function moveDriverBike(map,position){
   };
   map._driverMoveFrame=requestAnimationFrame(animate);
 }
-let localDriverFix = null;
-function displayDriverFix(pos, account) {
+let driverFixMessage='جارٍ تحديد موقعك بدقة…';
+let localDriverFix = null, pendingDriverJump = null;
+function preciseDriverPosition(pos) {
   const {latitude,longitude,accuracy} = pos.coords;
-  const age = Date.now() - pos.timestamp;
-  if (!(age >= 0 && age <= 15000 && accuracy > 0 && accuracy <= 100) ||
-      !validMapPoint(latitude,longitude)) return;
-  localDriverFix = {account, at:pos.timestamp, coords:[latitude,longitude]};
-  updateDriverMap();
+  const age = Date.now()-pos.timestamp;
+  return age>=0 && age<=10000 && Number.isFinite(accuracy) && accuracy>0 && accuracy<=25 &&
+    Number.isFinite(latitude) && Number.isFinite(longitude) && !!validMapPoint(latitude,longitude);
+}
+function displayDriverFix(pos, account) {
+  if(!preciseDriverPosition(pos))return false;
+  const {latitude,longitude,accuracy}=pos.coords;
+  const next={account,at:pos.timestamp,coords:[latitude,longitude],accuracy};
+  const prev=localDriverFix;
+  if(prev && prev.account===account){
+    const elapsed=(next.at-prev.at)/1000;
+    if(elapsed<=0)return false;
+    const distance=fix=>111320*Math.hypot(latitude-fix.coords[0],(longitude-fix.coords[1])*Math.cos(latitude*Math.PI/180));
+    if(elapsed<30 && distance(prev)>prev.accuracy+accuracy+elapsed*45){
+      if(!pendingDriverJump || pendingDriverJump.account!==account ||
+          next.at<=pendingDriverJump.at || next.at-pendingDriverJump.at>10000 ||
+          distance(pendingDriverJump)>50){
+        pendingDriverJump=next;
+        return false;
+      }
+    }
+  }
+  pendingDriverJump=null;
+  localDriverFix=next;
+  try{updateDriverMap()}catch(error){console.warn('Driver map unavailable',error)}
+  return true;
 }
 function updateDriverMap(){
   const map=mapViews.find(m=>m.getContainer().id==='driver-map');
@@ -657,14 +684,20 @@ function updateDriverMap(){
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
   const local=localDriverFix?.account===state.user.id && Date.now()-localDriverFix.at<30000;
-  const profile=state.driver_profile,driverPosition=local?localDriverFix.coords:profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
-  if(driverPosition){moveDriverBike(map,driverPosition);positions.push(driverPosition)}
-  else if(map._driverMarker){map.removeLayer(map._driverMarker);map._driverMarker=null}
+  const driverPosition=local?localDriverFix.coords:null;
+  if(driverPosition){
+    moveDriverBike(map,driverPosition);
+    positions.push(driverPosition);
+  }else if(map._driverMarker){
+    if(map._driverMoveFrame)cancelAnimationFrame(map._driverMoveFrame);
+    map.removeLayer(map._driverMarker);map._driverMarker=null;
+  }
   const target=current&&tripRouteTarget(current);
   if(target&&target.lat!=null&&target.lon!=null)positions.push([Number(target.lat),Number(target.lon)]);
   if(!driverGuidanceDialog?.open)requestDriverRoadRoute(map,driverPosition,target);
   const viewKey=(current?current.id+':'+current.status:chosen?chosen.id+':'+chosen.status:'empty')+':gps'+Boolean(driverPosition)+':local'+Boolean(local);
   if(map._driverViewKey!==viewKey){showMapPoints(map,positions);map._driverViewKey=viewKey}
+  if(driverPosition && map._focusDriver){map.setView(driverPosition,18);map._focusDriver=false}
 }
 
 async function initMaps(){
@@ -1091,7 +1124,7 @@ async function startDriverGuidance(orderId){
     if(!dialog.open)return;
     const o=order();if(!o){dialog.close();return}
     updateTarget(o);if(!dest)return;
-    if(!position||Date.now()-fixAt>20000){text.textContent='محتاجين موقع الطيار الحالي. شغّل GPS واسمح لولعه بالموقع.';estimate.textContent='';return}
+    if(!position||!fixAt||Date.now()-fixAt>20000){marker?.remove();marker=null;position=null;text.textContent='محتاجين موقع الطيار الحالي. شغّل GPS واسمح لولعه بالموقع.';estimate.textContent='';return}
     if(!route){getRoute();return}
     const match=guidancePosition(route,position,progress);
     if(!match||match.gap>65){
@@ -1121,11 +1154,11 @@ async function startDriverGuidance(orderId){
     const bike=L.divIcon({className:'guidance-pin',html:'🏍',iconSize:[32,32],iconAnchor:[16,16]});
     if(navigator.geolocation)watch=navigator.geolocation.watchPosition(fix=>{
       if(!dialog.open)return;
-      if(fix.coords.accuracy>100){fixAt=0;update();return}
+      if(!preciseDriverPosition(fix)||fix.timestamp<fixAt){update();return}
       fixAt=fix.timestamp;position=L.latLng(fix.coords.latitude,fix.coords.longitude);
       if(marker)marker.setLatLng(position);else marker=L.marker(position,{icon:bike}).addTo(map);
       if(following)map.setView(position,17,{animate:false});update();
-    },()=>{fixAt=0;update()},{enableHighAccuracy:true,maximumAge:3000,timeout:12000});
+    },()=>{fixAt=0;update()},{enableHighAccuracy:true,maximumAge:0,timeout:12000});
     timer=setInterval(update,1500);
   }catch{if(dialog.open)text.textContent='تعذّر فتح خريطة الملاحة. ارجع للطلب وحاول تاني.'}
 }

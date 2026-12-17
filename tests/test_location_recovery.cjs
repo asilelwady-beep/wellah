@@ -27,6 +27,15 @@ test('driver map gets the fresh fix before upload',()=>{
  assert.equal(count,0);
  ctx.displayDriverFix({coords,timestamp:Date.now()},1);
  assert.equal(count,1);
+ const now=Date.now();
+ const push=(accuracy,age,lat=29.85)=>ctx.displayDriverFix({coords:{...coords,accuracy,latitude:lat},timestamp:now-age},2);
+ assert.equal(push(100,1000),false);
+ assert.equal(push(12,11000),false);
+ assert.equal(push(25,4000),true);
+ assert.equal(push(9,5000),false);
+ assert.equal(push(8,3000,29.90),false);
+ assert.equal(push(10,2000,29.90001),true);
+ assert.equal(count,3);
 });
 test('driver can retry offline even if cache storage fails',async()=>{
  const handlers={};
