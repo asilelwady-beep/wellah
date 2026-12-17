@@ -1372,6 +1372,21 @@ function customerCatalogQuery(){
   if(state?.customer_catalog_revision)params.set('customer_catalog_revision',state.customer_catalog_revision);
   return params;
 }
+async function retryStateRead(read) {
+  try {
+    const result=await read();
+    if(result.response.status<500)return result;
+  } catch(error) {
+    if(!['TypeError','TimeoutError','AbortError','SyntaxError'].includes(error.name))throw error;
+  }
+  await new Promise(resolve=>setTimeout(resolve,800));
+  return read();
+}
+function clearSyncWarning(){
+  offline=false;
+  connectionMessage='';
+  document.querySelector('#app > .connection-status[role="status"]')?.remove();
+}
 async function fetchCustomerData(url, options={}) {
   const boot = window.wallahaCustomerBoot;
   window.wallahaCustomerBoot = null;
@@ -1379,7 +1394,7 @@ async function fetchCustomerData(url, options={}) {
     const result = await boot.request;
     if (result) return result;
   }
-  return fetchCustomerSnapshot(url, options);
+  return retryStateRead(()=>fetchCustomerSnapshot(url, options));
 }
 window.appFetchWithTimeout=fetchWithTimeout;
 function compactPublicProduct(p){return Object.fromEntries(['id','name','category','price','original_price','discount_percent','price_pending','price_basis_weight_kg','offer_pack','stock','active','merchant_id','catalog_preview','requires_prescription','image'].filter(k=>p[k]!==undefined).map(k=>[k,p[k]]))}
@@ -1601,15 +1616,17 @@ async function performRefresh(force=false){
     const early=window.wallahaAdminBoot;window.wallahaAdminBoot=null;
     const prefetched=expectedAppRole==='admin'&&!state&&early?.token===token?await early.request:null;
     const url='/api/state'+(stateParams.toString()?'?'+stateParams:'');
-    const {response:r,data:loadedState}=prefetched||(expectedAppRole==='admin'?await fetchAdminState(url,token):await (expectedAppRole==='customer'?fetchCustomerData:fetchJsonWithTimeout)(url,{headers:{Authorization:'Bearer '+token}},expectedAppRole==='customer'?15000:30000));
+    const sessionToken=token;
+    const {response:r,data:loadedState}=prefetched||(expectedAppRole==='admin'?await fetchAdminState(url,token):await (expectedAppRole==='customer'?fetchCustomerData(url,{headers:{Authorization:'Bearer '+sessionToken}}):retryStateRead(()=>fetchJsonWithTimeout(url,{headers:{Authorization:'Bearer '+sessionToken}},30000))));
     fallback?.cancel();
+    if(token!==sessionToken)return;
     if(!r.ok&&r.status!==401)throw new Error('تعذر تحميل البيانات');
     if(!r.ok){token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;cachedReadOnly=false;render();return}
     if(!force&&tab==='admin'&&window._wallahConfirmClose)return;
     clearStartupRetry();
     const previousState=cachedReadOnly?null:state;
     state=expectedAppRole==='customer'?mergeCustomerCatalog(loadedState,state):mergeAdminCatalog(loadedState,previousState);
-    connectionMessage='';
+    clearSyncWarning();
     if(expectedAppRole&&state.user.role!==expectedAppRole){appRoleError='الحساب المحفوظ ليس حساب '+({driver:'طيار',customer:'عميل',admin:'مسؤول'}[expectedAppRole])+'. سجّل الدخول بالحساب المناسب لهذا التطبيق.';token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;previewMode=false;offline=false;cachedReadOnly=false;render();return}
     appRoleError='';try{localStorage.setItem(appTokenKey,token)}catch(e){}loadCustomerAddress();offline=false;cachedReadOnly=false;cachedCatalogActive=false;tab=state.user.role;
     if(tab==='customer'){restoreCustomerUiResume();saveCustomerCatalogCache(state)}
@@ -1636,8 +1653,8 @@ async function performRefresh(force=false){
     if(tab==='customer')renderLiveCustomer();else render()
   }catch(e){
     fallback?.show();
-    offline=navigator.onLine===false;
-    connectionMessage=offline?'الإنترنت غير متاح حاليًا؛ سيحاول التطبيق التحديث تلقائيًا عند عودته.':'تعذر تحديث البيانات مؤقتًا؛ سيحاول التطبيق مرة أخرى تلقائيًا.';
+    offline=false;
+    connectionMessage='تعذر تحديث البيانات. هنحاول تاني تلقائيًا.';
     if(state&&tab==='admin'){paintAdminRefreshStatus();return}
     scheduleStartupRetry();
     if(!state&&token){showStartupLoading(connectionMessage,true);return}
@@ -3257,7 +3274,7 @@ function customerStartupFallback(authenticated) {
     previewMode = !authenticated;
     cachedReadOnly = authenticated;
     cachedCatalogActive = true;
-    offline = navigator.onLine === false;
+    offline = false;
     connectionMessage = cachedCatalogMessage;
     tab = 'customer';
     render();
@@ -3281,7 +3298,7 @@ async function browsePreview(silent=false) {
     state = customerPreviewState(current);
     cachedCatalogActive = false;
     offline = false;
-    connectionMessage = '';
+    clearSyncWarning();
     tab = 'customer';
     restoreCustomerUiResume();
     acceptSharedRideDestination();
@@ -3289,11 +3306,11 @@ async function browsePreview(silent=false) {
   } catch (e) {
     fallback?.show();
     scheduleStartupRetry();
-    offline = navigator.onLine === false;
-    connectionMessage = offline ? 'الإنترنت غير متاح حاليًا؛ البيانات المحفوظة ظاهرة، وسيحاول التطبيق التحديث تلقائيًا.' : 'تعذر تحميل أحدث البيانات مؤقتًا؛ سيحاول التطبيق مرة أخرى تلقائيًا.';
+    offline = false;
+    connectionMessage = 'تعذر تحديث المنتجات. هنحاول تاني تلقائيًا.';
     if (!state) {
       previewMode = false;
-      if (offline) connectionMessage = 'الإنترنت غير متاح حاليًا؛ سيحاول التطبيق تحميل المنتجات عند عودته.';
+
       showStartupLoading(connectionMessage, true);
       return;
     }
@@ -3479,12 +3496,17 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 let lastCatalogRefresh=Date.now();
 async function refreshCustomerPrices(){if(!state||tab!=='customer'||document.visibilityState!=='visible'||!['home','store','product'].includes(customerView)||document.activeElement?.matches('input,textarea,select'))return;lastCatalogRefresh=Date.now();await refresh()}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(startupRetryTimer&&expectedAppRole!=='customer'){clearTimeout(startupRetryTimer);startupRetryTimer=null;refresh(true)}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(startupRetryTimer){clearTimeout(startupRetryTimer);startupRetryTimer=null;refresh(true)}});
 window.addEventListener('online',()=>{if(token||['/','/customer'].includes(location.pathname))refresh(!(state&&tab==='admin')).then(recoverOrderSubmission)});
+let networkHintTimer;
 window.addEventListener('offline',()=>{
-  offline=true;connectionMessage='الاتصال بالإنترنت انقطع حاليًا؛ بياناتك المحفوظة ما زالت ظاهرة.';
-  if(state&&tab==='admin')paintAdminRefreshStatus();else if(state)render();
+  // Android may briefly report offline when switching networks. Verify with a read.
+  clearTimeout(networkHintTimer);
+  networkHintTimer=setTimeout(()=>{
+    if(document.visibilityState==='visible'&&(token||previewMode))void refresh();
+  },1200);
 });
+window.addEventListener('online',()=>clearTimeout(networkHintTimer));
 
 let merchantHoursSignature='';
 function refreshMerchantHours(){
