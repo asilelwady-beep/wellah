@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v129-driver-debt-grace';
+const SHELL='wallaha-shell-v130-location';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{
@@ -47,7 +47,28 @@ self.addEventListener('fetch',event=>{
  }).catch(()=>{}));
  event.respondWith((async()=>{
   const matchOptions={ignoreSearch:stableMapAsset||!versionedScript};
-  const cached=await (await caches.open(SHELL)).match(request,matchOptions)||await caches.match(request,matchOptions);
+  let cached;
+  const lookup=(async()=>{
+    try{return await (await caches.open(SHELL)).match(request,matchOptions)||await caches.match(request,matchOptions)}
+    catch{return null}
+  })();
+  if(request.mode==='navigate' && ['/','/driver','/driver/settings','/customer'].includes(url.pathname)){
+    const fresh=(await update)?.response;
+    if(fresh && fresh.status<500)return fresh;
+    cached=await Promise.race([lookup,new Promise(resolve=>setTimeout(resolve,1200))]);
+    if(cached)return cached;
+    // Keep recovery available when Android cleared the cache or storage failed.
+    return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>body{font:18px sans-serif;text-align:center;margin:25vh 20px}button{background:#b83800;color:white;font:inherit;border:none;border-radius:12px;padding:12px 24px}</style>
+      <h2>تعذّر الاتصال بولعة</h2><p>هنحاول تاني لما يرجع الاتصال.</p>
+      <button onclick="location.reload()">إعادة المحاولة</button>
+      <script>addEventListener('online',()=>location.reload(),{once:true});
+      try{const key='lastAutoRetry';if(Date.now()-Number(sessionStorage.getItem(key))>60000){
+      sessionStorage.setItem(key,Date.now());setTimeout(()=>location.reload(),3500)}}catch{}</script></html>`,
+      {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+  }
+  cached=await lookup;
   if(customerNavigation){
     const fresh=(await update)?.response;
     if(fresh&&fresh.status<500)return fresh;

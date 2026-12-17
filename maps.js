@@ -155,7 +155,7 @@ function getAndroidCustomerGps(bridge) {
     bridge.onmessage = event => {
       try {
         const fix = JSON.parse(event.data);
-        if (fix.error) throw new Error(messages[fix.error] || unavailable);
+        if (fix.error) throw Object.assign(new Error(messages[fix.error] || unavailable), {code: fix.error});
         if (!validMapPoint(fix.latitude, fix.longitude) ||
             !Number.isFinite(fix.accuracy) || fix.accuracy <= 0 || fix.accuracy > 15) {
           throw new Error(unavailable);
@@ -182,7 +182,39 @@ function getAndroidCustomerGps(bridge) {
 
 function getPreciseCustomerLocation() {
   const bridge = globalThis.WallahaCustomerGps;
-  if (bridge) return getAndroidCustomerGps(bridge);
+  if (bridge) {
+    if (getPreciseCustomerLocation.pending) return getPreciseCustomerLocation.pending;
+    const native = getAndroidCustomerGps(bridge);
+    if (!navigator.geolocation) return native;
+    // Give satellite GPS a head start. A fresh fused fix can also work indoors.
+    return getPreciseCustomerLocation.pending = new Promise((resolve, reject) => {
+      let done = false, started = false, cancel = () => {};
+      const finish = (err, fix) => {
+        if (done) return;
+        done = true;
+        clearTimeout(delay);
+        cancel();
+        if (err) reject(err); else resolve(fix);
+      };
+      const fallback = () => {
+        if (started || done) return;
+        started = true;
+        getBrowserLocation(stop => { cancel = stop; }).then(
+          fix => finish(null, fix), err => {
+            if (err.code === 1) finish(err);
+            else native.catch(nativeError => finish(nativeError));
+          });
+      };
+      const delay = setTimeout(fallback, 5000);
+      native.then(fix => finish(null, fix), err => {
+        if (err.code === 'permission' || err.code === 'disabled') finish(err);
+        else fallback();
+      });
+    }).finally(() => { getPreciseCustomerLocation.pending = null; });
+  }
+  return getBrowserLocation();
+}
+function getBrowserLocation(onCancel) {
   const gps = navigator.geolocation;
   const unavailable = 'تعذر تحديد موقعك. فعّل الموقع الدقيق أو حدد مكانك على الخريطة.';
   if (!gps) return Promise.reject(new Error(unavailable));
@@ -194,10 +226,11 @@ function getPreciseCustomerLocation() {
       finished = true;
       clearTimeout(timer);
       if (watch != null) gps.clearWatch(watch);
-      if (error) reject(new Error(error));
+      if (error) reject(error instanceof Error ? error : new Error(error));
       else resolve(position);
     };
     const timer = setTimeout(() => finish(unavailable), 15000);
+    onCancel?.(() => finish(unavailable));
     watch = gps.watchPosition(position => {
       const {latitude, longitude, accuracy} = position.coords;
       const age = Date.now() - position.timestamp;
@@ -206,7 +239,7 @@ function getPreciseCustomerLocation() {
         finish(null, position);
       }
     }, error => {
-      if (error.code === 1) finish(unavailable);
+      if (error.code === 1) finish(Object.assign(new Error('اسمح بالموقع الدقيق من إعدادات التطبيق ثم حاول تاني.'), {code:1}));
     }, {enableHighAccuracy: true, maximumAge: 0});
     if (finished) gps.clearWatch(watch);
   });
@@ -593,6 +626,15 @@ function moveDriverBike(map,position){
   };
   map._driverMoveFrame=requestAnimationFrame(animate);
 }
+let localDriverFix = null;
+function displayDriverFix(pos, account) {
+  const {latitude,longitude,accuracy} = pos.coords;
+  const age = Date.now() - pos.timestamp;
+  if (!(age >= 0 && age <= 15000 && accuracy > 0 && accuracy <= 100) ||
+      !validMapPoint(latitude,longitude)) return;
+  localDriverFix = {account, at:pos.timestamp, coords:[latitude,longitude]};
+  updateDriverMap();
+}
 function updateDriverMap(){
   const map=mapViews.find(m=>m.getContainer().id==='driver-map');
   if(!map||!state||tab!=='driver')return;
@@ -614,13 +656,14 @@ function updateDriverMap(){
     if(order.pickup_lat!=null)positions.push([Number(order.pickup_lat),Number(order.pickup_lon)]);
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
-  const profile=state.driver_profile,driverPosition=profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
+  const local=localDriverFix?.account===state.user.id && Date.now()-localDriverFix.at<30000;
+  const profile=state.driver_profile,driverPosition=local?localDriverFix.coords:profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
   if(driverPosition){moveDriverBike(map,driverPosition);positions.push(driverPosition)}
   else if(map._driverMarker){map.removeLayer(map._driverMarker);map._driverMarker=null}
   const target=current&&tripRouteTarget(current);
   if(target&&target.lat!=null&&target.lon!=null)positions.push([Number(target.lat),Number(target.lon)]);
   if(!driverGuidanceDialog?.open)requestDriverRoadRoute(map,driverPosition,target);
-  const viewKey=(current?current.id+':'+current.status:chosen?chosen.id+':'+chosen.status:'empty')+':gps'+Boolean(driverPosition);
+  const viewKey=(current?current.id+':'+current.status:chosen?chosen.id+':'+chosen.status:'empty')+':gps'+Boolean(driverPosition)+':local'+Boolean(local);
   if(map._driverViewKey!==viewKey){showMapPoints(map,positions);map._driverViewKey=viewKey}
 }
 
