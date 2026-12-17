@@ -1732,6 +1732,38 @@ _customer_catalog_lock = Lock()
 _customer_catalog_cache = None
 _packed_products_cache = None
 
+def customer_snapshot_images(view, mode):
+    """Encode only known image fields, without modifying the shared catalog."""
+    if mode not in ('refs', 'lite'):
+        return
+    refs = {}
+    def encode(value):
+        if not isinstance(value, str) or not value.startswith('data:image/') or len(value)<1024:
+            return value
+        if mode == 'lite':
+            return ''
+        return refs.setdefault(value, len(refs))
+
+    def encode_fields(item, fields):
+        return {**item, **{k: encode(item[k]) for k in fields if k in item}}
+
+    for key in ('products_packed', 'draft_catalog_packed'):
+        if key in view and 'image' in view[key][0]:
+            fields, items = view[key]
+            pos = fields.index('image')
+            view[key] = [fields, [row[:pos]+[encode(row[pos])]+row[pos+1:] for row in items]]
+    for key in ('merchants', 'categories', 'store_groups', 'banner_offers', 'services'):
+        if key in view:
+            view[key] = [encode_fields(item, ('image', 'product_image')) for item in view[key]]
+    for order in view.get('orders', []):
+        order['driver_photo'] = encode(order.get('driver_photo'))
+        order['items'] = [encode_fields(item, ('image',)) for item in order.get('items', [])]
+    if refs:
+        view['snapshot_images'] = list(refs)
+    if mode == 'lite':
+        view['reduced_images'] = True
+
+
 def pack_catalog_items(items):
     fields = list(dict.fromkeys(field for item in items for field in item))
     return [fields, [[item.get(field) for field in fields] for item in items]]
@@ -2466,6 +2498,7 @@ class Handler(BaseHTTPRequestHandler):
                 items = value.pop(key, None)
                 if items is not None:
                     value[key + '_packed'] = pack_catalog_items(items)
+            customer_snapshot_images(value, getattr(self, '_snapshot_images', ''))
         data = json.dumps(value, ensure_ascii=False, separators=(',', ':') if packed else None).encode()
         compressed = len(data) > 2048 and 'gzip' in self.headers.get('Accept-Encoding', '').lower()
         if compressed: data = gzip.compress(data, compresslevel=3)
@@ -2878,6 +2911,7 @@ class Handler(BaseHTTPRequestHandler):
                 params=parse_qs(urlparse(self.path).query)
                 if params.get('customer_catalog',[''])[0]=='compact':
                     self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
+                    self._snapshot_images = params.get('images',[''])[0]
                     db.execute('BEGIN')
                     return self.respond({**customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog),
                         'banner_offers':published_banner_offers(db),'areas':AREAS,
@@ -3081,6 +3115,7 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE i.driver_id=? ORDER BY a.id DESC LIMIT 100""",(profile['id'],))
             if compact_customer:
                 self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
+                self._snapshot_images = params.get('images',[''])[0]
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog))
             if user['role']=='customer':
