@@ -26,7 +26,7 @@ const context = vm.createContext({
   options:(values,selected)=>values.map(v=>`<option ${v===selected?'selected':''}>${v}</option>`).join(''),
   render(){},
 });
-for (const name of ['adminProductItems','adminProductRows']) vm.runInContext(definition(index,name),context);
+for (const name of ['normalizeSearch','searchMatcher','adminProductItems','adminProductRows']) vm.runInContext(definition(index,name),context);
 for (const name of ['adminNeedsProducts','openAdminPage','openAdminCategoryProducts','changeAdminProductCategory','toggleAdminProductTrash','adminProductStudio','archivedAdminProductRows','adminCatalogCards']) vm.runInContext(definition(features,name),context);
 (async()=>{
   await context.openAdminCategoryProducts('خضار');

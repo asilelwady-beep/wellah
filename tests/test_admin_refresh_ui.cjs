@@ -7,6 +7,17 @@ const tick=()=>new Promise(r=>setImmediate(r));
  const first=context.refresh();const a=context.refresh(true),b=context.refresh(true);assert.equal(a,b);
  assert.equal(context.calls.length,1);context.pending.shift()();await tick();assert.equal(context.calls.length,2);
  context.pending.shift()();await Promise.all([first,a,b]);assert.equal(context.calls.length,2);
+ const loadedCatalog={admin_products_loaded:true,admin_catalog_revision:'abc'};
+ function params(previous,needs){
+   const query=new URLSearchParams();
+   context.setAdminCatalogParams(query,previous,needs);
+   return query.toString();
+ }
+ assert.equal(params(null,false),'admin_catalog=summary');
+ assert.equal(params(loadedCatalog,false),'admin_catalog=summary');
+ assert.equal(params(loadedCatalog,true),'admin_catalog_revision=abc');
+ assert.equal(params({admin_products_loaded:false},true),'');
+ assert.match(html,/adminNeedsProducts\(\).*stateParams.get\('admin_catalog'\)==='summary'.*void refresh\(true\)/);
  const previous={user:{id:1},products:[{id:2}],draft_catalog:[],categories:[],merchants:[],archived_products:[]};
  const merged=context.mergeAdminCatalog({user:{id:1,role:'admin'},admin_catalog_unchanged:true},previous);
  assert.equal(merged.products,previous.products);

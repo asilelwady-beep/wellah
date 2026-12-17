@@ -71,8 +71,22 @@ class CombinedPickupTests(unittest.TestCase):
         app.post(app.driver,'/api/order/action',dict(scan,qr=qr_codes[0]))
         self.assertEqual(app.post(app.driver,'/api/order/action',dict(scan,qr=qr_codes[1]))['status'],'on_way')
         app.post(app.driver,'/api/order/action',delivery)
+        for uid, path in ((app.owner,'/api/state?admin_catalog=summary'),
+                          (app.customer,'/api/state?customer_catalog=compact'),
+                          (app.driver,'/api/state?driver_view=history')):
+            code, snapshot = app.request(uid, path)
+            self.assertEqual(code, 200)
+            order = next(row for row in snapshot['orders'] if row['id']==oid)
+            self.assertEqual((order['order_number'],order['status'],order['total'],order['delivery_fee']),
+                             (saved['order_number'],'delivered',55,15))
+            if uid==app.owner:
+                stats = next(d for d in snapshot['daily_stats']['drivers'] if d['id']==app.did)
+                self.assertEqual((stats['delivered_today'],stats['amount_today']), (1,55))
         for user in (f.store_user,f.other_user):
             data = app.request(user,'/api/store/orders')[1]
+            store_order = data['orders'][0]
+            self.assertEqual((store_order['order_number'],store_order['status'],store_order['products_cents']),
+                             (saved['order_number'],'delivered',2000))
             self.assertTrue(data['orders'][0]['picked_up_at'])
             self.assertEqual(data['wallet']['balance_cents'],2000)
 
