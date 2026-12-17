@@ -849,7 +849,7 @@ byId('sound').onclick=async()=>{
 async function request(path,data){
   const version=sessionVersion;
   const controller=data?null:new AbortController();
-  const timeout=controller?setTimeout(()=>controller.abort(),8000):null;
+  const timeout=controller?setTimeout(()=>controller.abort(),path==='store/orders?view=current'?15000:8000):null;
   let response,result;
   try{
     response=await fetch('/api/'+path,{
