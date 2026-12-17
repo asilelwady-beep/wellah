@@ -94,7 +94,8 @@ li { margin: .25rem 0 }
 #shop-info { margin-top: .35rem; overflow-wrap: anywhere }
 #photo-form input { max-width: 100% }
 #order-heading { margin: .3rem 0 .7rem }
-#history-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-block: .75rem }
+#history-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; margin-block: .75rem }
+#history-filters button {padding: .65rem .12rem; min-width:0; font-size:clamp(.76rem,3.5vw,1rem)}
 #history-filters button[aria-pressed="true"] { background: var(--orange-light); color: var(--orange-dark); border-color: currentColor }
 #orders article p, #history-screen article p { margin-block: .24rem }
 .order-items { list-style: none; padding: 0 }
@@ -216,8 +217,10 @@ li { margin: .25rem 0 }
 <div id="history-filters" role="group" aria-label="حالة الطلبات السابقة">
 <button type="button" class="secondary" data-history="delivered" aria-controls="delivered-orders" aria-pressed="true">المسلّمة <span></span></button>
 <button type="button" class="secondary" data-history="cancelled" aria-controls="cancelled-orders" aria-pressed="false">الملغية <span></span></button>
+<button type="button" class="secondary" data-history="returns" aria-controls="returned-orders" aria-pressed="false">المرتجعات <span></span></button>
 </div>
 <section id="delivered-orders" aria-label="الطلبات المسلّمة"></section>
+<section id="returned-orders" aria-label="المرتجعات" hidden></section>
 <section id="cancelled-orders" aria-label="الطلبات الملغية وغير المسلّمة" hidden></section>
 </section>
 <section id="offers-screen" hidden>
@@ -735,7 +738,7 @@ photoForm.onsubmit=async event=>{
 const number=new Intl.NumberFormat('ar-EG');
 const money=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
 const dateTime=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
-const cancelledStatuses=new Set(['cancelled','returned','delivery_failed']);
+const cancelledStatuses=new Set(['cancelled','delivery_failed']);
 const statusLabels={medicine_review:'روشتة جديدة للمراجعة',quote_pending:'بانتظار موافقة العميل على السعر',
   payment_review:'بانتظار تأكيد دفع العميل',new:'طلب جديد للتجهيز',awaiting_driver:'بانتظار الطيار',offered:'جاري تعيين الطيار',
   assigned:'الطيار في الطريق للمحل',ready:'جاهز للاستلام',picked_up:'استلم الطيار الطلب',
@@ -747,16 +750,42 @@ const backgroundAlertButton=byId('background-alerts');
 const storeAlertPreference='wallaha-store-background-alerts';
 let heardOrders=null, storeAudio=null, storeTone='clear', editingProduct=null;
 let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)==='enabled';
-let nativeAlertsRunning=false, nativeAlertsPending=false;
+let nativeAlertsRunning=false, nativeAlertsPending=false, permissionRequested=false;
 let storeChimesPerAlert=4, storeChimeIntervalMs=2000;
 let remainingStoreChimes=0, storeChimeTimer=null;
-backgroundAlertButton.hidden=!nativeStoreAlerts;
+const webStoreAlerts=!nativeStoreAlerts&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+backgroundAlertButton.hidden=!nativeStoreAlerts&&!webStoreAlerts;
+if(webStoreAlerts)backgroundAlertsEnabled=localStorage.getItem(storeAlertPreference)==='enabled'&&Notification.permission==='granted';
+async function toggleStorePush(){
+  const version=sessionVersion,enabled=!backgroundAlertsEnabled;
+  backgroundAlertButton.disabled=true;
+  try{
+    if(enabled&&await Notification.requestPermission()!=='granted')throw Error('اسمح بالإشعارات من إعدادات المتصفح.');
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(version!==sessionVersion)return;
+    if(!sub&&enabled){
+      const {key}=await request('store/push-key',{});
+      const raw=atob(key.replace(/-/g,'+').replace(/_/g,'/'));
+      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,c=>c.charCodeAt(0))});
+    }
+    if(version!==sessionVersion)return;
+    if(sub)await request('store/subscribe',{subscription:sub.toJSON(),enabled});
+    if(version!==sessionVersion)return;
+    backgroundAlertsEnabled=enabled;
+    localStorage.setItem(storeAlertPreference,enabled?'enabled':'disabled');
+    updateBackgroundAlertButton();
+    message(enabled?'تم تفعيل تنبيهات الطلبات والروشتات والمرتجعات.':'تم إيقاف تنبيهات الخلفية.');
+  }catch(e){message(e.message)}
+  finally{backgroundAlertButton.disabled=false}
+}
 function updateBackgroundAlertButton(){
   backgroundAlertButton.textContent=backgroundAlertsEnabled?'إيقاف إشعارات الخلفية':'تفعيل إشعارات الخلفية';
 }
 function syncNativeStoreAlerts(prompt=false){
   if(!nativeStoreAlerts||!backgroundAlertsEnabled||nativeAlertsRunning||nativeAlertsPending
      ||!savedSession||!heardOrders||document.hidden||sessionState!=='signed-in')return;
+  permissionRequested=prompt;
   nativeAlertsPending=true;
   nativeStoreAlerts.postMessage(JSON.stringify({token:savedSession,baseline:[...heardOrders],prompt}));
 }
@@ -764,13 +793,22 @@ if(nativeStoreAlerts)nativeStoreAlerts.onmessage=event=>{
   nativeAlertsPending=false;
   nativeAlertsRunning=event.data==='started'&&backgroundAlertsEnabled&&sessionState==='signed-in';
   if(event.data==='permission'){
+    backgroundAlertsEnabled=false;localStorage.setItem(storeAlertPreference,'disabled');updateBackgroundAlertButton();
+    window.addEventListener('focus',()=>{
+      if(sessionState==='signed-in'&&!backgroundAlertsEnabled&&localStorage.getItem(storeAlertPreference)==='disabled'&&permissionRequested){
+        permissionRequested=false;
+        backgroundAlertsEnabled=true;localStorage.setItem(storeAlertPreference,'enabled');updateBackgroundAlertButton();
+        syncNativeStoreAlerts(false);
+      }
+    },{once:true});
     message('اسمح بإشعارات ولعه للمتاجر من إعدادات الموبايل عشان التنبيه يوصلك في الخلفية.');
   }else if(nativeAlertsRunning){
-    stopStoreChimes();
+    permissionRequested=false;stopStoreChimes();
     message('');
   }
 };
 backgroundAlertButton.onclick=()=>{
+  if(webStoreAlerts)return toggleStorePush();
   if(!savedSession){message('سجّل الدخول مرة تانية لتفعيل إشعارات الخلفية.');return;}
   backgroundAlertsEnabled=!backgroundAlertsEnabled;
   localStorage.setItem(storeAlertPreference,backgroundAlertsEnabled?'enabled':'disabled');
@@ -878,12 +916,14 @@ function clearSession(){
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
+  permissionRequested=false;
   if(nativeStoreAlerts)nativeStoreAlerts.postMessage('stop');
+  if(webStoreAlerts){backgroundAlertsEnabled=false;localStorage.removeItem(storeAlertPreference);updateBackgroundAlertButton()}
   nativeAlertsRunning=nativeAlertsPending=false;
   byId('new-store-order-alert').hidden=true;
   stopStoreChimes();
   storeTone='clear';
-  heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();
+  heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();byId('returned-orders').replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
   for(const id of ['history-status','wallet-status','balance','pending'])byId(id).textContent='';
   orderViewSnapshots.clear();orderViewLoads.clear();
@@ -920,6 +960,8 @@ function orderCard(order){
     node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
     node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
     node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
+  if(['returning','returned'].includes(order.status)&&order.delivery_failure_reason)
+    card.append(node('p','سبب الإرجاع '+order.delivery_failure_reason));
   if(order.can_view_prescription)card.append(prescriptionPhoto(order));
   if(order.pharmacy_reply){
     const reply=node('p','رد الصيدلية: '+order.pharmacy_reply);
@@ -1035,7 +1077,7 @@ async function loadOrderView(view){
   orderViewLoads.set(view,session);
   if(!orderViewSnapshots.has(view))status.textContent='جاري التحميل…';
   try{
-    const data=await request('store/orders?view='+view);
+    const data=await request('store/orders?view='+view+(view==='history'?'&include_returns=1':''));
     if(session!==sessionVersion||signingOut)return;
     status.textContent='';
     const next=JSON.stringify(data);
@@ -1046,6 +1088,9 @@ async function loadOrderView(view){
     }else{
       const delivered=data.orders.filter(order=>order.status==='delivered');
       const cancelled=data.orders.filter(order=>cancelledStatuses.has(order.status));
+      const returns=data.orders.filter(o=>o.status==='returning'||o.status==='returned');
+      renderOrderList(byId('returned-orders'),returns,'مفيش مرتجعات لحد دلوقتي.');
+      historyButtons[2].querySelector('span').textContent='('+returns.length+')';
       renderOrderList(deliveredOrders,delivered,'مفيش طلبات مسلّمة.');
       renderOrderList(cancelledOrders,cancelled,'مفيش طلبات ملغية أو غير مسلّمة.');
       historyButtons[0].querySelector('span').textContent='('+delivered.length+')';
@@ -1068,26 +1113,42 @@ async function refresh(force=false){
     storeTone=storeToneKeys.has(data.notification_tone)||/^custom-[0-9a-f]{64}$/.test(data.notification_tone)?data.notification_tone:'clear';
     storeChimesPerAlert=data.notification_repeat?.count??4;
     storeChimeIntervalMs=(data.notification_repeat?.interval_seconds??2)*1000;
-    const ready=data.orders.filter(order=>order.can_prepare);
+    const ready=data.orders.filter(o=>o.can_prepare||o.can_reply_prescription).map(o=>({
+      id:o.can_reply_prescription?-(o.id*8+1):o.id,order_number:o.order_number||o.id,
+      detail:o.can_reply_prescription?'روشتة جديدة للمراجعة':o.pharmacy_reply!=null?'تمت الموافقة على الطلب للتجهيز':'طلب جديد للتجهيز'
+    })).concat(data.activity||[]);
     const newOrders=heardOrders?ready.filter(order=>!heardOrders.has(order.id)):[];
     const alert=byId('new-store-order-alert');
     if(newOrders.length){
+      alert.dataset.notice=String(newOrders[0].id);
       alert.textContent=newOrders.length===1
-        ?'وصلك طلب جديد رقم '+(newOrders[0].order_number||newOrders[0].id)
-        :'وصلك '+newOrders.length+' طلبات جديدة';
+        ?newOrders[0].detail+' · طلب رقم '+(newOrders[0].order_number||newOrders[0].order_id)
+        :'وصلك '+newOrders.length+' تنبيهات للطلبات';
       alert.hidden=false;
       if(!nativeAlertsRunning)queueStoreChimes();
-    }else if(!ready.length){
+    }else if(!ready.length||!ready.some(o=>String(o.id)===alert.dataset.notice)){
       alert.hidden=true;
     }
-    heardOrders ||= new Set();
-    for(const order of ready)heardOrders.add(order.id);
+    heardOrders=new Set(ready.map(order=>order.id));
     render(data,force);
     const opening=sessionState==='checking';
     if(opening)message('');
     sessionState='signed-in';
     login.hidden=true;dashboard.hidden=false;
     syncNativeStoreAlerts();
+    if(opening){
+      const link=new URL(location.href),oid=Number(link.searchParams.get('order_update'));
+      if(oid){
+        link.searchParams.delete('order_update');history.replaceState(history.state,'',link);
+        const event=(data.activity||[]).find(a=>a.order_id===oid);
+        if(event){
+          alert.textContent=event.detail+' · طلب رقم '+(event.order_number||oid);alert.hidden=false;
+          if(['declined','cancelled','returning','returned'].includes(event.kind)){
+            showScreen('history');showHistory(['returning','returned'].includes(event.kind)?'returns':'cancelled')
+          }
+        }
+      }
+    }
     if(opening)loadProfile().catch(error=>message(error.message));
   }catch(error){
     if(sessionVersion!==session||signingOut)return;
