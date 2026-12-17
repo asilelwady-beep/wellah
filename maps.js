@@ -1,5 +1,5 @@
 const tripRouteCache=new Map();
-function tripRouteTarget(o){if(o.status==='returning')return {lat:o.pickup_lat,lon:o.pickup_lon,label:'مكان المرسل'};return ['assigned','ready'].includes(o.status)?(o.shop_anywhere?null:{lat:o.pickup_lat,lon:o.pickup_lon,label:'مكان الاستلام'}):['picked_up','on_way'].includes(o.status)?{lat:o.latitude,lon:o.longitude,label:'عنوان العميل'}:null}
+function tripRouteTarget(o){if(o.status==='returning')return {lat:o.pickup_lat,lon:o.pickup_lon,label:o.kind==='products'?'مكان المحل':'مكان المرسل'};return ['assigned','ready'].includes(o.status)?(o.shop_anywhere?null:{lat:o.pickup_lat,lon:o.pickup_lon,label:'مكان الاستلام'}):['picked_up','on_way'].includes(o.status)?{lat:o.latitude,lon:o.longitude,label:'عنوان العميل'}:null}
 function drawTripRoute(map,o){
  const info=document.getElementById('trip-route-info'),target=tripRouteTarget(o);
  if(info)info.textContent=target?'اضغط الاتجاهات إلى '+target.label+' لفتح الملاحة من موقعك الحالي.':o.shop_anywhere&&['assigned','ready'].includes(o.status)?'اختار سوبر ماركت قريب، راجع صور المنتجات، ثم أكد شراءها.':'تابع حالة الطلب على الخريطة.';
@@ -686,7 +686,11 @@ function updateDriverMap(){
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
   const profile=state.driver_profile;
-  const fresh=!profile?.location_at || Date.now()-Date.parse(profile.location_at)<120000;
+  const age=Date.now()-Date.parse(profile?.location_at);
+  // Older responses omit location_at. Only use them right after a local fix.
+  const fresh=profile?.location_at===undefined
+    ? typeof lastLocation==='number' && Date.now()-lastLocation<15000
+    : age>=-60000 && age<120000;
   const driverPosition=fresh&&profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
   if(driverPosition){
     moveDriverBike(map,driverPosition);positions.push(driverPosition);

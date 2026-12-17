@@ -925,6 +925,7 @@ def driver_sample_quality(previous, sample, clock):
     # Legacy background clients send only coordinates. Do not let those
     # overwrite a fresh measured position from Android or the foreground.
     recent = False
+    age = float('inf')
     if previous['location_at']:
         try:
             age = clock - datetime.fromisoformat(previous['location_at']).timestamp()
@@ -932,13 +933,13 @@ def driver_sample_quality(previous, sample, clock):
         except (TypeError, ValueError, OverflowError):
             pass
     if 'accuracy_m' not in sample and 'fix_ms' not in sample:
-        return None if recent and previous['gps_accuracy'] is not None else (None, None)
+        return None if previous['gps_accuracy'] is not None and -5 <= age < 300 else (None, None)
     accuracy = float(sample.get('accuracy_m') or 0)
     measured = float(sample.get('fix_ms') or 0)
     if not (0 < accuracy <= 150 and -60 <= clock - measured/1000 <= 60):
         return None
     if recent and previous['gps_accuracy'] is not None:
-        if measured < previous['gps_measured_ms'] or accuracy > max(50, previous['gps_accuracy']*2):
+        if measured <= (previous['gps_measured_ms'] or 0) or accuracy > max(50, previous['gps_accuracy']*2):
             return None
     return accuracy, measured
 
@@ -1317,6 +1318,11 @@ def create_store_account(db, merchant_id, name, username, password):
         raise ValueError('اسم المستخدم مستخدم بالفعل. اختر اسمًا مختلفًا.')
     user_id=create_user(db,name,'merchant:'+username,'merchant',password,username)
     db.execute('INSERT INTO merchant_accounts VALUES (?,?)',(merchant_id,user_id))
+
+
+def cash_store_returns_enabled():
+    # Keep the existing failure-only flow until the payout policy is approved.
+    return os.environ.get('WALLAHA_CASH_STORE_RETURNS') == 'zero_payout'
 
 
 def store_pickup_qr(order_id, secret):
@@ -2296,7 +2302,41 @@ def catalog_photo_bytes(path):
     return None
 
 
+APP_PAGES = ('/', '/customer', '/driver', '/driver/settings', '/admin', '/store')
+
+
+@lru_cache(maxsize=6)
+def page_tag(path):
+    return 'W/"' + hashlib.sha256(app_document(path)).hexdigest() + '"'
+
+
 class Handler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        path = urlparse(self.path).path
+        if path not in APP_PAGES:
+            return self.send_error(405)
+        self.serve_page(path)
+
+    def serve_page(self, path):
+        # Only the public shell is reusable. User-specific JSON remains no-store.
+        tag = page_tag(path)
+        tags = [v.strip() for v in self.headers.get('If-None-Match', '').split(',')]
+        unchanged = tag in tags or '*' in tags
+        self.send_response(304 if unchanged else 200)
+        self.send_header('ETag', tag)
+        self.send_header('Cache-Control', 'private, no-cache, must-revalidate')
+        self.send_header('Vary', 'Accept-Encoding')
+        if not unchanged:
+            compressed = 'gzip' in self.headers.get('Accept-Encoding', '').lower()
+            data = compressed_app_document(path) if compressed else app_document(path)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            if compressed:
+                self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        if not unchanged and self.command != 'HEAD':
+            self.wfile.write(data)
+
     def end_headers(self):
         # Apply browser protections to JSON, HTML, and static responses alike.
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -2776,19 +2816,8 @@ class Handler(BaseHTTPRequestHandler):
                     'products': customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 ORDER BY rowid'),
                 })
-        if path in ('/', '/customer', '/driver', '/driver/settings', '/admin', '/store'):
-            data = app_document(path)
-            compressed = len(data)>2048 and 'gzip' in self.headers.get('Accept-Encoding','').lower()
-            if compressed: data=compressed_app_document(path)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Vary", "Accept-Encoding")
-            if compressed: self.send_header("Content-Encoding", "gzip")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
+        if path in APP_PAGES:
+            return self.serve_page(path)
         if path.startswith('/manifest/') and path.endswith('.json'):
             role=path.split('/')[-1][:-5]
             if role not in ('customer','driver','admin'): return self.respond({'error':'غير موجود'},404)
@@ -2919,6 +2948,10 @@ class Handler(BaseHTTPRequestHandler):
                 if user['role']=='driver' and o['status']=='offered':
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
                     continue
+                if user['role']=='driver' and o['kind']=='products' and o['status']=='on_way':
+                    o['can_return_to_store']=bool(cash_store_returns_enabled() and o['payment']=='cash' and not o['cash_collected'] and o['merchant_id']
+                        and not o['shop_anywhere'] and not o['prescription_only'] and dispatch_point(o['pickup_lat'],o['pickup_lon'])
+                        and db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=? AND verified_driver_id=?',(o['id'],o['driver_id'])).fetchone())
                 if o['id'] in stop_groups:
                     o['pickup_stops']=stop_groups[o['id']]
                     if user['role']=='driver' and o['status'] in ('assigned','ready'):
@@ -4787,18 +4820,36 @@ class Handler(BaseHTTPRequestHandler):
                             if not isinstance(reason,str) or not 1<=len(reason.strip())<=240:
                                 raise ValueError('اختار سبب عدم الاستلام أو اكتبه في 240 حرف أو أقل')
                             reason=reason.strip()
-                            if reason==o['delivery_failure_reason']:
+                            if reason==o['delivery_failure_reason'] and not data.get('return_to_store'):
                                 return self.respond({'ok':True})
                             db.execute('UPDATE orders SET delivery_failure_reason=? WHERE id=?',(reason,oid))
                             log(db,oid,'تعذّر التسليم · سبب عدم الاستلام: '+reason)
+                        if o['kind']=='products' and data.get('return_to_store') is True:
+                            if not cash_store_returns_enabled():
+                                raise ValueError('راجع الإدارة لترتيب إرجاع هذا الطلب')
+                            verified=db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=? AND verified_driver_id=?',
+                                                (oid,o['driver_id'])).fetchone()
+                            if not verified or o['payment']!='cash' or o['cash_collected'] or not o['merchant_id'] or o['shop_anywhere'] or o['prescription_only'] or not dispatch_point(o['pickup_lat'],o['pickup_lon']):
+                                raise ValueError('راجع الإدارة لترتيب إرجاع هذا الطلب')
+                            db.execute("UPDATE orders SET status='returning',return_fee=0 WHERE id=?",(oid,))
+                            log(db,oid,'جاري الإرجاع للمحل بدون رسوم إضافية')
                         if o['kind']=='delivery' and o['return_percent'] is not None:
                             fee=(Decimal(str(o['original_delivery_fee']))*Decimal(str(o['return_percent']))/100).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
                             db.execute("UPDATE orders SET status='returning',return_fee=?,total=ROUND(total+?,2) WHERE id=?",(float(fee),float(fee),oid))
                             log(db,oid,f'جاري الإرجاع للمرسل · رسوم الرجوع {fee} جنيه')
                     elif action=='delivery_failed' and o['status'] in ('returning','returned') and o['delivery_failure_reason'] and o['delivery_failure_reason']==data.get('reason'):
                         return self.respond({'ok':True})
-                    elif action=='returned' and o['kind']=='delivery' and o['status']=='returned' and o['return_photo']:
+                    elif action=='returned' and o['kind'] in ('delivery','products') and o['status']=='returned' and o['return_photo']:
                         return self.respond({'ok':True})
+                    elif action=='returned' and o['kind']=='products' and o['status']=='returning':
+                        photo=data.get('return_photo')
+                        if not valid_image(photo,1_000_000) or photo==o['pickup_photo']:
+                            raise ValueError('صوّر تسليم المرتجع للمحل بصورة جديدة')
+                        if data.get('cash_collected') or o['cash_collected'] or o['payment']!='cash':
+                            raise ValueError('راجع الإدارة لتسوية التحصيل')
+                        db.execute("UPDATE orders SET status='returned',return_photo=?,return_fee=0,commission_cents=0,driver_earning_cents=0,commission_locked=1 WHERE id=?",(photo,oid))
+                        db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
+                        log(db,oid,'تم الإرجاع للمحل بدون تحصيل. على المتجر مراجعة حالة المنتجات قبل إعادة الكمية للمخزون.')
                     elif action=='returned' and o['kind']=='delivery' and o['status']=='returning':
                         return_photo=data.get('return_photo')
                         if not valid_image(return_photo,1_000_000): raise ValueError('صوّر الشحنة عند تسليم المرتجع للمرسل أولًا')
@@ -4920,6 +4971,7 @@ class Handler(BaseHTTPRequestHandler):
                     d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                     available=db.execute('SELECT available FROM drivers WHERE id=?',(d['id'],)).fetchone() if d else None
                     if not available or not available['available']: return self.respond({'error':'المندوب غير متاح'},403)
+                    if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
                     previous=db.execute('SELECT gps_accuracy,gps_measured_ms,location_at FROM drivers WHERE id=?',(d['id'],)).fetchone()
                     quality=driver_sample_quality(previous,data,time.time())
                     if quality is None: return self.respond({'ok':True,'location_saved':False})

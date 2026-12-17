@@ -21,3 +21,16 @@ class DriverFixTests(unittest.TestCase):
         self.assertEqual(driver_sample_quality(last, dict(accuracy_m=65, fix_ms=clock*1000), clock),
                          (65, clock*1000))
         self.assertIsNone(driver_sample_quality(last, dict(accuracy_m=2000, fix_ms=clock*1000), clock))
+
+    def test_unmeasured_fix_does_not_displace_dispatchable_position(self):
+        from datetime import datetime, timezone
+        clock = time.time()
+        previous = dict(location_at=datetime.fromtimestamp(clock-125,timezone.utc).isoformat(),
+                        gps_accuracy=9,gps_measured_ms=(clock-125)*1000)
+        self.assertIsNone(driver_sample_quality(previous,{},clock))
+        self.assertEqual(driver_sample_quality(previous,{},clock+200),(None,None))
+
+    def test_replay_cannot_refresh_the_age_of_a_measurement(self):
+        clock=time.time()
+        last=dict(location_at=now(),gps_accuracy=8,gps_measured_ms=clock*1000)
+        self.assertIsNone(driver_sample_quality(last,dict(accuracy_m=8,fix_ms=clock*1000),clock))

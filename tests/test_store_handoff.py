@@ -510,6 +510,39 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(app.request(app.driver, '/api/order/action', scan)[0], 400)
         app.post(app.driver, '/api/order/action', {**scan, 'qr': new_qr})
 
+    @patch.dict('os.environ', {'WALLAHA_CASH_STORE_RETURNS':'zero_payout'})
+    def test_verified_cash_store_return_without_collection(self):
+        app=self.app
+        app.post(self.store_user,'/api/store/ready',{'id':app.oid})
+        app.action(app.driver,'accept_offer')
+        qr=app.request(self.store_user,'/api/store/orders')[1]['orders'][0]['pickup_qr']
+        route='/api/order/action'
+        photo='data:image/png;base64,iVBORw0KGgo='
+        app.post(app.driver,route,dict(id=app.oid,action='store_qr_pickup',qr=qr,pickup_photo=photo))
+        order=app.request(app.driver,'/api/state')[1]['orders'][0]
+        self.assertTrue(order['can_return_to_store'])
+        failure=dict(id=app.oid,action='delivery_failed',reason='رفض العميل',return_to_store=True)
+        with patch.dict('os.environ', {'WALLAHA_CASH_STORE_RETURNS':''}):
+            self.assertFalse(app.request(app.driver,'/api/state')[1]['orders'][0]['can_return_to_store'])
+            self.assertEqual(app.request(app.driver,route,failure)[0],400)
+            self.assertEqual(app.request(app.driver,'/api/state')[1]['orders'][0]['status'],'on_way')
+        self.assertEqual(app.request(app.customer,route,failure)[0],403)
+        app.post(app.driver,route,failure)
+        app.post(app.driver,route,failure)
+        self.assertEqual(app.request(self.store_user,'/api/store/orders')[1]['orders'][0]['status'],'returning')
+        proof=dict(id=app.oid,action='returned',return_photo=photo)
+        self.assertEqual(app.request(app.driver,route,proof)[0],400)
+        proof['return_photo']='data:image/png;base64,iVBORw0KGgoA'
+        self.assertEqual(app.request(app.driver,route,dict(proof,cash_collected=True))[0],400)
+        for _ in range(2):
+            app.post(app.driver,route,proof)
+        with server.connect() as db:
+            row=db.execute('SELECT status,return_fee,cash_collected,total FROM orders WHERE id=?',(app.oid,)).fetchone()
+            self.assertEqual(tuple(row),('returned',0,0,order['total']))
+            self.assertEqual(server.driver_wallet(db,app.did)['cash_due'],0)
+            self.assertEqual(server.store_wallet(db,self.store)['pending_cents'],0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM events WHERE order_id=? AND action LIKE 'تم الإرجاع للمحل%'",(app.oid,)).fetchone()[0],1)
+
     def test_store_wallet_follows_pickup_and_delivery_once(self):
         app = self.app
         route = '/api/store/orders'
