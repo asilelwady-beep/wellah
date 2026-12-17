@@ -37,6 +37,25 @@ test('driver map gets the fresh fix before upload',()=>{
  assert.equal(push(10,2000,29.90001),true);
  assert.equal(count,3);
 });
+test('weak driver signal shows an area, then a precise fix replaces it',()=>{
+ const map={getContainer:()=>({id:'driver-map'}),_driverOverlay:{clearLayers(){}},
+   fitBounds(){this.focused=true},removeLayer(){this.removed=true}};
+ const ctx=vm.createContext({state:{user:{id:1},orders:[]},mapViews:[map],tab:'driver',
+   driverGuidanceDialog:null,requestDriverRoadRoute(m,pos){m.origin=pos},showMapPoints(){},
+   moveDriverBike(m,pos){m.bike=pos},L:{circle:(coords,options)=>({addTo(){return this},getBounds(){return coords},radius:options.radius})}});
+ vm.runInContext(maps.slice(maps.indexOf('function validMapPoint'),maps.indexOf('function parseMapCoordinates'))+
+   maps.slice(maps.indexOf('let localDriverFix'),maps.indexOf('async function initMaps')),ctx);
+ const fix=(accuracy,age=0)=>({coords:{latitude:29.85,longitude:31.27,accuracy},timestamp:Date.now()-age});
+ assert.equal(ctx.previewDriverArea(fix(1700,31000),1),false);
+ assert.equal(ctx.previewDriverArea(fix(1700),1),true);
+ assert.equal(map._driverArea.radius,1700);
+ assert.equal(map.focused,true);
+ assert.equal(map.origin,null);
+ assert.equal(ctx.displayDriverFix(fix(12),1),true);
+ assert.equal(map._driverArea,null);
+ assert.equal(map.bike[0],29.85);
+ assert.equal(ctx.previewDriverArea(fix(95),1),false);
+});
 test('driver can retry offline even if cache storage fails',async()=>{
  const handlers={};
  const ctx=vm.createContext({URL,Response,Request,AbortController,setTimeout,clearTimeout,
