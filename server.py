@@ -3,6 +3,7 @@
 import json
 import logging
 import gzip
+from bisect import bisect_left
 import zlib
 import base64
 import io
@@ -1786,6 +1787,55 @@ def pack_catalog_items(items):
 
 
 
+def refresh_catalog_stock(db, key, version):
+    """Copy only modified rows when visible items have changed stock only.
+    Both lists are ordered by descending product ID. Never mutate in-flight responses.
+    """
+    cached = _customer_catalog_cache
+    if not cached or cached[0][0] != key[0] or version <= cached[2]:
+        return None
+    since = cached[2]
+    if db.execute('SELECT reload_version FROM customer_live_state WHERE id=1').fetchone()[0] > since:
+        return None
+    ids = [r[0] for r in db.execute(
+        'SELECT product_id FROM customer_product_changes WHERE version>? ORDER BY version LIMIT 201', (since,))]
+    if not ids or len(ids) > 200:
+        return None
+    updates = customer_products(db, ids)
+    if len(updates) != len(ids):
+        return None
+    previous = cached[1]['products']
+    changed = []
+    for item in updates:
+        pos = bisect_left(previous, -item['id'], key=lambda p: -p['id'])
+        if pos == len(previous) or dict(previous[pos], stock=item['stock']) != item:
+            return None
+        changed.append((pos, item))
+    products = previous.copy()
+    for pos, item in changed:
+        products[pos] = item
+    return dict(cached[1], products=products), updates
+
+
+def refresh_packed_stock(previous_key, updates):
+    if not _packed_products_cache or _packed_products_cache[0] != previous_key:
+        return None
+    previous = _packed_products_cache[1]
+    fields, original = previous['products_packed']
+    if 'id' not in fields or 'stock' not in fields:
+        return None
+    index = fields.index('id')
+    packed = original.copy()
+    for item in updates:
+        if health_catalog_item(item):
+            continue
+        pos = bisect_left(original, -item['id'], key=lambda row: -row[index])
+        if pos == len(original) or original[pos][index] != item['id']:
+            return None
+        packed[pos] = [item.get(field) for field in fields]
+    return dict(previous, products_packed=[fields, packed])
+
+
 def customer_catalog_state(db, known_revision='', *, packed=False):
     revision=db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
     result={'customer_catalog_revision':revision,'customer_catalog_unchanged':revision==known_revision,'customer_live_revision':db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()['version']}
@@ -1794,7 +1844,16 @@ def customer_catalog_state(db, known_revision='', *, packed=False):
     key = (DB, revision)
     with _customer_catalog_lock:
         if _customer_catalog_cache is None or _customer_catalog_cache[0] != key:
-            _customer_catalog_cache = (key, load_customer_catalog(db))
+            version = result['customer_live_revision']
+            incremental = refresh_catalog_stock(db, key, version)
+            if incremental is None:
+                catalog = load_customer_catalog(db)
+            else:
+                catalog, updates = incremental
+                updated = refresh_packed_stock(_customer_catalog_cache[0], updates)
+                if updated is not None:
+                    _packed_products_cache = (key, updated)
+            _customer_catalog_cache = (key, catalog, version)
         result.update(_customer_catalog_cache[1])
         if packed:
             # Only shared public products. Account, prices of orders and banners
@@ -5188,6 +5247,10 @@ class WallahaHTTPServer(ThreadingHTTPServer):
             return
         # Limit competing SQLite readers on heavily polled endpoints.
         gate = self._store_readers if path in ('/api/store/orders', '/api/store/order-alerts') else nullcontext()
+        # SQLite allows one writer. Queue checkouts before opening a transaction
+        # so competing orders cannot repeatedly win BEGIN IMMEDIATE over a waiter.
+        if path == '/api/order':
+            gate = self._order_writer
         with gate, self.checkout() as db:
             yield db
 
@@ -5218,6 +5281,7 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
 
     def __init__(self, address, handler):
+        self._order_writer = Lock()
         self._store_readers = BoundedSemaphore(1)
         self._connections = LifoQueue()
         self._request_slots = BoundedSemaphore(8)

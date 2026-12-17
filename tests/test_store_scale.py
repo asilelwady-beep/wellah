@@ -60,3 +60,23 @@ class StoreScaleTests(unittest.TestCase):
                     db.execute('INSERT INTO transient VALUES(2)')
                     raise ValueError()
             self.assertTrue(http._connections.empty())
+
+    def test_order_writes_queue_and_release_after_error(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        started, entered = Event(), Event()
+        with patch.object(server,'DB',':memory:'), server.WallahaHTTPServer(('127.0.0.1',0),server.Handler) as http:
+            def next_order():
+                started.set()
+                with http.request_db('/api/order'):
+                    entered.set()
+            with ThreadPoolExecutor(1) as pool:
+                with self.assertRaises(ValueError):
+                    with http.request_db('/api/order'):
+                        pending = pool.submit(next_order)
+                        self.assertTrue(started.wait(2))
+                        with http.request_db('/api/driver/offers'):
+                            self.assertFalse(entered.wait(.05))
+                        raise ValueError('rollback')
+                pending.result(timeout=2)
+                self.assertTrue(entered.is_set())

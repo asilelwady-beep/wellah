@@ -8,6 +8,36 @@ class CustomerLiveSyncTests(unittest.TestCase):
         with server.connect() as db:
             self.mid=db.execute("INSERT INTO merchants(name,category,area,address,lat,lon) VALUES('Live Store','سوبر ماركت','A','Street',30,31)").lastrowid
             self.pid=db.execute("INSERT INTO products(name,category,price,stock,active,merchant_id,catalog_preview) VALUES('Live Product','سوبر ماركت',20,10,1,?,1)",(self.mid,)).lastrowid
+    def test_incremental_stock_preserves_previous_responses_and_rechecks_visibility(self):
+        import gzip
+        import json
+        from unittest.mock import patch
+
+        def stock(data):
+            fields, products = data['products_packed']
+            return next((row[fields.index('stock')] for row in products
+                         if row[fields.index('id')] == self.pid), None)
+
+        with server.connect() as db:
+            first = server.customer_catalog_state(db, packed=True)
+            self.assertEqual(stock(first), 10)
+            server.gzip_catalog_response(first)
+            db.execute('UPDATE products SET stock=9 WHERE id=?', (self.pid,))
+            with patch.object(server, 'load_customer_catalog', side_effect=AssertionError('full reload')):
+                second = server.customer_catalog_state(db, packed=True)
+                self.assertEqual(stock(second), 9)
+                self.assertEqual(stock(first), 10)
+                self.assertEqual(stock(json.loads(gzip.decompress(server.gzip_catalog_response(second)))), 9)
+                full = server.customer_catalog_state(db)
+                self.assertEqual(next(p['stock'] for p in full['products'] if p['id']==self.pid), 9)
+            db.execute('UPDATE products SET stock=0 WHERE id=?', (self.pid,))
+            self.assertIsNone(stock(server.customer_catalog_state(db, packed=True)))
+            db.execute('UPDATE products SET stock=7,price=31 WHERE id=?', (self.pid,))
+            self.assertEqual(stock(server.customer_catalog_state(db, packed=True)), 7)
+            db.execute('UPDATE merchants SET active=0 WHERE id=?', (self.mid,))
+            db.execute('UPDATE products SET stock=6 WHERE id=?', (self.pid,))
+            self.assertIsNone(stock(server.customer_catalog_state(db, packed=True)))
+
     def get(self,path):
         code,data=self.app.request(self.app.customer,path);self.assertEqual(code,200);return data
     def test_saved_price_and_banner_arrive_as_small_delta(self):
