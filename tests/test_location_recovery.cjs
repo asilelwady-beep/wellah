@@ -17,44 +17,23 @@ test('indoor fallback ignores stale fixes and releases the watch', async()=>{
  assert.equal(cleared,9);
  bridge.onmessage({data:'{"error":"timeout"}'});
 });
-test('driver map gets the fresh fix before upload',()=>{
- let count=0;
- const ctx=vm.createContext({updateDriverMap(){count++}});
- vm.runInContext(maps.slice(maps.indexOf('function validMapPoint'),maps.indexOf('function parseMapCoordinates'))+
- maps.slice(maps.indexOf('let localDriverFix'),maps.indexOf('function updateDriverMap')),ctx);
- const coords={latitude:29.85,longitude:31.27,accuracy:12};
- ctx.displayDriverFix({coords,timestamp:Date.now()-70000},1);
- assert.equal(count,0);
- ctx.displayDriverFix({coords,timestamp:Date.now()},1);
- assert.equal(count,1);
- const now=Date.now();
- const push=(accuracy,age,lat=29.85)=>ctx.displayDriverFix({coords:{...coords,accuracy,latitude:lat},timestamp:now-age},2);
- assert.equal(push(100,1000),false);
- assert.equal(push(12,11000),false);
- assert.equal(push(25,4000),true);
- assert.equal(push(9,5000),false);
- assert.equal(push(8,3000,29.90),false);
- assert.equal(push(10,2000,29.90001),true);
- assert.equal(count,3);
-});
-test('weak driver signal shows an area, then a precise fix replaces it',()=>{
- const map={getContainer:()=>({id:'driver-map'}),_driverOverlay:{clearLayers(){}},
-   fitBounds(){this.focused=true},removeLayer(){this.removed=true}};
- const ctx=vm.createContext({state:{user:{id:1},orders:[]},mapViews:[map],tab:'driver',
-   driverGuidanceDialog:null,requestDriverRoadRoute(m,pos){m.origin=pos},showMapPoints(){},
-   moveDriverBike(m,pos){m.bike=pos},L:{circle:(coords,options)=>({addTo(){return this},getBounds(){return coords},radius:options.radius})}});
- vm.runInContext(maps.slice(maps.indexOf('function validMapPoint'),maps.indexOf('function parseMapCoordinates'))+
-   maps.slice(maps.indexOf('let localDriverFix'),maps.indexOf('async function initMaps')),ctx);
- const fix=(accuracy,age=0)=>({coords:{latitude:29.85,longitude:31.27,accuracy},timestamp:Date.now()-age});
- assert.equal(ctx.previewDriverArea(fix(1700,31000),1),false);
- assert.equal(ctx.previewDriverArea(fix(1700),1),true);
- assert.equal(map._driverArea.radius,1700);
- assert.equal(map.focused,true);
- assert.equal(map.origin,null);
- assert.equal(ctx.displayDriverFix(fix(12),1),true);
- assert.equal(map._driverArea,null);
- assert.equal(map.bike[0],29.85);
- assert.equal(ctx.previewDriverArea(fix(95),1),false);
+test('driver reports a location even if accuracy is worse than 25 metres and renders the profile',async()=>{
+ const html=fs.readFileSync('index.html','utf8');
+ let send,body,bike;
+ const map={getContainer:()=>({id:'driver-map'}),_driverOverlay:{clearLayers(){}}};
+ const ctx=vm.createContext({state:{user:{id:1},orders:[],driver_profile:{}},tab:'driver',
+   mapViews:[map],driverGuidanceDialog:null,requestDriverRoadRoute(){},showMapPoints(){},
+   moveDriverBike(m,pos){bike=pos},document:{visibilityState:'visible'},$:()=>null,
+   navigator:{geolocation:{watchPosition(cb){send=cb;return 2}}},
+   api:async(name,payload)=>{assert.equal(name,'location');body=payload}});
+ vm.runInContext(html.slice(html.indexOf('let locationWatch='),html.indexOf('let backgroundTrackingToken=')),ctx);
+ vm.runInContext(maps.slice(maps.indexOf('function updateDriverMap'),maps.indexOf('async function initMaps')),ctx);
+ ctx.startLocation();
+ await send({coords:{latitude:29.85,longitude:31.27,accuracy:65},timestamp:Date.now()});
+ assert.equal(body.accuracy_m,65);
+ ctx.state.driver_profile={lat:body.lat,lon:body.lon};
+ ctx.updateDriverMap();
+ assert.deepEqual([...bike],[29.85,31.27]);
 });
 test('driver can retry offline even if cache storage fails',async()=>{
  const handlers={};
