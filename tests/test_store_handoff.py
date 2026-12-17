@@ -510,6 +510,7 @@ class StoreHandoffTest(unittest.TestCase):
         self.assertEqual(app.request(app.driver, '/api/order/action', scan)[0], 400)
         app.post(app.driver, '/api/order/action', {**scan, 'qr': new_qr})
 
+    @patch.dict('os.environ', {'WALLAHA_CASH_STORE_RETURNS':'zero_payout'})
     def test_verified_cash_store_return_without_collection(self):
         app=self.app
         app.post(self.store_user,'/api/store/ready',{'id':app.oid})
@@ -521,6 +522,10 @@ class StoreHandoffTest(unittest.TestCase):
         order=app.request(app.driver,'/api/state')[1]['orders'][0]
         self.assertTrue(order['can_return_to_store'])
         failure=dict(id=app.oid,action='delivery_failed',reason='رفض العميل',return_to_store=True)
+        with patch.dict('os.environ', {'WALLAHA_CASH_STORE_RETURNS':''}):
+            self.assertFalse(app.request(app.driver,'/api/state')[1]['orders'][0]['can_return_to_store'])
+            self.assertEqual(app.request(app.driver,route,failure)[0],400)
+            self.assertEqual(app.request(app.driver,'/api/state')[1]['orders'][0]['status'],'on_way')
         self.assertEqual(app.request(app.customer,route,failure)[0],403)
         app.post(app.driver,route,failure)
         app.post(app.driver,route,failure)

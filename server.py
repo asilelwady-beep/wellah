@@ -1320,6 +1320,11 @@ def create_store_account(db, merchant_id, name, username, password):
     db.execute('INSERT INTO merchant_accounts VALUES (?,?)',(merchant_id,user_id))
 
 
+def cash_store_returns_enabled():
+    # Keep the existing failure-only flow until the payout policy is approved.
+    return os.environ.get('WALLAHA_CASH_STORE_RETURNS') == 'zero_payout'
+
+
 def store_pickup_qr(order_id, secret):
     return f'walla3ha:pickup:{order_id}:{secret}'
 
@@ -2944,7 +2949,7 @@ class Handler(BaseHTTPRequestHandler):
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
                     continue
                 if user['role']=='driver' and o['kind']=='products' and o['status']=='on_way':
-                    o['can_return_to_store']=bool(o['payment']=='cash' and not o['cash_collected'] and o['merchant_id']
+                    o['can_return_to_store']=bool(cash_store_returns_enabled() and o['payment']=='cash' and not o['cash_collected'] and o['merchant_id']
                         and not o['shop_anywhere'] and not o['prescription_only'] and dispatch_point(o['pickup_lat'],o['pickup_lon'])
                         and db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=? AND verified_driver_id=?',(o['id'],o['driver_id'])).fetchone())
                 if o['id'] in stop_groups:
@@ -4820,6 +4825,8 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('UPDATE orders SET delivery_failure_reason=? WHERE id=?',(reason,oid))
                             log(db,oid,'تعذّر التسليم · سبب عدم الاستلام: '+reason)
                         if o['kind']=='products' and data.get('return_to_store') is True:
+                            if not cash_store_returns_enabled():
+                                raise ValueError('راجع الإدارة لترتيب إرجاع هذا الطلب')
                             verified=db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=? AND verified_driver_id=?',
                                                 (oid,o['driver_id'])).fetchone()
                             if not verified or o['payment']!='cash' or o['cash_collected'] or not o['merchant_id'] or o['shop_anywhere'] or o['prescription_only'] or not dispatch_point(o['pickup_lat'],o['pickup_lon']):
