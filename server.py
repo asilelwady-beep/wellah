@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from itertools import groupby
 import chat_notifications
@@ -1453,29 +1453,36 @@ def assign(db, oid):
         return
     merchant = db.execute('SELECT area,lat,lon FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone() if o['merchant_id'] else None
     # Area labels and featured status must not override distance from pickup.
-    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
-        EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
-        AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
-            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
-        AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
-        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))""",
-        (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))).fetchall()
-    if o['kind']=='ride':
-        candidates=[d for d in candidates if d['vehicle_type']==o['vehicle']]
-    candidates=[d for d in candidates if dispatch_driver_has_fresh_gps(d)]
     origin=dispatch_origin(o,merchant)
     if origin is None:
         db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=? AND (status<>'awaiting_driver' OR driver_id IS NOT NULL OR offer_until IS NOT NULL)",(oid,))
         if o['status']!='awaiting_driver': log(db,oid,'بانتظار تحديد موقع الاستلام لتوزيع الطلب')
         return
-    def distance(d):
-        if d['lat'] is None or d['lon'] is None: return float('inf')
-        a,b=map(math.radians,(origin[0],d['lat']))
-        da=math.radians(d['lat']-origin[0]);dl=math.radians(d['lon']-origin[1])
-        return 6371*2*math.asin(min(1,math.sqrt(math.sin(da/2)**2+math.cos(a)*math.cos(b)*math.sin(dl/2)**2)))
-    # Check limits in dispatch priority order and stop at the first eligible driver.
-    candidates.sort(key=lambda x:(x['declined'],distance(x),x['id']))
-    d=next((candidate for candidate in candidates if not wallet_dispatch_message(db,candidate)), None)
+    query = """SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
+        EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
+        AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
+            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+        AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
+        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
+    params = (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
+    if o['kind']=='ride':
+        query += ' AND d.vehicle_type=?'
+        params += (o['vehicle'],)
+    if db.execute("SELECT sqlite_compileoption_used('ENABLE_MATH_FUNCTIONS')").fetchone()[0]:
+        # The haversine term is monotonic in great-circle distance. Stream
+        # nearest first so only the candidates we need cross into Python.
+        query += """ ORDER BY declined,
+            pow(sin(radians(d.lat-?)/2),2) +
+            cos(radians(?))*cos(radians(d.lat))*pow(sin(radians(d.lon-?)/2),2), d.id"""
+        candidates = db.execute(query, params + (origin[0], origin[0], origin[1]))
+    else:
+        point = dict(lat=origin[0],lon=origin[1])
+        candidates = sorted((row for row in db.execute(query,params) if dispatch_point(row['lat'],row['lon'])),
+                            key=lambda row:(row['declined'],pickup_distance_km(point,row),row['id']))
+    d=next((row for row in candidates if dispatch_driver_has_fresh_gps(row)
+            and not wallet_dispatch_message(db,row)), None)
+    if isinstance(candidates, sqlite3.Cursor):
+        candidates.close()
     if d:
         if not o['commission_locked']:
             percent,share,net=order_commission_split(db,o,d['vehicle_type'])
@@ -5045,7 +5052,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class WallahaHTTPServer(ThreadingHTTPServer):
-    request_queue_size = 1024
+    request_queue_size = 4096
 
     @contextmanager
     def request_db(self, path):
@@ -5076,6 +5083,7 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
     def server_close(self):
         super().server_close()
+        self._workers.shutdown(wait=True)
         while True:
             try:
                 self._connections.get_nowait().close()
@@ -5084,16 +5092,17 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
 
     def __init__(self, address, handler):
-        self._store_readers = BoundedSemaphore(2)
+        self._store_readers = BoundedSemaphore(1)
         self._connections = LifoQueue()
         self._request_slots = BoundedSemaphore(8)
+        self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="http")
         super().__init__(address, handler)
 
     def process_request(self, request, client_address):
         self._request_slots.acquire()
         try:
             request.settimeout(15)
-            super().process_request(request, client_address)
+            self._workers.submit(self.process_request_thread, request, client_address)
         except BaseException:
             self._request_slots.release()
             raise
