@@ -497,6 +497,9 @@ def init():
         if 'discount_cents' not in {r['name'] for r in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0')
         db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES ('featured_min_order','35'),('customer_tier_threshold','0'),('customer_tier_percent','0'),('customer_tier_scope','shipping'),('welcome_shipping_percent','0'),('welcome_shipping_orders','0')")
+        for field in ('gps_accuracy','gps_measured_ms'):
+            if field not in {x['name'] for x in db.execute('PRAGMA table_info(drivers)')}:
+                db.execute(f'ALTER TABLE drivers ADD COLUMN {field} REAL')
         if 'break_until' not in {x['name'] for x in db.execute('PRAGMA table_info(drivers)')}:
             db.execute('ALTER TABLE drivers ADD COLUMN break_until INTEGER NOT NULL DEFAULT 0')
         if 'photo' not in {x['name'] for x in db.execute('PRAGMA table_info(drivers)')}:
@@ -916,6 +919,28 @@ def owner_trip_alerts(db):
         c.distance_m,c.accuracy_m,c.reviewed FROM cancelled_trip_checks c JOIN drivers d ON d.id=c.driver_id
         WHERE c.seen IS NOT NULL AND c.since>=? ORDER BY c.reviewed,c.seen DESC LIMIT 100""",
         (time.time()-TRIP_CHECK_RETENTION,))
+
+
+def driver_sample_quality(previous, sample, clock):
+    # Legacy background clients send only coordinates. Do not let those
+    # overwrite a fresh measured position from Android or the foreground.
+    recent = False
+    if previous['location_at']:
+        try:
+            age = clock - datetime.fromisoformat(previous['location_at']).timestamp()
+            recent = -5 <= age < 90
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if 'accuracy_m' not in sample and 'fix_ms' not in sample:
+        return None if recent and previous['gps_accuracy'] is not None else (None, None)
+    accuracy = float(sample.get('accuracy_m') or 0)
+    measured = float(sample.get('fix_ms') or 0)
+    if not (0 < accuracy <= 150 and -60 <= clock - measured/1000 <= 60):
+        return None
+    if recent and previous['gps_accuracy'] is not None:
+        if measured < previous['gps_measured_ms'] or accuracy > max(50, previous['gps_accuracy']*2):
+            return None
+    return accuracy, measured
 
 
 def record_driver_distance(db, driver_id, lat, lon):
@@ -2936,7 +2961,7 @@ class Handler(BaseHTTPRequestHandler):
                         if key.startswith('commission_'): o.pop(key)
                     if user['role']=='customer':
                         o.pop('driver_earning_cents',None);o.pop('driver_earning_paid',None)
-            profile=db.execute('SELECT id,name,phone,photo,area,vehicle_type,available,break_until,lat,lon,location_at,identity_blocked_shift FROM drivers WHERE user_id=?',(user['id'],)).fetchone() if user['role']=='driver' else None
+            profile=db.execute('SELECT id,name,phone,photo,area,vehicle_type,available,break_until,lat,lon,location_at,gps_accuracy,identity_blocked_shift FROM drivers WHERE user_id=?',(user['id'],)).fetchone() if user['role']=='driver' else None
             wallets={str(d['id']):driver_wallet(db,d['id']) for d in db.execute('SELECT id FROM drivers')} if user['role']=='admin' and unlocked(self,db) else {}
             view={**feature_state(db,user),"draft_catalog":apply_customer_product_prices(db,preview_catalog(db)) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name") if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else customer_merchants(db) if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else customer_products(db) if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
             if profile:
@@ -4895,9 +4920,12 @@ class Handler(BaseHTTPRequestHandler):
                     d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                     available=db.execute('SELECT available FROM drivers WHERE id=?',(d['id'],)).fetchone() if d else None
                     if not available or not available['available']: return self.respond({'error':'المندوب غير متاح'},403)
+                    previous=db.execute('SELECT gps_accuracy,gps_measured_ms,location_at FROM drivers WHERE id=?',(d['id'],)).fetchone()
+                    quality=driver_sample_quality(previous,data,time.time())
+                    if quality is None: return self.respond({'ok':True,'location_saved':False})
                     check_cancelled_trip_location(db,d['id'],lat,lon,data)
                     record_driver_distance(db,d['id'],lat,lon)
-                    db.execute('UPDATE drivers SET lat=?,lon=?,location_at=? WHERE id=?',(lat,lon,now(),d['id']))
+                    db.execute('UPDATE drivers SET lat=?,lon=?,location_at=?,gps_accuracy=?,gps_measured_ms=? WHERE id=?',(lat,lon,now(),*quality,d['id']))
                     refresh_offers(db)
                 else: return self.respond({"error": "غير موجود"}, 404)
             self.respond({"ok": True})

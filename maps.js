@@ -246,7 +246,45 @@ function getBrowserLocation(onCancel) {
 }
 
 function clearMaps(){closeExpandedMap();for(const map of mapViews){if(map._gpsWatch!=null)navigator.geolocation?.clearWatch(map._gpsWatch);map._driverRouteController?.abort();if(map._driverMoveFrame)cancelAnimationFrame(map._driverMoveFrame);map.remove()}mapViews=[]}
+function driverGpsFeedback(text){
+  const label=document.getElementById('gps-feedback');
+  if(label)label.textContent=text;
+}
+let driverGpsBusy=false;
+async function locateDriverNow(){
+  if(driverGpsBusy||tab!=='driver'||!state)return;
+  const account=state.user.id;
+  driverGpsBusy=true;
+  driverGpsFeedback('جارٍ تحديد موقعك بدقة…');
+  try{
+    const bridge=globalThis.WallahaDriverGps;
+    const fix=bridge?await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('تعذّر التقاط إشارة GPS. جرّب في مكان مفتوح.')),30000);
+      bridge.onmessage=event=>{
+        clearTimeout(timer);
+        try{
+          const data=JSON.parse(event.data);
+          if(data.error)throw Error(data.error==='permission'?'فعّل الموقع الدقيق من أذونات تطبيق الطيار.':data.error==='disabled'?'شغّل الموقع في الموبايل.':'إشارة GPS ضعيفة. جرّب في مكان مفتوح.');
+          resolve({coords:data,timestamp:Date.now()});
+        }catch(e){reject(e)}
+      };
+      try{bridge.postMessage('locate')}catch(e){clearTimeout(timer);reject(e)}
+    }).finally(()=>{bridge.onmessage=null}):await getBrowserLocation();
+    if(tab!=='driver'||state?.user?.id!==account)return;
+    const {latitude:lat,longitude:lon,accuracy}=fix.coords;
+    if(!validMapPoint(lat,lon)||!(accuracy>0&&accuracy<=75))throw Error('إشارة الموقع غير دقيقة حاليًا.');
+    const map=mapViews.find(m=>m.getContainer().id==='driver-map');
+    if(map){moveDriverBike(map,[lat,lon]);map.setView([lat,lon],17)}
+    if(locationPaused){driverGpsFeedback('الموقع ظاهر عندك فقط. مشاركة الموقع متوقفة.');return}
+    const saved=await api('location',{lat,lon,accuracy_m:accuracy,fix_ms:fix.timestamp,foreground:document.visibilityState==='visible'});
+    if(tab!=='driver'||state?.user?.id!==account)return;
+    updateDriverMap();
+    driverGpsFeedback(saved?.location_saved===false?'تم الاحتفاظ بالقراءة الأحدث أو الأدق.':'تم تحديث موقعك. الدقة حوالي '+Math.ceil(accuracy)+' متر');
+  }catch(error){driverGpsFeedback(error.message||'تعذر تحديد الموقع. حاول تاني.')}
+  finally{driverGpsBusy=false}
+}
 function showMyLocationOnMap(id){
+  if(id==='driver-map')return locateDriverNow();
   const map=mapViews.find(m=>m.getContainer().id===id);
   if(!map||!navigator.geolocation){alert('GPS غير متاح على هذا الجهاز');return}
   expandMap(map);
@@ -647,8 +685,13 @@ function updateDriverMap(){
     if(order.pickup_lat!=null)positions.push([Number(order.pickup_lat),Number(order.pickup_lon)]);
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
-  const profile=state.driver_profile,driverPosition=profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
-  if(driverPosition){moveDriverBike(map,driverPosition);positions.push(driverPosition)}
+  const profile=state.driver_profile;
+  const fresh=!profile?.location_at || Date.now()-Date.parse(profile.location_at)<120000;
+  const driverPosition=fresh&&profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
+  if(driverPosition){
+    moveDriverBike(map,driverPosition);positions.push(driverPosition);
+    map._driverMarker?.setPopupContent(profile.gps_accuracy?'دقة الموقع حوالي '+Math.ceil(profile.gps_accuracy)+' متر':'آخر موقع مسجل. اضغط ⌖ لتحديثه.');
+  }
   else if(map._driverMarker){map.removeLayer(map._driverMarker);map._driverMarker=null}
   const target=current&&tripRouteTarget(current);
   if(target&&target.lat!=null&&target.lon!=null)positions.push([Number(target.lat),Number(target.lon)]);
