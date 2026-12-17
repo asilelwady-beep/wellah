@@ -95,7 +95,9 @@ class PharmacyPrescriptions(unittest.TestCase):
         self.assertNotIn('prescription', self.customer_order(oid))
         self.assertTrue(self.current(self.store_user)[0]['can_reply_prescription'])
         self.assertEqual(self.current(self.other_user), [])
-        self.assertEqual(app.request(self.store_user, '/api/store/order-alerts')[1]['orders'][0]['id'], oid)
+        notice = app.request(self.store_user, '/api/store/order-alerts')[1]['orders'][0]
+        self.assertEqual(notice['order_id'], oid)
+        self.assertEqual(notice['id'], -(oid * 8 + 1))
         self.assertEqual(app.request(self.store_user, '/api/store/ready', {'id':oid})[0], 404)
 
         note = 'الصنف الثاني غير متوفر. السعر للصنف الأول فقط.'

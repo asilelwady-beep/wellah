@@ -2963,6 +2963,20 @@ class Handler(BaseHTTPRequestHandler):
                 order=db.execute('SELECT id FROM orders WHERE user_id=? AND client_request_id=?',
                                  (user['id'],request_id)).fetchone()
                 return self.respond({'order_id':order['id'] if order else None})
+        if path == '/api/order/driver-avatar':
+            raw = parse_qs(urlparse(self.path).query).get('order_id', [''])[0]
+            if not re.fullmatch(r'[0-9]{1,18}', raw):
+                return self.respond({'error': 'رقم الطلب غير صحيح'}, 400)
+            with connect() as db:
+                user = self.user(db)
+                if not user or user['role'] != 'customer':
+                    return self.respond({'error': 'سجل الدخول بحساب العميل'}, 401)
+                row = db.execute('''SELECT o.status, d.photo FROM orders o
+                    JOIN drivers d ON d.id=o.driver_id
+                    WHERE o.id=? AND o.user_id=?''', (int(raw), user['id'])).fetchone()
+                if not row or row['status'] not in (*TRACKABLE_ORDER_STATUSES, 'delivered'):
+                    return self.respond({'error': 'غير متاح'}, 404)
+                return self.respond({'photo': row['photo']})
         if path == '/api/order/tracking':
             raw=parse_qs(urlparse(self.path).query).get('order_id',[''])[0]
             if not raw.isdigit(): return self.respond({'error':'رقم الطلب غير صحيح'},400)
@@ -2990,6 +3004,8 @@ class Handler(BaseHTTPRequestHandler):
             if not db.in_transaction: db.execute('BEGIN')
             params=parse_qs(urlparse(self.path).query)
             compact_customer=user['role']=='customer' and params.get('customer_catalog',[''])[0]=='compact'
+            # Only the new customer UI knows how to load driver avatars on demand.
+            light_orders = compact_customer and self.headers.get('X-Customer-Media') == 'lazy'
             driver_state_view=parse_qs(urlparse(self.path).query).get('driver_view',['active'])[0]
             if driver_state_view not in ('active','history','settings'): driver_state_view='active'
             if user['role']=='admin':
@@ -3007,12 +3023,16 @@ class Handler(BaseHTTPRequestHandler):
             columns.extend(["length(o.pickup_photo)>0 AS has_pickup_photo","length(o.delivery_photo)>0 AS has_delivery_photo","length(o.return_photo)>0 AS has_return_photo","length(o.prescription)>0 AS has_prescription"])
             if user['role']=='driver':
                 columns.append("CASE WHEN o.pharmacy_reply IS NULL AND o.status IN ('assigned','ready','picked_up','on_way','returning') THEN o.prescription ELSE '' END AS prescription")
-            driver_photo="NULL" if user['role']=='admin' else "d.photo"
+            if light_orders:
+                columns.remove('o."proof"')
+                columns.append('length(o.proof)>0 AS proof')
+            driver_photo="NULL" if light_orders or user['role']=='admin' else "d.photo"
             orders = rows(db, "SELECT "+",".join(columns)+",d.name AS driver_name,d.phone AS driver_phone,d.vehicle_type AS driver_vehicle,"+driver_photo+" AS driver_photo,d.lat AS driver_lat,d.lon AS driver_lon,d.location_at AS driver_location_at,m.name AS merchant_name,m.address AS merchant_address FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id LEFT JOIN merchants m ON m.id=o.merchant_id"+clause+" ORDER BY o.id DESC", args)
             item_groups, event_groups = {}, {}
             order_scope = "SELECT o.id FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id" + clause
             if orders:
-                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,oi.line_cents,COALESCE(NULLIF(p.image,''),CASE WHEN p.catalog_preview=1 THEN '/product-illustration/' || p.id || '.svg' ELSE '/icon.svg' END) AS image FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
+                item_source = "NULL AS image FROM order_items oi" if light_orders else "COALESCE(NULLIF(p.image,''),CASE WHEN p.catalog_preview=1 THEN '/product-illustration/' || p.id || '.svg' ELSE '/icon.svg' END) AS image FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id"
+                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,oi.line_cents,"+item_source+" WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
                     item_groups.setdefault(item.pop('order_id'), []).append(item)
                 for event in rows(db, "SELECT order_id,action,at FROM events WHERE order_id IN ("+order_scope+") ORDER BY id", args):
                     event_groups.setdefault(event.pop('order_id'), []).append(event)
@@ -3055,6 +3075,8 @@ class Handler(BaseHTTPRequestHandler):
                 o["has_pickup_photo"]=bool(o["has_pickup_photo"])
                 o["has_delivery_photo"]=bool(o["has_delivery_photo"])
                 o["has_return_photo"]=bool(o["has_return_photo"])
+                if light_orders and o['driver_id'] and o['status'] in (*TRACKABLE_ORDER_STATUSES, 'delivered'):
+                    o['lazy_driver_photo'] = True
                 o["items"] = item_groups.get(o['id'], [])
                 o["events"] = event_groups.get(o['id'], [])
                 if user['role']!='admin':

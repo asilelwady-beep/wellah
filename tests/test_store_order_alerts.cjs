@@ -8,7 +8,7 @@ test('a new store order plays four chimes two seconds apart and then stops', asy
   const html = readFileSync(join(__dirname, '../store.html'), 'utf8');
   const start = html.indexOf('async function refresh(force=false)');
   const end = html.indexOf('async function mutate(', start);
-  const alert = {hidden: true};
+  const alert = {hidden: true, dataset: {}};
   const played = [];
   const timers = new Map();
   let nextTimer = 0;
