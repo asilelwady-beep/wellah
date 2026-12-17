@@ -190,9 +190,9 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new DriverBridge(), "WallahaNative");
-        if ("customer".equals(BuildConfig.FLAVOR)
+        if (("customer".equals(BuildConfig.FLAVOR) || "driver".equals(BuildConfig.FLAVOR))
                 && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(web, "WallahaCustomerGps",
+            WebViewCompat.addWebMessageListener(web, "driver".equals(BuildConfig.FLAVOR) ? "WallahaDriverGps" : "WallahaCustomerGps",
                 Collections.singleton("https://walla3ha.com"),
                 (view, message, origin, isMainFrame, reply) -> {
                     if (!isMainFrame || !"locate".equals(message.getData())) return;
@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         ChatMessagingService.foreground = ChatMessagingService.supportedRole();
-        if (!"customer".equals(BuildConfig.FLAVOR)) return;
+        if (!"customer".equals(BuildConfig.FLAVOR) && !"driver".equals(BuildConfig.FLAVOR)) return;
         LocationManager locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         boolean locationEnabled;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
         customerGpsListener = new LocationListener() {
             @Override public void onLocationChanged(Location fix) {
                 if (customerGpsListener != this || fix.getElapsedRealtimeNanos() < started
-                        || !fix.hasAccuracy() || !(fix.getAccuracy() > 0 && fix.getAccuracy() <= 15)) return;
+                        || !fix.hasAccuracy() || !(fix.getAccuracy() > 0 && fix.getAccuracy() <= ("driver".equals(BuildConfig.FLAVOR) ? 75 : 15))) return;
                 finishCustomerGps(fix, null);
             }
 

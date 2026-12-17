@@ -37,8 +37,8 @@ android {
         driver {
             dimension 'role'
             applicationId 'com.wallah.courier'
-            versionCode 32
-            versionName '1.1.21'
+            versionCode 33
+            versionName '1.1.22'
             resValue 'string', 'app_name', 'ولعه - الطيار'
             buildConfigField 'String', 'HOME_URL', '"https://walla3ha.com/driver"'
         }

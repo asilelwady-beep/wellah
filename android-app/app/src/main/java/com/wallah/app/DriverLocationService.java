@@ -57,6 +57,7 @@ public class DriverLocationService extends Service {
     private volatile String token;
     private volatile String baseUrl;
     private long lastSentAt;
+    private float lastAccuracy = Float.MAX_VALUE;
     private MediaPlayer offerPlayer;
     private final Handler offerHandler = new Handler(Looper.getMainLooper());
     private long notifiedOrderId, notifiedOfferUntil;
@@ -285,7 +286,7 @@ public class DriverLocationService extends Service {
         boolean requested = false;
         try {
             if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_INTERVAL_MS, UPDATE_DISTANCE_METERS, locationListener);
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000L, UPDATE_DISTANCE_METERS, locationListener);
                 requested = true;
             }
         } catch (SecurityException ignored) { }
@@ -299,15 +300,24 @@ public class DriverLocationService extends Service {
     }
 
     private void sendLocation(Location location) {
-        long now = System.currentTimeMillis();
-        if (now - lastSentAt < UPDATE_INTERVAL_MS || token == null || !isValidBase(baseUrl)) return;
+        final long now = android.os.SystemClock.elapsedRealtime();
+        final long measured = location.getElapsedRealtimeNanos() / 1000000L;
+        final float accuracy = location.getAccuracy();
+        if (!location.hasAccuracy() || !(accuracy > 0 && accuracy <= 150)
+                || now - measured > 20000L || measured > now || token == null || !isValidBase(baseUrl)) return;
+        if (lastSentAt != 0 && now - lastSentAt < 45000L && accuracy > Math.max(50f, lastAccuracy * 2)) return;
+        if (lastSentAt != 0 && now - lastSentAt < UPDATE_INTERVAL_MS && accuracy >= lastAccuracy * 0.7f) return;
+        lastAccuracy = accuracy;
         lastSentAt = now;
+        final long fixTime = System.currentTimeMillis() - (now - measured);
         final String auth = token, endpoint = baseUrl + "/api/location";
         final double lat = location.getLatitude(), lon = location.getLongitude();
         network.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                JSONObject body = new JSONObject().put("lat", lat).put("lon", lon);
+                if (android.os.SystemClock.elapsedRealtime() - measured > 25000L || !auth.equals(token)) return;
+                JSONObject body = new JSONObject().put("lat", lat).put("lon", lon)
+                    .put("accuracy_m", accuracy).put("fix_ms", fixTime).put("foreground", false);
                 connection = (HttpURLConnection) new URL(endpoint).openConnection();
                 connection.setRequestMethod("POST");
                 connection.setConnectTimeout(12000);
