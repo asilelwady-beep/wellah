@@ -269,7 +269,7 @@ li { margin: .25rem 0 }
 </section>
 <section id="products-screen" hidden>
 <section class="panel" aria-labelledby="products-title">
-<div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" type="button">إضافة منتج</button><button id="import-products" type="button">إضافة من ملف</button></div>
+<div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" disabled type="button">إضافة منتج</button><button id="import-products" hidden type="button">إضافة من ملف</button></div>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
 <form id="product-form" hidden>
 <div class="product-fields">
@@ -277,10 +277,13 @@ li { margin: .25rem 0 }
 <label>طريقة البيع<select name="sale-mode" id="product-sale-mode">
 <option value="piece">بالقطعة أو العبوة</option>
 <option value="weight">بالوزن</option>
+<option value="strips" hidden disabled>بالعلبة والشريط</option>
 <option value="legacy" hidden>طريقة البيع الحالية</option>
 </select></label>
 <label><span id="product-price-label">سعر القطعة بالجنيه</span><input name="price" type="number" required min="0.01" step="0.01"></label>
 <label><span id="product-stock-label">عدد القطع المتاحة</span><input name="stock" type="number" required min="0" max="9999999" step="1"></label>
+<label id="strips-field" hidden>عدد الشرائط في العلبة<input name="strips" type="number" min="1" max="1000" step="1" required disabled placeholder="مثلاً ٣ أو ٤">
+<output id="strip-price" class="product-price" aria-live="polite"></output></label>
 <label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="1" disabled>
 <small class="muted">سيبها ١ عشان العميل يكتب أي وزن، زي ١٠٠ أو ٢٥٠ جرام. اختار زيادة أكبر لو المنتج بيتباع بأوزان محددة.</small></label>
 </div>
@@ -825,11 +828,40 @@ updateBackgroundAlertButton();
 const saleMode=byId('product-sale-mode');
 const legacySaleMode=saleMode.querySelector('[value="legacy"]');
 const weightStep=productForm.elements.namedItem('weight-step');
+const stripCount=productForm.elements.namedItem('strips');
+const boxPrice=productForm.elements.namedItem('price');
+let pharmacyMode=false;
+function configurePharmacy(enabled){
+  pharmacyMode=enabled;
+  const weight=saleMode.querySelector('[value="weight"]'), strips=saleMode.querySelector('[value="strips"]');
+  weight.disabled=weight.hidden=enabled;
+  strips.disabled=strips.hidden=!enabled;
+  byId('import-products').hidden=enabled;
+  if(saleMode.selectedOptions[0]?.disabled) saleMode.value='piece';
+  updateProductSaleMode();
+}
+// Round the whole line once so a full set of strips costs exactly one box.
+function stripCents(price,count,quantity=1){
+  return Math.round(Math.round(Number(price)*100)*quantity/count);
+}
+function previewStrip(){
+  const count=stripCount.valueAsNumber, price=boxPrice.valueAsNumber;
+  const valid=stripCount.checkValidity()&&price>0&&count>0;
+  byId('strip-price').textContent=valid?'سعر الشريط '+money.format(stripCents(price,count)/100):'';
+}
+stripCount.oninput=boxPrice.oninput=previewStrip;
 function updateProductSaleMode(){
   const weighted=saleMode.value==='weight', legacy=saleMode.value==='legacy';
   byId('product-price-label').textContent=weighted?'سعر الكيلو بالجنيه':legacy?'السعر بالجنيه':'سعر القطعة أو العبوة بالجنيه';
   byId('product-stock-label').textContent=weighted?'المخزون المتاح بالكيلو':legacy?'الكمية المتاحة':'عدد القطع أو العبوات المتاحة';
   productForm.elements.namedItem('stock').step=weighted?'0.001':legacy?'any':'1';
+  const strips=pharmacyMode&&saleMode.value==='strips';
+  stripCount.disabled=byId('strips-field').hidden=!strips;
+  if(strips){
+    byId('product-price-label').textContent='سعر العلبة بالجنيه';
+    byId('product-stock-label').textContent='عدد العلب المتاحة';
+    previewStrip();
+  }
   byId('product-weight-field').hidden=!weighted;
   weightStep.disabled=!weighted;
   weightStep.required=weighted;
@@ -928,6 +960,8 @@ function clearSession(){
   for(const id of ['history-status','wallet-status','balance','pending'])byId(id).textContent='';
   orderViewSnapshots.clear();orderViewLoads.clear();
   showHistory('delivered');
+  configurePharmacy(false);
+  byId('add-product').disabled=byId('import-products').hidden=true;
   productRevision='';storeProducts=null;productLimit=productPageSize;renderOfferOptions();
   byId('product-status').textContent='';resetProductForm();productSearch.value='';renderProducts();
   login.hidden=false;dashboard.hidden=true;showScreen('orders',false);byId('shop-info').textContent='';setShopPhoto('');photoForm.reset();photoStatus.textContent='';
@@ -1036,6 +1070,60 @@ function prescriptionPhoto(order){
   section.append(button,feedback);
   return section;
 }
+function pharmacyCalculator(note,price){
+  const panel=node('details'), list=node('select'), unit=node('select'), qty=node('input'),
+    add=node('button','أضف للرد والإجمالي'), info=node('output');
+  panel.append(node('summary','احسب سعر العلبة أو الشريط'));
+  qty.type='text';qty.inputMode='numeric';qty.value=1;
+  add.type='button';add.disabled=true;
+  for(const [title,input] of [['الصنف',list],['الوحدة',unit],['العدد',qty]]){
+    const label=node('label',title);label.append(input);panel.append(label);
+  }
+  panel.append(info,add);
+  let items=[], used=new Map();
+  function calculate(){
+    const p=items[list.selectedIndex], n=Number(qty.value.replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632));
+    add.disabled=true;
+    if(!p)return;
+    const count=p.strips_per_box, strips=unit.value==='strip';
+    if(!Number.isInteger(n)||n<1||n>9999999){info.textContent='اكتب عدد صحيح موجب';return}
+    const needed=n*(strips?1:count);
+    if(needed+(used.get(p.id)||0)>p.stock*count){info.textContent='الكمية أكبر من المخزون';return}
+    const prior=used.get(p.id)||0;
+    const cents=stripCents(p.price,count,prior+needed)-stripCents(p.price,count,prior);
+    info.textContent='قيمة الصنف '+money.format(cents/100);
+    add.disabled=false;
+    return {p,n,needed,cents};
+  }
+  unit.onchange=qty.oninput=calculate;
+  list.onchange=()=>{qty.value=1;calculate()};
+  panel.ontoggle=async()=>{
+    qty.disabled=!panel.open;
+    if(!panel.open||items.length)return;
+    info.textContent='جاري تحميل الأصناف…';
+    try{
+      await loadProducts();
+      items=(storeProducts||[]).filter(p=>p.active&&p.strips_per_box&&p.stock>0&&p.price>0);
+      if(!items.length){info.textContent='أضف صنف بالعلبة والشريط من المنتجات أولًا';return}
+      list.replaceChildren(...items.map(p=>new Option(p.name,p.id)));
+      unit.replaceChildren(new Option('علبة','box'),new Option('شريط','strip'));
+      calculate();
+    }catch(error){info.textContent=error.message}
+  };
+  add.onclick=()=>{
+    const line=calculate();if(!line)return;
+    const {p,n,needed,cents}=line;
+    const total=Math.round(Number(price.value)*100)+cents;
+    const detail=[note.value.trim(),p.name+' × '+n+' '+unit.selectedOptions[0].text+' = '+(cents/100).toFixed(2)+' ج.م'].filter(Boolean).join('\n');
+    if(detail.length>note.maxLength||total>10000000||price.validity.stepMismatch||price.validity.badInput||total<=0){
+      info.textContent='راجع طول الرد وإجمالي السعر';return;
+    }
+    note.value=detail;price.value=(total/100).toFixed(2);
+    used.set(p.id,(used.get(p.id)||0)+needed);
+    panel.open=false;
+  };
+  return panel;
+}
 function prescriptionReplyForm(order){
   const form=node('form'), noteLabel=node('label','رد للعميل (اكتب الأصناف الناقصة أو سبب التعذر)'),
     note=node('textarea'), priceLabel=node('label','قيمة الأصناف المتوفرة بالجنيه'),
@@ -1052,7 +1140,7 @@ function prescriptionReplyForm(order){
   unavailable.className='secondary';
   noteLabel.append(note);
   priceLabel.append(price);
-  form.append(noteLabel,priceLabel,quote,unavailable);
+  form.append(pharmacyCalculator(note,price),noteLabel,priceLabel,quote,unavailable);
   form.onsubmit=async event=>{
     event.preventDefault();
     const action=event.submitter===unavailable?'unavailable':'quote';
@@ -1178,6 +1266,8 @@ async function loadProducts(conditional=false){
     const data=await request('store/products'+query);
     if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
     productRevision=data.revision||'';
+    configurePharmacy(Boolean(data.pharmacy));
+    byId('add-product').disabled=false;
     storeProducts=prioritizeLowStock(data.items);
     if(!byId('offers-screen').hidden)renderOfferOptions();
     if(!byId('products-screen').hidden)renderProducts();
@@ -1211,7 +1301,7 @@ function prioritizeLowStock(items){
 }
 function stockLabel(product){
   const quantity=remainingStock(product);
-  const unit=product.sold_by_weight || product.sale_step_grams>0?' كجم':' قطعة';
+  const unit=product.strips_per_box?' علبة':product.sold_by_weight || product.sale_step_grams>0?' كجم':' قطعة';
   const low=lowStock(product);
   const stock=node('span',quantity<=0?'نفد المخزون':
     (low?'قرب يخلص · باقي ':'المخزون ')+number.format(quantity)+unit);
@@ -1239,7 +1329,7 @@ function renderProducts(append=false){
     }
     const meta=node('div'), prices=node('div');
     const discounted=product.discount_percent>0;
-    const perKg=product.sale_step_grams>0?' / كيلو':'';
+    const perKg=product.strips_per_box?' / علبة':product.sale_step_grams>0?' / كيلو':'';
     const price=node('strong',money.format(discounted?product.discounted_price:product.price)+perKg);
     meta.className='product-meta';prices.className='product-prices';price.className='product-price';
     if(discounted){
@@ -1251,11 +1341,15 @@ function renderProducts(append=false){
       badge.className='product-discount-label';
       prices.append(original,price,badge);
     }else prices.append(price);
-    const status=node('span',product.active?'معروض':'مخفي');
+    const status=node('span',product.active?(pharmacyMode?'متاح للتسعير':'معروض'):'مخفي');
     status.className='product-status'+(product.active?'':' is-hidden');
     meta.append(prices,status,stockLabel(product));
+    if(pharmacyMode&&product.strips_per_box){
+      meta.append(node('strong','الشريط '+money.format(stripCents(product.price,product.strips_per_box)/100)),
+        node('span','عدد الشرائط في العلبة: '+number.format(product.strips_per_box)));
+    }
     card.append(media,node('h3',product.name),meta);
-    const visibility=node('button',product.active?'إخفاء المنتج':'نشر المنتج');
+    const visibility=node('button',product.active?'إخفاء المنتج':pharmacyMode?'إتاحة للتسعير':'نشر المنتج');
     const archive=node('button','حذف المنتج');
     const edit=node('button','تعديل المنتج');
     visibility.className='secondary';archive.className='danger';
@@ -1267,6 +1361,11 @@ function renderProducts(append=false){
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
       legacySaleMode.hidden=!(product.sold_by_weight&&product.sale_step_grams==null);
       saleMode.value=legacySaleMode.hidden?(product.sale_step_grams>0?'weight':'piece'):'legacy';
+      if(pharmacyMode){
+        legacySaleMode.hidden=true;
+        saleMode.value=product.strips_per_box?'strips':'piece';
+        stripCount.value=product.strips_per_box||'';
+      }
       saleMode.disabled=Boolean(product.offer_pack);
       if(product.sale_step_grams>0)weightStep.value=product.sale_step_grams;
       updateProductSaleMode();
@@ -1327,6 +1426,7 @@ productForm.onsubmit=event=>{
   const data={action:editingProduct===null?'add':'edit',id:editingProduct,
               name:fields.get('name'),price:fields.get('price'),stock:fields.get('stock')};
   if(!saleMode.disabled&&saleMode.value!=='legacy')data.sale_step_grams=saleMode.value==='weight'?Number(weightStep.value):0;
+  if(pharmacyMode)data.strips_per_box=saleMode.value==='strips'?stripCount.valueAsNumber:0;
   if(newProductImage)data.image=newProductImage;
   updateProduct(saveProduct,data);
 };

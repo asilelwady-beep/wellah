@@ -410,6 +410,8 @@ def init():
         for table,column,definition in [('orders','additional_fee','REAL NOT NULL DEFAULT 0'),('orders','route_km','REAL'),('orders','km_rate','REAL'),('orders','km_base_km','REAL'),('orders','km_base_fee','REAL'),('orders','pickup_photo',"TEXT NOT NULL DEFAULT ''"),('orders','delivery_photo',"TEXT NOT NULL DEFAULT ''"),('orders','return_photo',"TEXT NOT NULL DEFAULT ''"),('merchants','deleted','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_percent','INTEGER NOT NULL DEFAULT 0'),('merchants','product_discount_ids','TEXT'),('products','price_pending','INTEGER NOT NULL DEFAULT 0'),('products','price_basis_weight_kg','REAL'),('products','offer_pack','INTEGER NOT NULL DEFAULT 0'),('order_items','unit',"TEXT NOT NULL DEFAULT 'قطعة'"),('order_items','stock_quantity','REAL'),('order_items','requested_amount','REAL')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+        if 'strips_per_box' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
+            db.execute('ALTER TABLE products ADD COLUMN strips_per_box INTEGER NOT NULL DEFAULT 0 CHECK(strips_per_box BETWEEN 0 AND 1000)')
         if 'sale_step_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER CHECK(sale_step_grams BETWEEN 0 AND 100000)')
         if 'image_credit' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
@@ -2539,7 +2541,7 @@ class Handler(BaseHTTPRequestHandler):
                 if revision == known:
                     return response({'revision':revision,'unchanged':True})
                 items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
-                    p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.offer_pack,
+                    p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.strips_per_box,p.offer_pack,
                     c.active AND NOT c.deleted AS category_active
                     FROM products p LEFT JOIN categories c ON c.name=p.category
                     WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
@@ -2556,7 +2558,7 @@ class Handler(BaseHTTPRequestHandler):
                         item['stock_kg']=round(item['stock'] * weight_basis(item), 6)
                     for key in ('merchant_id','category','requires_prescription','price_pending','category_active','price_basis_weight_kg'):
                         item.pop(key)
-                return response({'items':items,'revision':revision})
+                return response({'items':items,'revision':revision,'pharmacy':shop['category'] in HEALTH_CATEGORIES})
             db.execute('BEGIN')
             view = parse_qs(urlparse(self.path).query).get('view', [''])[0]
             if view == 'wallet':
@@ -3513,7 +3515,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('BEGIN IMMEDIATE')
                     shop=merchant_shop(db,user['id'])
                     if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
-                    if shop['category'] in HEALTH_CATEGORIES: raise ValueError(HEALTH_DISABLED_MESSAGE)
+                    pharmacy=shop['category'] in HEALTH_CATEGORIES
                     action=data.get('action')
                     if action in ('add','publish') and not db.execute(
                         'SELECT 1 FROM categories WHERE name=? AND active=1 AND deleted=0',(shop['category'],)
@@ -3540,6 +3542,17 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('اكتب زيادة الوزن بالجرام كرقم صحيح')
                             if step and existing and existing['offer_pack']:
                                 raise ValueError('العرض الجاهز يُباع بالقطعة')
+                        strips=data.get('strips_per_box',existing['strips_per_box'] if existing else 0)
+                        if type(strips) is not int or not 0<=strips<=1000:
+                            raise ValueError('اكتب عدد شرائط صحيح من ١ إلى ١٠٠٠')
+                        if strips and (not pharmacy or (existing and existing['offer_pack'])):
+                            raise ValueError('بيع الشرائط متاح لأصناف الصيدلية فقط')
+                        if pharmacy:
+                            if step:
+                                raise ValueError('البيع بالوزن غير متاح للصيدليات')
+                            step=0
+                            if strips and price*100<strips:
+                                raise ValueError('سعر الشريط لازم يكون قرش على الأقل')
                         updated={**(dict(existing) if existing else {'category':shop['category']}),
                                  'name':name,'sale_step_grams':step}
                         weighted=sold_by_weight(updated)
@@ -3562,11 +3575,11 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError('اختر صورة صالحة للمنتج')
                         if existing:
                             db.execute("""UPDATE products SET name=?,price=?,stock=?,price_pending=0,
-                                image=COALESCE(?,image),sale_step_grams=? WHERE id=?""",
-                                (name,str(price),str(stock),image,step,existing['id']))
+                                image=COALESCE(?,image),sale_step_grams=?,strips_per_box=? WHERE id=?""",
+                                (name,str(price),str(stock),image,step,strips,existing['id']))
                         else:
-                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams)
-                                VALUES (?,?,?,?,1,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step))
+                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams,strips_per_box)
+                                VALUES (?,?,?,?,1,?,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step,strips))
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
                                            (shop['id'],int(data['id']))).fetchone()

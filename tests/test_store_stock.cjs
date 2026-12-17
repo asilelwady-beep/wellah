@@ -30,3 +30,11 @@ test('prioritize across pages, preserving order and moving restocked items back'
   assert.equal(prioritizeLowStock(items)[0].id,59);
   assert.equal(stockLabel(items[50]).className,'muted');
 });
+
+test('round strip totals once, keeping complete boxes exact',()=>{
+  const cents=runInNewContext(html.slice(html.indexOf('function stripCents('),html.indexOf('function previewStrip('))+'stripCents');
+  assert.equal(cents(100,3),3333);
+  assert.equal(cents(100,3,2),6667);
+  assert.equal(cents(100,3,3),10000);
+  assert.equal(cents(90,4),2250);
+});

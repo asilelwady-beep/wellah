@@ -47,6 +47,27 @@ class PharmacyPrescriptions(unittest.TestCase):
     def reply(self, oid, **data):
         return self.app.request(self.store_user, '/api/store/prescription-reply', {'id':oid, **data})
 
+    def test_pharmacy_strip_pricing(self):
+        path = '/api/store/products'
+        request = self.app.request
+        data = dict(action='add', name='صنف شرائط', price=100, stock=5, strips_per_box=3)
+        for invalid in (dict(strips_per_box=-1), dict(strips_per_box=1.5),
+                        dict(sale_step_grams=100), dict(price=0.01)):
+            self.assertEqual(request(self.store_user, path, {**data, **invalid})[0], 400)
+        self.app.post(self.store_user, path, data)
+        result = request(self.store_user, path)[1]
+        self.assertTrue(result['pharmacy'])
+        item = result['items'][0]
+        self.assertEqual(item['strips_per_box'], 3)
+        self.assertFalse(item['sold_by_weight'])
+        self.app.post(self.store_user, path, dict(data, action='edit', id=item['id'], strips_per_box=4))
+        self.assertEqual(request(self.store_user, path)[1]['items'][0]['strips_per_box'], 4)
+        self.check_catalog(server.without_health_catalog(request(self.app.customer, '/api/state')[1]))
+        market = store_fixtures.StoreHandoffTest.account(self, self.market, 'markettest')
+        self.assertFalse(request(market, path)[1]['pharmacy'])
+        self.assertEqual(request(market, path, data)[0], 400)
+        self.app.post(market, path, dict(data, strips_per_box=0, sale_step_grams=250))
+
     def test_catalog_shows_pharmacies_with_accounts_and_hides_medicine_products(self):
         with server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
             thread = threading.Thread(target=http.serve_forever, daemon=True)
