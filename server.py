@@ -3,6 +3,7 @@
 import json
 import logging
 import gzip
+import zlib
 import base64
 import io
 import wave
@@ -440,6 +441,7 @@ def init():
         db.execute('CREATE INDEX IF NOT EXISTS order_items_order_lookup ON order_items(order_id)')
         db.execute('CREATE INDEX IF NOT EXISTS events_order_lookup ON events(order_id,id)')
         db.execute('CREATE INDEX IF NOT EXISTS orders_customer_status ON orders(user_id,status)')
+        db.execute("CREATE INDEX IF NOT EXISTS driver_current_orders ON orders(driver_id,id) WHERE status NOT IN ('delivered','cancelled','returned')")
         db.execute('CREATE INDEX IF NOT EXISTS orders_driver_status ON orders(driver_id,status)')
         db.execute("CREATE INDEX IF NOT EXISTS orders_dispatch_status ON orders(status)")
         db.execute("CREATE INDEX IF NOT EXISTS ratings_target_lookup ON ratings(target_id)")
@@ -567,6 +569,7 @@ def init():
             db.execute('ALTER TABLE orders ADD COLUMN extra_pickup_cents INTEGER NOT NULL DEFAULT 0')
         if 'merchant_id' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN merchant_id INTEGER REFERENCES merchants(id)')
+        init_menu_versions(db)
         db.execute('CREATE INDEX IF NOT EXISTS store_products_lookup ON products(merchant_id, id) WHERE NOT deleted')
         for column,definition in [('merchant_id','INTEGER REFERENCES merchants(id)'),('pickup_lat','REAL'),('pickup_lon','REAL'),('offer_until','INTEGER')]:
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
@@ -1643,6 +1646,26 @@ def save_store_group(db, data):
     db.executemany('INSERT INTO store_group_members VALUES (?,?)', ((group_id, mid) for mid in merchant_ids))
 
 
+def init_menu_versions(db):
+    # Slot zero covers category changes shared by all stores.
+    db.execute("CREATE TABLE IF NOT EXISTS menu_versions(shop INTEGER PRIMARY KEY, token TEXT NOT NULL)")
+    db.execute("INSERT OR IGNORE INTO menu_versions VALUES(0,hex(randomblob(16)))")
+    for table, column in [('products','merchant_id'), ('merchants','id'), ('categories',None)]:
+        for action, refs in [('INSERT',['NEW']), ('DELETE',['OLD']), ('UPDATE',['OLD','NEW'])]:
+            slots = [f'{ref}.{column}' for ref in refs] if column else ['0']
+            statements = ' '.join(
+                f'INSERT INTO menu_versions SELECT {slot},hex(randomblob(16)) WHERE {slot} IS NOT NULL '
+                + (f'AND {slot} IS NOT {slots[0]} ' if slot != slots[0] else '')
+                + 'ON CONFLICT(shop) DO UPDATE SET token=excluded.token;' for slot in slots)
+            db.execute(f'CREATE TRIGGER IF NOT EXISTS menu_{table}_{action} AFTER {action} ON {table} BEGIN {statements} END')
+
+
+def menu_version(db, shop_id):
+    return db.execute("""SELECT global.token || '-' || ? || '-' || coalesce(local.token,'')
+        FROM menu_versions global LEFT JOIN menu_versions local ON local.shop=?
+        WHERE global.shop=0""",(shop_id,shop_id)).fetchone()[0]
+
+
 def init_admin_catalog_revision(db):
     db.execute('CREATE TABLE IF NOT EXISTS admin_catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL)')
     db.execute("INSERT OR IGNORE INTO admin_catalog_revision VALUES (1,lower(hex(randomblob(16))))")
@@ -1731,6 +1754,29 @@ def customer_live_delta(db, since):
 
 
 _customer_catalog_lock = Lock()
+_catalog_zip_lock = Lock()
+_catalog_zip = None
+
+
+def gzip_catalog_response(value):
+    """Reuse only the public product arrays. Finish a separate gzip stream per request."""
+    global _catalog_zip
+    keys = ('products_packed', 'draft_catalog_packed')
+    with _catalog_zip_lock:
+        # Check identity against the public snapshot, never trust a request revision.
+        cached = _packed_products_cache
+        if not cached or any(value.get(k) is not cached[1][k] for k in keys):
+            return None
+        if not _catalog_zip or _catalog_zip[0] != cached[0]:
+            prefix = json.dumps({k: value[k] for k in keys}, ensure_ascii=False, separators=(',', ':'))[:-1]
+            stream = zlib.compressobj(3, wbits=31)
+            chunk = stream.compress(prefix.encode())
+            _catalog_zip = (cached[0], chunk, stream)
+        chunk, encoder = _catalog_zip[1], _catalog_zip[2].copy()
+    private = {k: v for k, v in value.items() if k not in keys}
+    suffix = ',' + json.dumps(private, ensure_ascii=False, separators=(',', ':'))[1:] if private else '}'
+    return chunk + encoder.compress(suffix.encode()) + encoder.flush()
+
 _customer_catalog_cache = None
 _packed_products_cache = None
 
@@ -1771,12 +1817,13 @@ def discounted_product_price(price, percent):
     return float(max(Decimal('.01'), amount.quantize(Decimal('.01'), rounding=ROUND_HALF_UP)))
 
 
-def merchant_product_discounts(db):
+def merchant_product_discounts(db, shop_id=None):
+    scope = ' AND id=?' if shop_id is not None else ''
     return {
         row['id']: (row['product_discount_percent'], set(json.loads(row['product_discount_ids']))
                     if row['product_discount_ids'] is not None else None)
         for row in db.execute("""SELECT id,product_discount_percent,product_discount_ids FROM merchants
-                                 WHERE active=1 AND NOT deleted AND product_discount_percent>0""")
+                                 WHERE active=1 AND NOT deleted AND product_discount_percent>0""" + scope, (shop_id,) if scope else ())
     }
 
 
@@ -2468,9 +2515,13 @@ class Handler(BaseHTTPRequestHandler):
                 items = value.pop(key, None)
                 if items is not None:
                     value[key + '_packed'] = pack_catalog_items(items)
-        data = json.dumps(value, ensure_ascii=False, separators=(',', ':') if packed else None).encode()
-        compressed = len(data) > 2048 and 'gzip' in self.headers.get('Accept-Encoding', '').lower()
-        if compressed: data = gzip.compress(data, compresslevel=3)
+        accepts_gzip = 'gzip' in self.headers.get('Accept-Encoding', '').lower()
+        data = gzip_catalog_response(value) if packed and accepts_gzip and 'products_packed' in value else None
+        compressed = data is not None
+        if data is None:
+            data = json.dumps(value, ensure_ascii=False, separators=(',', ':') if packed else None).encode()
+            compressed = len(data) > 2048 and accepts_gzip
+            if compressed: data = gzip.compress(data, compresslevel=3)
         self.send_response(code)
         if compressed: self.send_header('Content-Encoding', 'gzip')
         self.send_header('Vary', 'Accept-Encoding')
@@ -2536,7 +2587,7 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
             if path.endswith('/products'):
                 db.execute('BEGIN')
-                revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
+                revision = menu_version(db, shop['id'])
                 known = parse_qs(urlparse(self.path).query).get('revision', [''])[0]
                 if revision == known:
                     return response({'revision':revision,'unchanged':True})
@@ -2545,7 +2596,7 @@ class Handler(BaseHTTPRequestHandler):
                     c.active AND NOT c.deleted AS category_active
                     FROM products p LEFT JOIN categories c ON c.name=p.category
                     WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
-                discounts=merchant_product_discounts(db)
+                discounts=merchant_product_discounts(db, shop['id'])
                 for item in items:
                     if (item['active'] and item['category_active'] and item['price']>0
                         and not item['price_pending'] and not health_catalog_item(item)):
@@ -3028,7 +3079,7 @@ class Handler(BaseHTTPRequestHandler):
             if light_orders:
                 columns.remove('o."proof"')
                 columns.append('length(o.proof)>0 AS proof')
-            driver_photo="NULL" if light_orders or user['role']=='admin' else "d.photo"
+            driver_photo="NULL" if light_orders or user['role'] in ('admin','driver') else "d.photo"
             orders = rows(db, "SELECT "+",".join(columns)+",d.name AS driver_name,d.phone AS driver_phone,d.vehicle_type AS driver_vehicle,"+driver_photo+" AS driver_photo,d.lat AS driver_lat,d.lon AS driver_lon,d.location_at AS driver_location_at,m.name AS merchant_name,m.address AS merchant_address FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id LEFT JOIN merchants m ON m.id=o.merchant_id"+clause+" ORDER BY o.id DESC", args)
             item_groups, event_groups = {}, {}
             order_scope = "SELECT o.id FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id" + clause
