@@ -2694,7 +2694,7 @@ function chatPushButton(){
   if(window.WallahaNative&&!window.WallahaChatAlerts?.postMessage){
     return '<button type="button" class="secondary" onclick="previewChatTone()">سماع نغمة الرسائل</button><p class="muted">تنبيهات الرسائل في الإصدار ده بتشتغل والتطبيق مفتوح.</p>';
   }
-  return '<button type="button" class="secondary" onclick="bindChatPush(true)">تفعيل تنبيهات الرسائل على الموبايل</button>'}
+  return '<button type="button" class="secondary" onclick="bindChatPush(true)">تفعيل تنبيهات الرسائل'+(tab==='customer'?' وردود الصيدلية':'')+' على الموبايل</button>'}
 function offerPushLabel(){return offerPushEnabled?'إيقاف إشعارات عروض المحلات':'تفعيل إشعارات عروض المحلات'}
 function offerPushButton(){
   return '<button id="offer-push-setting" class="secondary" type="button" onclick="bindChatPush(true,!offerPushEnabled)">'+offerPushLabel()+'</button>';
@@ -2738,7 +2738,35 @@ async function openPublishedOffer(merchant,product){
   banner.track?.focus({preventScroll:true});
   banner.scrollIntoView({block:'start'});
 }
+let rxSession=null, rxPrevious=new Map();
+function syncPrescriptionReplies(){
+  if(tab!=='customer'||!token||previewMode||cachedReadOnly||state?.user?.role!=='customer'){
+    document.getElementById('rx-reply-toast')?.remove();rxSession=null;rxPrevious.clear();return;
+  }
+  const url=new URL(location.href);
+  const target=Number(url.searchParams.get('order_update'));
+  const orders=state.orders.filter(o=>o.prescription_only);
+  const reply=orders.find(o=>rxSession===token&&rxPrevious.get(o.id)==='medicine_review'&&
+     (o.status==='quote_pending'||(o.status==='cancelled'&&o.pharmacy_reply)));
+  rxPrevious=new Map(orders.map(o=>[o.id,o.status]));rxSession=token;
+  const open=o=>{document.getElementById('rx-reply-toast')?.remove();customerOrderTab=o.status==='cancelled'?'history':'active';trackingOrderId=o.id;goCustomer('orders')};
+  if(target){
+    url.searchParams.delete('order_update');history.replaceState(history.state,'',url);
+    const selected=orders.find(o=>o.id===target);
+    if(selected){queueMicrotask(()=>{if(rxSession===token)open(selected)});return}
+  }
+  if(!reply)return;
+  playMessageTone();
+  document.getElementById('rx-reply-toast')?.remove();
+  const toast=document.createElement('button');
+  toast.id='rx-reply-toast';toast.type='button';toast.setAttribute('aria-live','polite');
+  toast.style.cssText='position:fixed;top:calc(12px + env(safe-area-inset-top));left:5%;width:90%;padding:14px;border-radius:14px;background:#913600;color:white;z-index:10000';
+  toast.textContent='رد الصيدلية على طلب رقم '+displayOrderNumber(reply)+' · اضغط لمراجعة الرد';
+  toast.onclick=()=>open(reply);document.body.append(toast);
+  setTimeout(()=>toast.remove(),12000);
+}
 function syncChatAlerts(){
+  syncPrescriptionReplies();
   drawChatNotifications();
   if(!state||!token||cachedReadOnly||!['customer','driver'].includes(tab))return;
   if(pushBoundSession!==token){pushBoundSession=token;offerPushEnabled=false;void bindChatPush(false)}
