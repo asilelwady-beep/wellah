@@ -197,6 +197,7 @@ li { margin: .25rem 0 }
 <h2>تسجيل الدخول</h2>
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
 <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
+<label id="password-option" hidden style="width:fit-content;cursor:pointer"><input id="password-visibility" type="checkbox" style="width:20px;height:20px;vertical-align:middle;margin:0 0 0 6px">إظهار كلمة المرور</label>
 <button>دخول</button>
 </form>
 <main id="dashboard" hidden>
@@ -1268,6 +1269,16 @@ productForm.onsubmit=event=>{
   if(newProductImage)data.image=newProductImage;
   updateProduct(saveProduct,data);
 };
+// Android store builds already supply a native visibility toggle.
+if(!/; wv\)/i.test(navigator.userAgent)){
+  const option=byId('password-visibility');
+  byId('password-option').hidden=false;
+  option.onchange=()=>{login.elements.password.type=option.checked?'text':'password'};
+  const conceal=()=>{option.checked=false;option.onchange()};
+  login.addEventListener('reset',conceal);
+  login.addEventListener('submit',conceal);
+  window.addEventListener('pagehide',conceal);
+}
 login.onsubmit=async event=>{
   event.preventDefault();
   const button=login.querySelector('button');
