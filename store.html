@@ -849,7 +849,7 @@ byId('sound').onclick=async()=>{
 async function request(path,data){
   const version=sessionVersion;
   const controller=data?null:new AbortController();
-  const timeout=controller?setTimeout(()=>controller.abort(),8000):null;
+  const timeout=controller?setTimeout(()=>controller.abort(),path==='store/orders?view=current'?15000:8000):null;
   let response,result;
   try{
     response=await fetch('/api/'+path,{
@@ -1317,14 +1317,20 @@ async function pollStoreProducts(){
   try{await loadProducts(true)}
   catch{/* The next poll retries without clearing the displayed catalog. */}
 }
-function syncStore(force=false){
-  if(document.hidden)return;
-  void refresh(force);
+async function syncStore(force=false){
+  if(document.hidden||signingOut||sessionState==='signed-out')return;
+  const current=refresh(force);
   if(!byId('history-screen').hidden)void loadOrderView('history');
   if(!byId('wallet-screen').hidden)void loadOrderView('wallet');
   void pollStoreProducts();
+  await current;
 }
-setInterval(syncStore,2500);
+// Space out simultaneous starts. A slow refresh must finish before the next timer.
+async function scheduleSync(){
+  try{await syncStore()}
+  finally{setTimeout(scheduleSync,2400+Math.random()*200)}
+}
+setTimeout(scheduleSync,2400+Math.random()*200);
 document.addEventListener('visibilitychange',()=>syncStore(true));
 window.addEventListener('online',()=>syncStore(true));
 window.addEventListener('focus',()=>syncStore(true));

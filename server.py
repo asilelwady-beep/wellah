@@ -25,11 +25,13 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from itertools import groupby
 import chat_notifications
 from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file
+from contextlib import contextmanager, nullcontext
+from queue import LifoQueue, Empty
 from threading import BoundedSemaphore, Lock
 from wallet_controls import (CASH_LIMIT_MESSAGE, DEBT_LIMIT_MESSAGE, cash_due_cents, init_wallet_controls,
                              wallet_limits, wallet_debt_summary, wallet_dispatch_message, wallet_post,
@@ -204,8 +206,8 @@ def adjust_product_stock(db, product_id, delta):
         THEN ROUND(stock+?,3) ELSE stock+? END WHERE id=?""", (delta,delta,product_id))
 
 
-def connect():
-    db = sqlite3.connect(DB)
+def connect(*, pooled=False):
+    db = sqlite3.connect(DB, check_same_thread=not pooled)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db
@@ -573,6 +575,7 @@ def init():
             db.execute('ALTER TABLE orders ADD COLUMN order_number INTEGER')
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS active_orders_unique_number ON orders(order_number) "
                    "WHERE order_number IS NOT NULL AND status NOT IN ('delivered','cancelled','returned')")
+        db.execute('CREATE INDEX IF NOT EXISTS orders_number_lookup ON orders(order_number)')
         db.execute('DROP INDEX IF EXISTS orders_unique_number')
         db.execute('CREATE UNIQUE INDEX IF NOT EXISTS orders_request_once ON orders(user_id,client_request_id) WHERE client_request_id IS NOT NULL')
         db.executemany('INSERT OR IGNORE INTO area_fees(area,fee) VALUES (?,?)', [(area,20) for area in AREAS])
@@ -819,6 +822,13 @@ def record_failed_login(db, phone, remote):
 
 def new_order_number(db):
     # Order creation holds the SQLite write lock until the number is saved.
+    # Try indexed, uniformly random unused numbers before scanning for
+    # the remaining gaps or recycling closed orders in a full range.
+    for _ in range(12):
+        candidate = 1000 + secrets.randbelow(9000)
+        if not db.execute('SELECT 1 FROM orders WHERE order_number=? OR (order_number IS NULL AND id=?) LIMIT 1',
+                          (candidate, candidate)).fetchone():
+            return candidate
     used_numbers, active_numbers = set(), set()
     for number, status in db.execute(
         'SELECT COALESCE(order_number,id), status FROM orders '
@@ -941,6 +951,15 @@ def driver_sample_quality(previous, sample, clock):
     if recent and previous['gps_accuracy'] is not None:
         if measured <= (previous['gps_measured_ms'] or 0) or accuracy > max(50, previous['gps_accuracy']*2):
             return None
+        # Ignore a sudden jump between measured fixes. Allow both accuracy
+        # radii plus 55 m/s, and let a later reading recover from a bad fix.
+        if (previous['gps_measured_ms'] and 'lat' in previous.keys() and 'lon' in previous.keys()
+                and previous['lat'] is not None and previous['lon'] is not None
+                and 'lat' in sample and 'lon' in sample):
+            elapsed = (measured - previous['gps_measured_ms']) / 1000
+            metres = 1000 * pickup_distance_km(previous, dict(lat=float(sample['lat']), lon=float(sample['lon'])))
+            if metres > 55 * elapsed + accuracy + previous['gps_accuracy'] + 30:
+                return None
     return accuracy, measured
 
 
@@ -1434,28 +1453,36 @@ def assign(db, oid):
         return
     merchant = db.execute('SELECT area,lat,lon FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone() if o['merchant_id'] else None
     # Area labels and featured status must not override distance from pickup.
-    candidates = db.execute("""SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
-        EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
-        AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
-            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
-        AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
-        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))""",
-        (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))).fetchall()
-    if o['kind']=='ride':
-        candidates=[d for d in candidates if d['vehicle_type']==o['vehicle']]
-    candidates=[d for d in candidates if dispatch_driver_has_fresh_gps(d)]
     origin=dispatch_origin(o,merchant)
     if origin is None:
         db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=? AND (status<>'awaiting_driver' OR driver_id IS NOT NULL OR offer_until IS NOT NULL)",(oid,))
         if o['status']!='awaiting_driver': log(db,oid,'بانتظار تحديد موقع الاستلام لتوزيع الطلب')
         return
-    def distance(d):
-        if d['lat'] is None or d['lon'] is None: return float('inf')
-        a,b=map(math.radians,(origin[0],d['lat']))
-        da=math.radians(d['lat']-origin[0]);dl=math.radians(d['lon']-origin[1])
-        return 6371*2*math.asin(min(1,math.sqrt(math.sin(da/2)**2+math.cos(a)*math.cos(b)*math.sin(dl/2)**2)))
-    candidates = (d for d in candidates if not wallet_dispatch_message(db,d))
-    d=min(candidates,key=lambda x:(x['declined'],distance(x),x['id']),default=None)
+    query = """SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
+        EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
+        AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
+            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+        AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
+        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
+    params = (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
+    if o['kind']=='ride':
+        query += ' AND d.vehicle_type=?'
+        params += (o['vehicle'],)
+    if db.execute("SELECT sqlite_compileoption_used('ENABLE_MATH_FUNCTIONS')").fetchone()[0]:
+        # The haversine term is monotonic in great-circle distance. Stream
+        # nearest first so only the candidates we need cross into Python.
+        query += """ ORDER BY declined,
+            pow(sin(radians(d.lat-?)/2),2) +
+            cos(radians(?))*cos(radians(d.lat))*pow(sin(radians(d.lon-?)/2),2), d.id"""
+        candidates = db.execute(query, params + (origin[0], origin[0], origin[1]))
+    else:
+        point = dict(lat=origin[0],lon=origin[1])
+        candidates = sorted((row for row in db.execute(query,params) if dispatch_point(row['lat'],row['lon'])),
+                            key=lambda row:(row['declined'],pickup_distance_km(point,row),row['id']))
+    d=next((row for row in candidates if dispatch_driver_has_fresh_gps(row)
+            and not wallet_dispatch_message(db,row)), None)
+    if isinstance(candidates, sqlite3.Cursor):
+        candidates.close()
     if d:
         if not o['commission_locked']:
             percent,share,net=order_commission_split(db,o,d['vehicle_type'])
@@ -1479,8 +1506,17 @@ def release_wallet_offers(db, driver_id):
 
 
 def refresh_offers(db):
-    if not db.execute("SELECT 1 FROM orders WHERE status='awaiting_driver' OR (status='offered' AND offer_until<?) LIMIT 1", (int(time.time()),)).fetchone():
-        return
+    # Avoid retrying the entire queue on every poll while every courier
+    # is occupied. Expired offers must always be released first.
+    clock = int(time.time())
+    if not db.execute("SELECT 1 FROM orders WHERE status='offered' AND offer_until<? LIMIT 1", (clock,)).fetchone():
+        if not db.execute("SELECT 1 FROM orders WHERE status='awaiting_driver' LIMIT 1").fetchone():
+            return
+        if not db.execute('''SELECT 1 FROM drivers d WHERE d.available=1 AND d.break_until<=?
+                AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.driver_id=d.id
+                    AND o.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+                LIMIT 1''',(clock,)).fetchone():
+            return
     if not db.in_transaction:
         db.execute('BEGIN IMMEDIATE')
     for o in db.execute("SELECT id,driver_id FROM orders WHERE status='offered' AND offer_until<?",(int(time.time()),)).fetchall():
@@ -1694,18 +1730,35 @@ def customer_live_delta(db, since):
 
 _customer_catalog_lock = Lock()
 _customer_catalog_cache = None
+_packed_products_cache = None
+
+def pack_catalog_items(items):
+    fields = list(dict.fromkeys(field for item in items for field in item))
+    return [fields, [[item.get(field) for field in fields] for item in items]]
 
 
-def customer_catalog_state(db, known_revision=''):
+
+def customer_catalog_state(db, known_revision='', *, packed=False):
     revision=db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
     result={'customer_catalog_revision':revision,'customer_catalog_unchanged':revision==known_revision,'customer_live_revision':db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()['version']}
     if revision==known_revision:return result
-    global _customer_catalog_cache
+    global _customer_catalog_cache, _packed_products_cache
     key = (DB, revision)
     with _customer_catalog_lock:
         if _customer_catalog_cache is None or _customer_catalog_cache[0] != key:
             _customer_catalog_cache = (key, load_customer_catalog(db))
         result.update(_customer_catalog_cache[1])
+        if packed:
+            # Only shared public products. Account, prices of orders and banners
+            # remain request-specific. Preserve the normal health filter.
+            if _packed_products_cache is None or _packed_products_cache[0] != key:
+                _packed_products_cache = (key, {
+                    name + '_packed': pack_catalog_items([item for item in result[name] if not health_catalog_item(item)])
+                    for name in ('products', 'draft_catalog')
+                })
+            result.pop('products')
+            result.pop('draft_catalog')
+            result.update(_packed_products_cache[1])
     return result
 
 
@@ -2348,6 +2401,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Set-Cookie', self._session_cookie_header)
         super().end_headers()
 
+    def request_db(self, path):
+        server = getattr(self, 'server', None)
+        return server.request_db(path) if isinstance(server, WallahaHTTPServer) else connect()
+
     def session_cookie_token(self, name):
         try:
             cookie = SimpleCookie(self.headers.get('Cookie', '')).get(name)
@@ -2408,8 +2465,7 @@ class Handler(BaseHTTPRequestHandler):
             for key in ('products', 'draft_catalog'):
                 items = value.pop(key, None)
                 if items is not None:
-                    fields = list(dict.fromkeys(field for item in items for field in item))
-                    value[key + '_packed'] = [fields, [[item.get(field) for field in fields] for item in items]]
+                    value[key + '_packed'] = pack_catalog_items(items)
         data = json.dumps(value, ensure_ascii=False, separators=(',', ':') if packed else None).encode()
         compressed = len(data) > 2048 and 'gzip' in self.headers.get('Accept-Encoding', '').lower()
         if compressed: data = gzip.compress(data, compresslevel=3)
@@ -2429,6 +2485,123 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= n <= max_bytes:
             raise ValueError("حجم الطلب كبير")
         return json.loads(self.rfile.read(n) or b"{}")
+
+    def store_read(self, path):
+        def response(data, code=200):
+            return data, code
+
+        with self.request_db(path) as db:
+            user=self.user(db)
+            if not user: return response({'error':'سجّل الدخول أولًا'},401)
+            if user['role']!='merchant': return response({'error':'خاص بحساب المتجر'},403)
+            shop=merchant_shop(db,user['id'])
+            if not shop: return response({'error':'حساب المتجر غير نشط'},403)
+            if path.endswith('/order-alerts'):
+                db.execute('BEGIN')
+                orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
+                    JOIN merchant_order_pickups h ON h.order_id=o.id
+                    WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                    AND ((o.pharmacy_reply IS NOT NULL AND o.status='medicine_review')
+                    OR (o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
+                    AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)))
+                    AND h.secret IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
+                        ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
+                    ORDER BY o.id''',(shop['id'],))
+                return response({'orders':orders,**notification_audio_settings(db, 'merchant')})
+            if path.endswith('/profile'):
+                details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
+                return response({**dict(details),'username':user['username']})
+            if path.endswith('/discounts'):
+                ids=shop['product_discount_ids']
+                return response({'percent':shop['product_discount_percent'],
+                    'product_ids':json.loads(ids) if ids is not None else None,
+                    'items':store_discount_products(db,shop['id'])})
+            if path.endswith('/offers'):
+                return response({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
+                    FROM merchant_offers o JOIN products p ON p.id=o.product_id
+                    WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
+            if path.endswith('/products'):
+                db.execute('BEGIN')
+                revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
+                known = parse_qs(urlparse(self.path).query).get('revision', [''])[0]
+                if revision == known:
+                    return response({'revision':revision,'unchanged':True})
+                items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
+                    p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.offer_pack,
+                    c.active AND NOT c.deleted AS category_active
+                    FROM products p LEFT JOIN categories c ON c.name=p.category
+                    WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
+                discounts=merchant_product_discounts(db)
+                for item in items:
+                    if (item['active'] and item['category_active'] and item['price']>0
+                        and not item['price_pending'] and not health_catalog_item(item)):
+                        percent=merchant_product_discount_percent(item,discounts)
+                        if percent:
+                            item['discount_percent']=percent
+                            item['discounted_price']=merchant_product_price(item,discounts)
+                    item['sold_by_weight']=sold_by_weight(item)
+                    if item['sold_by_weight'] and item['sale_step_grams'] is None:
+                        item['stock_kg']=round(item['stock'] * weight_basis(item), 6)
+                    for key in ('merchant_id','category','requires_prescription','price_pending','category_active','price_basis_weight_kg'):
+                        item.pop(key)
+                return response({'items':items,'revision':revision})
+            db.execute('BEGIN')
+            view = parse_qs(urlparse(self.path).query).get('view', [''])[0]
+            if view == 'wallet':
+                return response({'wallet': store_wallet(db, shop['id'])})
+            historical_orders = "o.status IN ('delivered','cancelled','returned','delivery_failed')"
+            current_orders = """(o.status='returning' OR
+                (o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review')) OR (
+                o.payment_status='confirmed' AND o.medicine_review=0 AND
+                (NOT o.prescription_only OR o.quote_accepted) AND
+                o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))"""
+            conditions = {'current': current_orders, 'history': historical_orders}
+            condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
+            orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
+                o.pharmacy_reply,
+                o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review','new','awaiting_driver')
+                    AND h.secret IS NULL AS can_view_prescription,
+                d.name AS driver_name,h.secret IS NOT NULL AS prepared,h.combined,
+                h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
+                COALESCE(h.collected_at,(SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
+                    'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم',
+                    'استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم'
+                ))) AS picked_up_at,
+                (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action=
+                    'تم التسليم وأرفق الطيار صورة المكان') AS delivered_at
+                FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
+                LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
+                WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+                AND {condition}
+                ORDER BY o.id DESC''',(shop['id'],))
+            wallet={'balance_cents':0,'pending_cents':0}
+            for order in orders:
+                secret=order.pop('handoff_secret')
+                if secret and not order['verified'] and order['status'] in ('awaiting_driver','offered','assigned','ready'):
+                    order['pickup_qr']=store_pickup_qr(order['id'],secret)
+                pending=pending_store_item(db,order['id']) if order['status'] in ('new','awaiting_driver') else None
+                order['unavailable_item']=pending['name'] if pending else ''
+                order['can_reply_prescription'] = order['pharmacy_reply'] is not None and order['status']=='medicine_review'
+                order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
+                order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash' and not order['combined']
+                items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,oi.line_cents,
+                    COALESCE(p.image,'') AS image
+                    FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
+                    WHERE oi.order_id=? AND (?=0 OR oi.pickup_merchant_id=?) ORDER BY oi.rowid''',(order['id'],order['combined'],shop['id']))
+                order['items']=items
+                order['products_cents']=store_order_cents(order, items)
+                del order['delivery_fee'], order['total']
+                if order['status']=='delivered':
+                    wallet['balance_cents']+=order['products_cents']
+                elif order['status'] in ('picked_up','on_way'):
+                    wallet['pending_cents']+=order['products_cents']
+            if view == 'history':
+                return response({'orders':orders})
+            result = {'shop':shop['name'],'orders':orders,**notification_audio_settings(db, 'merchant')}
+            if view != 'current':
+                result['wallet'] = wallet
+            return response(result)
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -2487,118 +2660,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({'error':'الروشتة غير متاحة لهذه الصيدلية'},404)
                 return self.respond({'image':order['prescription']})
         if path in ('/api/store/orders','/api/store/order-alerts','/api/store/products','/api/store/profile','/api/store/offers','/api/store/discounts'):
-            with connect() as db:
-                user=self.user(db)
-                if not user: return self.respond({'error':'سجّل الدخول أولًا'},401)
-                if user['role']!='merchant': return self.respond({'error':'خاص بحساب المتجر'},403)
-                shop=merchant_shop(db,user['id'])
-                if not shop: return self.respond({'error':'حساب المتجر غير نشط'},403)
-                if path.endswith('/order-alerts'):
-                    db.execute('BEGIN')
-                    orders=rows(db,'''SELECT o.id,o.order_number FROM orders o
-                        JOIN merchant_order_pickups h ON h.order_id=o.id
-                        WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
-                        AND ((o.pharmacy_reply IS NOT NULL AND o.status='medicine_review')
-                        OR (o.status IN ('new','awaiting_driver') AND o.payment_status='confirmed'
-                        AND o.medicine_review=0 AND (NOT o.prescription_only OR o.quote_accepted)))
-                        AND h.secret IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM store_unavailable u JOIN order_items i
-                            ON i.rowid=u.item_id AND i.order_id=u.order_id WHERE u.order_id=o.id)
-                        ORDER BY o.id''',(shop['id'],))
-                    return self.respond({'orders':orders,**notification_audio_settings(db, 'merchant')})
-                if path.endswith('/profile'):
-                    details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
-                    return self.respond({**dict(details),'username':user['username']})
-                if path.endswith('/discounts'):
-                    ids=shop['product_discount_ids']
-                    return self.respond({'percent':shop['product_discount_percent'],
-                        'product_ids':json.loads(ids) if ids is not None else None,
-                        'items':store_discount_products(db,shop['id'])})
-                if path.endswith('/offers'):
-                    return self.respond({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
-                        FROM merchant_offers o JOIN products p ON p.id=o.product_id
-                        WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
-                if path.endswith('/products'):
-                    db.execute('BEGIN')
-                    revision = db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
-                    known = parse_qs(urlparse(self.path).query).get('revision', [''])[0]
-                    if revision == known:
-                        return self.respond({'revision':revision,'unchanged':True})
-                    items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
-                        p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.offer_pack,
-                        c.active AND NOT c.deleted AS category_active
-                        FROM products p LEFT JOIN categories c ON c.name=p.category
-                        WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
-                    discounts=merchant_product_discounts(db)
-                    for item in items:
-                        if (item['active'] and item['category_active'] and item['price']>0
-                            and not item['price_pending'] and not health_catalog_item(item)):
-                            percent=merchant_product_discount_percent(item,discounts)
-                            if percent:
-                                item['discount_percent']=percent
-                                item['discounted_price']=merchant_product_price(item,discounts)
-                        item['sold_by_weight']=sold_by_weight(item)
-                        if item['sold_by_weight'] and item['sale_step_grams'] is None:
-                            item['stock_kg']=round(item['stock'] * weight_basis(item), 6)
-                        for key in ('merchant_id','category','requires_prescription','price_pending','category_active','price_basis_weight_kg'):
-                            item.pop(key)
-                    return self.respond({'items':items,'revision':revision})
-                db.execute('BEGIN')
-                view = parse_qs(urlparse(self.path).query).get('view', [''])[0]
-                if view == 'wallet':
-                    return self.respond({'wallet': store_wallet(db, shop['id'])})
-                historical_orders = "o.status IN ('delivered','cancelled','returned','delivery_failed')"
-                current_orders = """(o.status='returning' OR
-                    (o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review')) OR (
-                    o.payment_status='confirmed' AND o.medicine_review=0 AND
-                    (NOT o.prescription_only OR o.quote_accepted) AND
-                    o.status IN ('new','awaiting_driver','offered','assigned','ready','picked_up','on_way')))"""
-                conditions = {'current': current_orders, 'history': historical_orders}
-                condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
-                orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
-                    o.pharmacy_reply,
-                    o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review','new','awaiting_driver')
-                        AND h.secret IS NULL AS can_view_prescription,
-                    d.name AS driver_name,h.secret IS NOT NULL AS prepared,h.combined,
-                    h.verified_driver_id IS NOT NULL AS verified,h.secret AS handoff_secret,
-                    COALESCE(h.collected_at,(SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
-                        'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم',
-                        'استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم'
-                    ))) AS picked_up_at,
-                    (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action=
-                        'تم التسليم وأرفق الطيار صورة المكان') AS delivered_at
-                    FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
-                    LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
-                    WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
-                    AND {condition}
-                    ORDER BY o.id DESC''',(shop['id'],))
-                wallet={'balance_cents':0,'pending_cents':0}
-                for order in orders:
-                    secret=order.pop('handoff_secret')
-                    if secret and not order['verified'] and order['status'] in ('awaiting_driver','offered','assigned','ready'):
-                        order['pickup_qr']=store_pickup_qr(order['id'],secret)
-                    pending=pending_store_item(db,order['id']) if order['status'] in ('new','awaiting_driver') else None
-                    order['unavailable_item']=pending['name'] if pending else ''
-                    order['can_reply_prescription'] = order['pharmacy_reply'] is not None and order['status']=='medicine_review'
-                    order['can_prepare']=not pending and not order['prepared'] and order['status'] in ('new','awaiting_driver')
-                    order['can_report_unavailable']=order['can_prepare'] and order['payment']=='cash' and not order['combined']
-                    items=rows(db,'''SELECT oi.rowid AS item_id,oi.name,oi.quantity,oi.unit,oi.requested_amount,oi.unit_price,oi.line_cents,
-                        COALESCE(p.image,'') AS image
-                        FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id
-                        WHERE oi.order_id=? AND (?=0 OR oi.pickup_merchant_id=?) ORDER BY oi.rowid''',(order['id'],order['combined'],shop['id']))
-                    order['items']=items
-                    order['products_cents']=store_order_cents(order, items)
-                    del order['delivery_fee'], order['total']
-                    if order['status']=='delivered':
-                        wallet['balance_cents']+=order['products_cents']
-                    elif order['status'] in ('picked_up','on_way'):
-                        wallet['pending_cents']+=order['products_cents']
-                if view == 'history':
-                    return self.respond({'orders':orders})
-                result = {'shop':shop['name'],'orders':orders,**notification_audio_settings(db, 'merchant')}
-                if view != 'current':
-                    result['wallet'] = wallet
-                return self.respond(result)
+            # Release the read slot and snapshot before compression or socket I/O.
+            return self.respond(*self.store_read(path))
         if path == '/health':
             try:
                 with connect() as db:
@@ -2801,7 +2864,7 @@ class Handler(BaseHTTPRequestHandler):
                 if params.get('customer_catalog',[''])[0]=='compact':
                     self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
                     db.execute('BEGIN')
-                    return self.respond({**customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]),
+                    return self.respond({**customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog),
                         'banner_offers':published_banner_offers(db),'areas':AREAS,
                         'area_fees':{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')},
                         'services':rows(db,'SELECT * FROM services WHERE active=1 ORDER BY rowid')})
@@ -2864,7 +2927,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             return
         if path == "/api/driver/offers":
-            with connect() as db:
+            with self.request_db(path) as db:
                 user = self.user(db)
                 if not user: return self.respond({"error":"سجل الدخول أولًا"},401)
                 if user["role"] != "driver": return self.respond({"error":"خاص بالطيار فقط"},403)
@@ -3004,7 +3067,7 @@ class Handler(BaseHTTPRequestHandler):
             if compact_customer:
                 self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
-                view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0]))
+                view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog))
             if user['role']=='customer':
                 if not compact_customer:
                     view['store_groups'] = store_groups(db, public=True)
@@ -3206,7 +3269,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             path = urlparse(self.path).path
             data = self.body()
-            with connect() as db:
+            with self.request_db(path) as db:
                 actor=self.user(db)
                 if actor and actor['staff_permissions'] is not None:
                     readable=path=='/api/admin/activity' and staff_access(actor,'admin-activity') or path=='/api/admin/chat/archive' and (staff_access(actor,'admin-orders') or staff_access(actor,'admin-driver-list'))
@@ -4972,7 +5035,7 @@ class Handler(BaseHTTPRequestHandler):
                     available=db.execute('SELECT available FROM drivers WHERE id=?',(d['id'],)).fetchone() if d else None
                     if not available or not available['available']: return self.respond({'error':'المندوب غير متاح'},403)
                     if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
-                    previous=db.execute('SELECT gps_accuracy,gps_measured_ms,location_at FROM drivers WHERE id=?',(d['id'],)).fetchone()
+                    previous=db.execute('SELECT lat,lon,gps_accuracy,gps_measured_ms,location_at FROM drivers WHERE id=?',(d['id'],)).fetchone()
                     quality=driver_sample_quality(previous,data,time.time())
                     if quality is None: return self.respond({'ok':True,'location_saved':False})
                     check_cancelled_trip_location(db,d['id'],lat,lon,data)
@@ -4989,17 +5052,57 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class WallahaHTTPServer(ThreadingHTTPServer):
-    request_queue_size = 256
+    request_queue_size = 4096
+
+    @contextmanager
+    def request_db(self, path):
+        if path not in ('/api/order', '/api/store/orders', '/api/store/order-alerts', '/api/driver/offers', '/api/location', '/api/store/ready'):
+            with connect() as db:
+                yield db
+            return
+        # Limit competing SQLite readers on heavily polled endpoints.
+        gate = self._store_readers if path in ('/api/store/orders', '/api/store/order-alerts') else nullcontext()
+        with gate, self.checkout() as db:
+            yield db
+
+    @contextmanager
+    def checkout(self):
+        # Exclusive checkout per request. No session or response is cached.
+        try:
+            db = self._connections.get_nowait()
+        except Empty:
+            db = connect(pooled=True)
+        try:
+            with db:
+                yield db
+        except BaseException:
+            db.close()
+            raise
+        else:
+            self._connections.put_nowait(db)
+
+    def server_close(self):
+        super().server_close()
+        self._workers.shutdown(wait=True)
+        while True:
+            try:
+                self._connections.get_nowait().close()
+            except Empty:
+                break
+
 
     def __init__(self, address, handler):
+        self._store_readers = BoundedSemaphore(1)
+        self._connections = LifoQueue()
         self._request_slots = BoundedSemaphore(8)
+        self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="http")
         super().__init__(address, handler)
 
     def process_request(self, request, client_address):
         self._request_slots.acquire()
         try:
             request.settimeout(15)
-            super().process_request(request, client_address)
+            self._workers.submit(self.process_request_thread, request, client_address)
         except BaseException:
             self._request_slots.release()
             raise

@@ -174,7 +174,9 @@ class StoreHandoffTest(unittest.TestCase):
             self.assertEqual(status, 200, replay)
             self.assertTrue(replay['duplicate'])
             self.assertEqual(replay['order_number'], result['order_number'])
-            with patch.object(server.secrets, 'choice', side_effect=min) as choose:
+            # Force repeated collisions on the fast path and verify the fallback.
+            with patch.object(server.secrets, 'randbelow', return_value=result['order_number']-1000), \
+                    patch.object(server.secrets, 'choice', side_effect=min) as choose:
                 status, second = app.request(app.customer, '/api/order', {**payload, 'client_request_id': 'second-order'})
             self.assertEqual(status, 200, second)
             self.assertNotIn(result['order_number'], choose.call_args.args[0])
