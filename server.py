@@ -402,6 +402,7 @@ def init():
                 db.execute("UPDATE settings SET value=? WHERE key='delivery_base_fee'",(str((legacy*Decimal('3')).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)),))
                 db.execute("UPDATE settings SET value=? WHERE key='delivery_extra_rate'",(str(legacy.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)),))
             db.execute("UPDATE settings SET value='' WHERE key='per_km_rate'")
+        seed_parcel_rate(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES ('quote_secret',?)",(secrets.token_hex(32),))
         for commission_key in ('products','delivery','custom',*RIDE_RATE_KEYS.values()):
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",('commission_'+commission_key,'0'))
@@ -1226,6 +1227,18 @@ def welcome_shipping_cents(kind, original_cents, terms):
     return percent_discount_cents(original_cents,terms.get('welcome_shipping_percent',0)) if kind in ('products','delivery') else 0
 
 
+STORE_RATE_KEYS=('delivery_base_km','delivery_base_fee','delivery_extra_rate')
+PARCEL_RATE_KEYS=('parcel_base_km','parcel_base_fee','parcel_extra_rate')
+
+
+def seed_parcel_rate(db):
+    # Snapshot the existing tariff once, including installations configured after setup.
+    prices=dict(db.execute('SELECT key,value FROM settings WHERE key IN (?,?,?)',STORE_RATE_KEYS))
+    if all(prices.get(k) for k in STORE_RATE_KEYS):
+        db.executemany('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)',
+                       [(key,prices[source]) for key,source in zip(PARCEL_RATE_KEYS,STORE_RATE_KEYS)])
+
+
 def delivery_rate(db, kind, vehicle):
     if kind=='ride':
         key=RIDE_RATE_KEYS.get(vehicle)
@@ -1234,7 +1247,7 @@ def delivery_rate(db, kind, vehicle):
         keys=(key+'_base_km',key+'_base',key+'_extra')
         error='لم تحدد الإدارة تسعيرة هذه المركبة بعد'
     else:
-        keys=('delivery_base_km','delivery_base_fee','delivery_extra_rate')
+        keys=PARCEL_RATE_KEYS if kind=='delivery' else STORE_RATE_KEYS
         error='لم تُفعّل الإدارة تسعير الكيلومتر بعد'
     prices={r['key']:r['value'] for r in db.execute('SELECT key,value FROM settings WHERE key IN (?,?,?)',keys)}
     if not all(prices.get(k) for k in keys):
@@ -2399,7 +2412,7 @@ def staff_state(view, permissions):
     if 'admin-delivery-rate' not in allowed: view['area_fees']={}
     if 'admin-orders' not in allowed and 'admin-driver-list' not in allowed: view['chat_threads']=[];view['chat_counts']={}
     view['driver_wallets']={};view['wallet_unlocked']=False
-    view['settings']={k:v for k,v in view['settings'].items() if (k.startswith('commission_') and 'admin-commission' in allowed) or ((k in ('delivery_fee','per_km_rate','delivery_base_km','delivery_base_fee','delivery_extra_rate') or k.startswith('ride_')) and 'admin-delivery-rate' in allowed)}
+    view['settings']={k:v for k,v in view['settings'].items() if (k.startswith('commission_') and 'admin-commission' in allowed) or ((k in ('delivery_fee','per_km_rate','delivery_base_km','delivery_base_fee','delivery_extra_rate') or k in PARCEL_RATE_KEYS or k.startswith('ride_')) and 'admin-delivery-rate' in allowed)}
     view['staff_permissions']=list(allowed)
     return view
 
@@ -4358,13 +4371,16 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('اكتب مبلغًا من صفر إلى 100000 جنيه')
                     db.execute("INSERT OR REPLACE INTO settings VALUES ('extra_pickup_fee_cents',?)",
                                (str(store_item_cents(amount)),))
-                elif path == '/api/delivery-rate':
+                elif path in ('/api/delivery-rate','/api/parcel-rate'):
+                    is_parcel=path=='/api/parcel-rate'
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     if 'return_percent' in data:
                         rate=Decimal(str(data['return_percent']))
                         if not rate.is_finite() or not 0<=rate<=100: raise ValueError('نسبة المرتجع من صفر إلى 100')
                         db.execute("UPDATE settings SET value=? WHERE key='return_percent'",(str(rate),))
-                    legacy=data.get('per_km_rate')
+                    if is_parcel and any(not str(data.get(k,'')).strip() for k in ('base_km','base_fee','extra_rate')):
+                        raise ValueError('أدخل المسافة وسعر البداية وسعر الكيلومتر الإضافي')
+                    legacy=None if is_parcel else data.get('per_km_rate')
                     base_km=str(data.get('base_km','3')).strip() or '3'
                     base=str(data.get('base_fee','')).strip()
                     extra=str(data.get('extra_rate','')).strip()
@@ -4385,10 +4401,12 @@ class Handler(BaseHTTPRequestHandler):
                         amount=Decimal(value)
                         if not amount.is_finite() or amount<0 or amount>100000: raise ValueError('السعر يجب أن يكون من صفر وحتى 100000 جنيه')
                         values.append(str(amount.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)))
-                    db.execute("UPDATE settings SET value=? WHERE key='delivery_base_km'",(str(threshold.normalize()),))
-                    db.execute("UPDATE settings SET value=? WHERE key='delivery_base_fee'",(values[0],))
-                    db.execute("UPDATE settings SET value=? WHERE key='delivery_extra_rate'",(values[1],))
-                    db.execute("UPDATE settings SET value=? WHERE key='per_km_rate'",(values[1],))
+                    keys=PARCEL_RATE_KEYS if is_parcel else STORE_RATE_KEYS
+                    db.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+                                   list(zip(keys,(format(threshold,'f'),*values))))
+                    if not is_parcel:
+                        db.execute("UPDATE settings SET value=? WHERE key='per_km_rate'",(values[1],))
+                        seed_parcel_rate(db)
                 elif path == '/api/ride-rates':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     key=RIDE_RATE_KEYS.get(str(data.get('vehicle','')))
@@ -4782,8 +4800,9 @@ class Handler(BaseHTTPRequestHandler):
                     # Service prices require admin review; fee is shown only for catalog orders.
                     if kind != "products": fee = 0
                     km_quote=None
-                    delivery_pricing={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN ('delivery_base_km','delivery_base_fee','delivery_extra_rate')")}
-                    delivery_priced=all(delivery_pricing.get(k) for k in ('delivery_base_km','delivery_base_fee','delivery_extra_rate'))
+                    pricing_keys=PARCEL_RATE_KEYS if kind=='delivery' else STORE_RATE_KEYS
+                    delivery_pricing=dict(db.execute("SELECT key,value FROM settings WHERE key IN (?,?,?)",pricing_keys))
+                    delivery_priced=all(delivery_pricing.get(k) for k in pricing_keys)
                     if kind=='delivery' and not delivery_priced: raise ValueError('تعريفة التوصيل بالكيلومتر غير مكتملة في لوحة الإدارة')
                     ride_rate_key=RIDE_RATE_KEYS.get(data.get('vehicle','')) if kind=='ride' else None
                     ride_prices={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN (?,?,?)",(ride_rate_key+'_base_km',ride_rate_key+'_base',ride_rate_key+'_extra'))} if ride_rate_key else {}
