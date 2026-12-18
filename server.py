@@ -528,7 +528,7 @@ def init():
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         if 'service_key' not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
             db.execute("ALTER TABLE orders ADD COLUMN service_key TEXT DEFAULT ''")
-        for column,definition in [('shop_anywhere','INTEGER NOT NULL DEFAULT 0')]:
+        for column,definition in [('shop_anywhere','INTEGER NOT NULL DEFAULT 0'),('delivery_admin_id','INTEGER')]:
             if column not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
         for column in ('shipment_type','shipment_other','sender_name','sender_phone','recipient_name','recipient_phone'):
@@ -870,7 +870,7 @@ def admin_daily_stats(db):
         COALESCE(k.meters,0) AS meters_today
         FROM drivers d LEFT JOIN orders o ON o.driver_id=d.id AND EXISTS (
             SELECT 1 FROM events e WHERE e.order_id=o.id
-            AND e.action IN ('تم التسليم','تم التسليم وأرفق الطيار صورة المكان')
+            AND e.action IN ('تم التسليم','تم التسليم وأرفق الطيار صورة المكان','أكدت الإدارة التسليم نيابة عن الطيار لضعف الشبكة')
             AND e.at>=? AND e.at<?
         )
         LEFT JOIN driver_distance_daily k ON k.driver_id=d.id AND k.day=?
@@ -2706,8 +2706,8 @@ class Handler(BaseHTTPRequestHandler):
                     'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم',
                     'استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم'
                 ))) AS picked_up_at,
-                (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action=
-                    'تم التسليم وأرفق الطيار صورة المكان') AS delivered_at
+                (SELECT MIN(e.at) FROM events e WHERE e.order_id=o.id AND e.action IN (
+                    'تم التسليم وأرفق الطيار صورة المكان','أكدت الإدارة التسليم نيابة عن الطيار لضعف الشبكة')) AS delivered_at
                 FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
                 LEFT JOIN drivers d ON d.id=COALESCE(h.verified_driver_id,o.driver_id)
                 WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
@@ -3205,6 +3205,7 @@ class Handler(BaseHTTPRequestHandler):
                 o["items"] = item_groups.get(o['id'], [])
                 o["events"] = event_groups.get(o['id'], [])
                 if user['role']!='admin':
+                    o.pop('delivery_admin_id',None)
                     if user['role']=='customer' and o['status'] not in TRACKABLE_ORDER_STATUSES:
                         o['driver_lat']=o['driver_lon']=o['driver_location_at']=None
                         if o['status']!='delivered':
@@ -4948,6 +4949,15 @@ class Handler(BaseHTTPRequestHandler):
                             if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+86400<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
                             if datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time() and not shift['second_selfie']: raise ValueError('التقط صورة الشيفت الثانية قبل قبول طلب جديد')
                     elif user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
+                    manual_delivery = action=='admin_deliver'
+                    if manual_delivery:
+                        if user['role']!='admin' or user['staff_permissions'] is not None:
+                            return self.respond({'error':'غير مصرح'},403)
+                        if not o['driver_id'] or data.get('driver_id')!=o['driver_id'] or data.get('total')!=o['total'] or data.get('payment')!=o['payment']:
+                            return self.respond({'error':'بيانات الطلب اتغيرت. راجع الطيار والمبلغ من جديد.'},409)
+                        if data.get('confirmed') is not True or o['payment_status']!='confirmed':
+                            raise ValueError('تأكد من الدفع ومن استلام العميل للطلب')
+                        action='delivered'
                     alternate_store = None
                     if action=='customer_cancel' and 'unavailable_revision' in data:
                         alternate_store = db.execute('SELECT category FROM merchants WHERE id=?',(o['merchant_id'],)).fetchone()
@@ -5126,7 +5136,12 @@ class Handler(BaseHTTPRequestHandler):
                         release_wallet_offers(db, d['id'])
                         db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         log(db,oid,'تم إرجاع الشحنة للمرسل والتحصيل وإرفاق صورة المرتجع')
-                    elif action=='delivered' and o['status']=='delivered' and o['delivery_photo']:
+                    elif action=='delivered' and o['status']=='delivered':
+                        # A delayed courier upload can supply the missing proof without settling twice.
+                        if not manual_delivery and o['delivery_admin_id'] and not o['delivery_photo'] and valid_image(data.get('delivery_photo'),1_000_000):
+                            db.execute('UPDATE orders SET delivery_photo=? WHERE id=?',(data['delivery_photo'],oid))
+                            log(db,oid,'أرفق الطيار صورة التسليم بعد تأكيد الإدارة')
+                            db.commit()
                         # The courier may have lost the response after the first commit.
                         return self.respond({'ok':True})
                     elif action in ('picked_up','on_way') and o['status']=='on_way' and o['pickup_photo']:
@@ -5134,12 +5149,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({'ok':True})
                     elif action in ("picked_up", "on_way", "delivered") and o["driver_id"] and o["status"] in ({'picked_up': ('assigned','ready'),'on_way':('picked_up',),'delivered':('picked_up','on_way')}[action]):
                         pickup_photo=str(data.get('pickup_photo',''))
-                        delivery_photo=str(data.get('delivery_photo',''))
+                        delivery_photo='' if manual_delivery else str(data.get('delivery_photo',''))
                         if action=='picked_up':
                             if db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone():
                                 raise ValueError('امسح رمز QR من تطبيق المتجر لتأكيد الاستلام')
                         if action=='picked_up' and not valid_image(pickup_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان استلام الطلب')
-                        if action=='delivered' and not valid_image(delivery_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان تسليم الطلب')
+                        if action=='delivered' and not manual_delivery and not valid_image(delivery_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان تسليم الطلب')
                         if action=='delivered' and o['payment']=='cash' and data.get('cash_collected') is not True: raise ValueError('أكد تحصيل المبلغ النقدي أولًا')
                         if action=='delivered' and not o['commission_locked']:
                             driver=db.execute('SELECT vehicle_type FROM drivers WHERE id=?',(o['driver_id'],)).fetchone()
@@ -5156,15 +5171,17 @@ class Handler(BaseHTTPRequestHandler):
                                 db.execute('UPDATE orders SET pickup_lat=?,pickup_lon=? WHERE id=?',(plat,plon,oid))
                             db.execute('UPDATE orders SET pickup=? WHERE id=?',(shop,oid))
                         if action=='picked_up': db.execute("UPDATE orders SET pickup_photo=?,status='on_way' WHERE id=?",(pickup_photo,oid))
-                        elif action=='delivered': db.execute("UPDATE orders SET delivery_photo=?,status=? WHERE id=?",(delivery_photo,action,oid))
+                        elif action=='delivered':
+                            db.execute("UPDATE orders SET delivery_photo=?,status=?,delivery_admin_id=? WHERE id=?",
+                                       (delivery_photo,action,user['id'] if manual_delivery else None,oid))
                         else: db.execute("UPDATE orders SET status=? WHERE id=?",(action,oid))
                         if action=='delivered' and o['tier_reward_base'] is not None:
                             db.execute('UPDATE users SET customer_tier_last_reward_orders=MAX(COALESCE(customer_tier_last_reward_orders,0),?) WHERE id=?',(o['tier_reward_base'],o['user_id']))
                         if action=='delivered':
                             if o['payment']=='cash':
                                 db.execute('UPDATE orders SET cash_collected=1 WHERE id=?',(oid,))
-                            release_wallet_offers(db,d['id'])
-                        log(db, oid, {"picked_up": "استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم", "on_way": "المندوب في الطريق", "delivered": "تم التسليم وأرفق الطيار صورة المكان"}[action])
+                            release_wallet_offers(db,o['driver_id'])
+                        log(db, oid, 'أكدت الإدارة التسليم نيابة عن الطيار لضعف الشبكة' if manual_delivery else {"picked_up": "استلم المندوب الطلب وأرفق صورة الاستلام وهو في الطريق للتسليم", "on_way": "المندوب في الطريق", "delivered": "تم التسليم وأرفق الطيار صورة المكان"}[action])
                     elif action=='settle_cash' and (o['payment']=='cash' or o['status']=='returned') and o['status'] in ('delivered','returned') and o['cash_collected'] and not o['cash_settled']:
                         if not unlocked(self,db): raise ValueError('افتح المحفظة بكلمة السر أولًا')
                         verify_owner(self,db,user,data.get('wallet_password'))
