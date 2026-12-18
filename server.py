@@ -5277,12 +5277,12 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
     @contextmanager
     def request_db(self, path):
-        if path not in ('/api/order', '/api/store/orders', '/api/store/order-alerts', '/api/driver/offers', '/api/location', '/api/store/ready'):
+        if path not in ('/api/order', '/api/store/products', '/api/store/orders', '/api/store/order-alerts', '/api/driver/offers', '/api/location', '/api/store/ready'):
             with connect() as db:
                 yield db
             return
         # Limit competing SQLite readers on heavily polled endpoints.
-        gate = self._store_readers if path in ('/api/store/orders', '/api/store/order-alerts') else nullcontext()
+        gate = self._store_readers if path in ('/api/store/products', '/api/store/orders', '/api/store/order-alerts') else nullcontext()
         # SQLite allows one writer. Queue checkouts before opening a transaction
         # so competing orders cannot repeatedly win BEGIN IMMEDIATE over a waiter.
         if path == '/api/order':

@@ -563,10 +563,12 @@ offerForm.onsubmit=async event=>{
     if(session===sessionVersion)offerSave.disabled=false;
   }
 };
-async function loadOffers(){
-  const session=sessionVersion;
+let offerReadSequence=0,offerPoll=null;
+async function loadOffers(conditional=false){
+  const session=sessionVersion,sequence=++offerReadSequence;
   const response=await request('store/offers');
-  if(session!==sessionVersion||sessionState!=='signed-in')return;
+  if(session!==sessionVersion||sessionState!=='signed-in'||sequence!==offerReadSequence)return;
+  if(conditional&&JSON.stringify(storeOffers)===JSON.stringify(response.items))return;
   storeOffers=response.items;
   offerList.replaceChildren(...storeOffers.map(offer=>{
     const row=node('div'), meta=node('div'), remove=node('button','إيقاف العرض');
@@ -1474,7 +1476,12 @@ byId('logout').onclick=async()=>{
   finally{signingOut=false}
 };
 async function pollStoreProducts(){
-  if(sessionState!=='signed-in'||byId('products-screen').hidden)return;
+  if(sessionState!=='signed-in')return;
+  const offersVisible=!byId('offers-screen').hidden;
+  if(!offersVisible&&byId('products-screen').hidden)return;
+  if(offersVisible&&!offerPoll){
+    offerPoll=loadOffers(true).catch(()=>{}).finally(()=>{offerPoll=null});
+  }
   try{await loadProducts(true)}
   catch{/* The next poll retries without clearing the displayed catalog. */}
 }
