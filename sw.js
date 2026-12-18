@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v131-orders';
+const SHELL='wallaha-shell-v132-recovery';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{
@@ -63,9 +63,21 @@ self.addEventListener('fetch',event=>{
       <style>body{font:18px sans-serif;text-align:center;margin:25vh 20px}button{background:#b83800;color:white;font:inherit;border:none;border-radius:12px;padding:12px 24px}</style>
       <h2>تعذّر الاتصال بولعة</h2><p>هنحاول تاني لما يرجع الاتصال.</p>
       <button onclick="location.reload()">إعادة المحاولة</button>
-      <script>addEventListener('online',()=>location.reload(),{once:true});
-      try{const key='lastAutoRetry';if(Date.now()-Number(sessionStorage.getItem(key))>60000){
-      sessionStorage.setItem(key,Date.now());setTimeout(()=>location.reload(),3500)}}catch{}</script></html>`,
+      <script>
+      let waiting=false,timer,delay=2500;
+      async function reconnect(){
+        if(waiting||document.hidden)return;
+        clearTimeout(timer);waiting=true;
+        const controller=new AbortController(),limit=setTimeout(()=>controller.abort(),6000);
+        try{
+          const response=await fetch('/health',{cache:'no-store',signal:controller.signal});
+          if(response.ok&&(await response.json()).ok){location.reload();return}
+        }catch{}finally{clearTimeout(limit);waiting=false}
+        delay=Math.min(15000,delay*2);timer=setTimeout(reconnect,delay);
+      }
+      addEventListener('online',reconnect);
+      document.addEventListener('visibilitychange',reconnect);
+      timer=setTimeout(reconnect,delay);</script></html>`,
       {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
   }
   cached=await lookup;

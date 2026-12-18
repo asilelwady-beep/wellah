@@ -46,7 +46,7 @@ APP_TERMS_VERSION = "2026-12-10-r3"
 PUBLISHED_APP_TERMS_VERSIONS = frozenset((
     "2026-12-10", "2026-12-10-r2", APP_TERMS_VERSION,
 ))
-APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'catalog-import.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
+APP_UI_REVISION = hashlib.sha256(b'\0'.join((ROOT / name).read_bytes() for name in ('index.html', 'maps.js', 'features.js', 'catalog-import.js', 'menu-loading.js', 'sw.js')) + APP_TERMS_VERSION.encode()).hexdigest()[:16]
 DB = Path(os.environ.get('WALLAHA_DB_PATH', str(ROOT / 'wallaha.sqlite3')))
 AREAS = ["مدينة البدرشين", "أبو رجوان البحري", "أبو رجوان القبلي", "أبو صير", "ميت رهينة", "سقارة", "دهشور", "زاوية دهشور", "الشوبك الغربي", "الطرفاية", "المرازيق", "الشنباب", "العزيزية"]
 ADMIN_COOKIE_NAME = "__Host-wallah-admin"
@@ -2436,12 +2436,16 @@ def record_app_terms(db, user_id, version):
 
 @lru_cache(maxsize=5)
 def app_document(path):
+    # Inline the recovery code so it is available even with a weak connection.
+    loader = (ROOT / 'menu-loading.js').read_text().replace('</script', '<\\/script')
+    def with_loader(html):
+        return html.replace('</body>', '<script>' + loader + '</script></body>', 1).encode()
     if path == '/store':
         html = (ROOT / 'store.html').read_text()
         for name, url in (('vendor/qrcode.js', '/vendor/qrcode.js'), ('catalog-import.js', '/catalog-import.js?v=1')):
             source = (ROOT / name).read_text().replace('</script', '<\\/script')
             html = html.replace(f'<script src="{url}"></script>', '<script>' + source + '</script>')
-        return html.encode()
+        return with_loader(html)
     html = (ROOT / 'index.html').read_text().replace('__WALLAHA_UI_REVISION__', APP_UI_REVISION)
     html = html.replace('__WALLAHA_TERMS_VERSION__', APP_TERMS_VERSION)
     if path in ('/', '/customer', '/admin'):
@@ -2451,7 +2455,7 @@ def app_document(path):
             html = re.sub(r'<script src="/' + re.escape(name) + r'\?[^"<>]*"></script>',
                           lambda match: '<script>' + source + '</script>', html)
             html = re.sub(r'<link rel="preload" as="script" href="/' + re.escape(name) + r'\?[^"<>]*">', '', html)
-    return html.encode()
+    return with_loader(html)
 
 
 @lru_cache(maxsize=6)

@@ -416,7 +416,11 @@ async function rememberSession(value){
   });
 }
 let sessionState='checking', sessionVersion=0, loading=false, snapshot='', signingOut=false;
-const message=value=>{byId('message').textContent=value};
+function message(value,source=''){
+  const target=byId('message');
+  target.dataset.source=source;
+  target.textContent=value;
+}
 const products=byId('products'), productForm=byId('product-form');
 const deliveredOrders=byId('delivered-orders'), cancelledOrders=byId('cancelled-orders');
 const historyButtons=[...byId('history-filters').querySelectorAll('button')];
@@ -625,7 +629,7 @@ function showScreen(screen, navigate=true){
   }
   if(screen==='products'&&navigate){
     renderProducts();
-    loadProducts(true).catch(error=>{byId('product-status').textContent=error.message});
+    loadProducts(true).catch(()=>{});
   }
 }
 for(const button of navButtons)button.onclick=()=>showScreen(button.dataset.screen);
@@ -1016,7 +1020,7 @@ function orderCard(order){
       photo.alt='';
       photo.loading='lazy';
       photo.decoding='async';
-      photo.onerror=()=>photo.remove();
+
       photo.src=item.image;
       line.append(photo);
     }
@@ -1222,7 +1226,7 @@ async function refresh(force=false){
     heardOrders=new Set(ready.map(order=>order.id));
     render(data,force);
     const opening=sessionState==='checking';
-    if(opening)message('');
+    if(opening||byId('message').dataset.source==='orders')message('');
     sessionState='signed-in';
     login.hidden=true;dashboard.hidden=false;
     syncNativeStoreAlerts();
@@ -1246,7 +1250,7 @@ async function refresh(force=false){
       const showError=sessionState==='signed-in'||error.status===403;
       clearSession();
       message(showError?error.message:'');
-    }else message(error.message);
+    }else message(error.message,'orders');
   }
   finally{loading=false}
 }
@@ -1258,22 +1262,33 @@ async function mutate(button,path,data){
 }
 const productPageSize=48, moreProducts=byId('more-products');
 let storeProducts=null, productLimit=productPageSize;
-let productRevision='',productRequestSequence=0,productRequestsPending=0;
+let productRevision='',productRequestSequence=0,productRequestsPending=0,productReadError='';
 async function loadProducts(conditional=false){
   if(conditional&&productRequestsPending)return;
   const session=sessionVersion, sequence=++productRequestSequence;
   const query=conditional&&productRevision?'?revision='+encodeURIComponent(productRevision):'';
   productRequestsPending++;
+  const status=byId('product-status');
+  const stopLoading=(!storeProducts||productReadError)&&!byId('products-screen').hidden?window.menuLoading?.('جارٍ تحميل المنتجات…'):null;
   try{
     const data=await request('store/products'+query);
-    if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence||data.unchanged)return;
+    if(sessionState!=='signed-in'||session!==sessionVersion||sequence!==productRequestSequence)return;
+    if(productReadError&&status.textContent===productReadError)status.textContent='';
+    productReadError='';
+    if(data.unchanged)return;
     productRevision=data.revision||'';
     configurePharmacy(Boolean(data.pharmacy));
     byId('add-product').disabled=false;
     storeProducts=prioritizeLowStock(data.items);
     if(!byId('offers-screen').hidden)renderOfferOptions();
     if(!byId('products-screen').hidden)renderProducts();
-  }finally{productRequestsPending--}
+  }catch(error){
+    if(session===sessionVersion&&sequence===productRequestSequence&&!byId('products-screen').hidden){
+      productReadError='تعذر تحديث المنتجات. هنحاول تاني تلقائيًا.';
+      status.textContent=productReadError;
+    }
+    throw error;
+  }finally{productRequestsPending--;stopLoading?.()}
 }
 let offerOptionProducts;
 function renderOfferOptions(){

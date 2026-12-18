@@ -1392,6 +1392,12 @@ async function retryStateRead(read) {
   await new Promise(resolve=>setTimeout(resolve,800));
   return read();
 }
+function showSyncWarning(message){
+  connectionMessage=message;
+  const app=$('app');
+  app.querySelector(':scope > .connection-status[role="status"]')?.remove();
+  app.insertAdjacentHTML('afterbegin',connectionStatusHTML(message));
+}
 function clearSyncWarning(){
   offline=false;
   connectionMessage='';
@@ -1575,6 +1581,7 @@ async function apiRequest(path,data){const options={method:'POST',headers:{'Cont
 function driverRenderKey(s){const p=s.driver_profile?{...s.driver_profile,lat:null,lon:null,location_at:null,gps_accuracy:null}:null;const orders=(s.orders||[]).map(({driver_lat,driver_lon,driver_location_at,...o})=>o);return JSON.stringify({...s,driver_profile:p,orders})}
 function driverGpsKey(s){return JSON.stringify([s.driver_profile?.lat,s.driver_profile?.lon,s.driver_profile?.location_at,s.driver_profile?.gps_accuracy,(s.orders||[]).map(o=>[o.id,o.driver_lat,o.driver_lon,o.driver_location_at])])}
 async function retryAppData(button){
+  if(button)window.retryMenuPhotos?.();
   if(expectedAppRole!=='customer')return refresh(true);
   if(button){button.disabled=true;button.textContent='جارٍ تحديث البيانات…'}
   clearStartupRetry();
@@ -1645,6 +1652,8 @@ async function performRefresh(force=false){
   if(previewMode)return browsePreview(true);
   if(!token){state=null;offline=false;if(['/','/customer'].includes(location.pathname))await browsePreview(true);else render();return}
   const fallback = expectedAppRole === 'customer' ? customerStartupFallback(true) : null;
+  const stopLoading=state&&connectionMessage?window.menuLoading?.('جارٍ تحديث البيانات…'):null;
+  let received=false;
   try{
     const stateView=expectedAppRole==='driver'?(location.pathname==='/driver/settings'?'settings':driverView==='history'?'history':'active'):'';
     const stateParams=expectedAppRole==='customer'?customerCatalogQuery():new URLSearchParams();if(stateView)stateParams.set('driver_view',stateView);if(expectedAppRole==='admin')setAdminCatalogParams(stateParams,state,adminNeedsProducts());
@@ -1661,6 +1670,7 @@ async function performRefresh(force=false){
     clearStartupRetry();
     const previousState=cachedReadOnly?null:state;
     state=expectedAppRole==='customer'?mergeCustomerCatalog(loadedState,state):mergeAdminCatalog(loadedState,previousState);
+    received=true;
     clearSyncWarning();
     if(expectedAppRole&&state.user.role!==expectedAppRole){appRoleError='الحساب المحفوظ ليس حساب '+({driver:'طيار',customer:'عميل',admin:'مسؤول'}[expectedAppRole])+'. سجّل الدخول بالحساب المناسب لهذا التطبيق.';token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;previewMode=false;offline=false;cachedReadOnly=false;render();return}
     appRoleError='';try{localStorage.setItem(appTokenKey,token)}catch(e){}loadCustomerAddress();offline=false;cachedReadOnly=false;cachedCatalogActive=false;tab=state.user.role;
@@ -1693,14 +1703,20 @@ async function performRefresh(force=false){
     if(tab==='customer')renderLiveCustomer();else render()
   }catch(e){
     if(e.name==='SupersededRead'){fallback?.cancel();return}
+    if(received){
+      console.error('View update failed',e);
+      showSyncWarning('تعذر عرض التحديث. حاول مرة تانية.');
+      return;
+    }
     fallback?.show();
     offline=false;
     connectionMessage='تعذر تحديث البيانات. هنحاول تاني تلقائيًا.';
     if(state&&tab==='admin'){paintAdminRefreshStatus();return}
     scheduleStartupRetry();
     if(!state&&token){showStartupLoading(connectionMessage,true);return}
-    render();
-  }
+    if(state)showSyncWarning(connectionMessage);
+    else render();
+  }finally{stopLoading?.()}
 }
 let driverAudio=null,driverSoundEnabled=false,driverSoundError='',driverOfferAccount=null;
 const heardDriverOffers=new Set();
@@ -2250,7 +2266,7 @@ function customerOffersMarkup(storeId=null){
     const backdrop=source&&storeId===null?`<img class="offer-backdrop" src="${esc(source)}" alt="" aria-hidden="true" decoding="async">`:'';
     const caption=`<div class="offer-caption-art"><strong>${esc(item.title)}</strong></div>`;
     const content=source
-      ? `<img class="offer-artwork" src="${esc(source)}" draggable="false" alt="${esc([item.title,item.detail].filter(Boolean).join(' · '))}" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div hidden>${caption}</div>`
+      ? `<img class="offer-artwork" src="${esc(source)}" draggable="false" alt="${esc([item.title,item.detail].filter(Boolean).join(' · '))}" decoding="async" onerror="this.style.position='absolute';this.style.opacity='0';this.nextElementSibling.hidden=false" onload="this.style.position='';this.style.opacity='';this.nextElementSibling.hidden=true"><div hidden>${caption}</div>`
       : caption;
     const artwork=storeId===null&&item.purchase?.store_available
       ? `<button type="button" class="offer-art-link" aria-label="افتح متجر ${esc(item.purchase.merchant_name)}: ${esc(item.title)}" onclick="this.closest('walla-offers').openMerchant(${index},event)">${content}</button>`
@@ -3129,7 +3145,7 @@ function adminOverview(){const orders=state.orders||[],drivers=state.drivers||[]
 let adminProductQuery='',adminProductLimit=40,adminProductCategory='',adminProductTrash=false;
 function adminProductItems(){const match=adminProductQuery?searchMatcher(adminProductQuery):null;return (adminProductTrash?(state.archived_products||[]):(state.products||[])).filter(p=>(!selectedAdminMerchantId||p.merchant_id===selectedAdminMerchantId)&&(!adminProductCategory||p.category===adminProductCategory)&&(!match||match(p.name+' '+p.category))).sort((a,b)=>Number(hasCatalogPrice(b))-Number(hasCatalogPrice(a))||a.id-b.id)}
 function refreshAdminProductList(){let box=$('admin-product-list');if(box)box.innerHTML=adminProductRows()}
-function adminProductRows(){if(adminProductTrash)return archivedAdminProductRows();let items=adminProductItems(),visible=items.slice(0,adminProductLimit);return `<p class="admin-product-count">${items.length} منتج مطابق · عرض ${visible.length}</p><div class="admin-product-grid">${visible.map(p=>`<article class="admin-product-card"><div class="admin-product-head"><img src="${esc(p.image||'/product-illustration/'+p.id+'.svg')}" alt="${esc(p.name)}" loading="lazy" onerror="this.src='/icon.svg'"><div><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small>${p.price_pending?'<span class="tag">مسودة · بدون سعر</span>':''}</div></div><div class="admin-product-fields"><label>المحل<select id="merchant-${p.id}" ${selectedAdminMerchantId?'disabled':''}>${state.merchants.filter(m=>selectedAdminMerchantId?m.id===selectedAdminMerchantId:m.category===p.category).map(m=>`<option value="${m.id}" ${p.merchant_id===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label><label>السعر بالجنيه<input id="price-${p.id}" type="number" min="0" step="0.01" value="${p.price_pending?'':p.price}" placeholder="بدون سعر"></label><label>الكمية المتاحة<input id="stock-${p.id}" type="number" min="0" step="${p.sale_step_grams>0?0.001:1}" value="${p.stock}"></label></div>${p.category==='أدوية'?'<p class="muted">سعر العبوة كما هو، والتوصيل منفصل.</p>':`<div class="admin-product-quick"><span>زيادة سريعة للسعر</span><button type="button" onclick="addToPrice(${p.id},2)">+٢ ج</button><button type="button" onclick="addToPrice(${p.id},5)">+٥ ج</button></div>`}<div class="admin-product-checks"><label><input id="active-${p.id}" type="checkbox" ${p.active||p.price_pending?'checked':''}> إظهار للعميل بعد الحفظ</label><label><input id="rx-${p.id}" type="checkbox" ${p.requires_prescription?'checked':''}> يحتاج وصفة</label></div><div class="admin-product-actions"><button onclick="updateProduct(${p.id})">حفظ ونشر</button><button class="secondary" onclick="removeProduct(${p.id})">إخفاء المنتج</button><button type="button" class="secondary" style="color:#b42318" onclick="archiveAdminProduct(${p.id},this)">حذف المنتج</button></div></article>`).join('')}</div>${items.length>adminProductLimit?'<button class="admin-product-more" onclick="adminProductLimit+=40;refreshAdminProductList()">عرض المزيد</button>':''}`}
+function adminProductRows(){if(adminProductTrash)return archivedAdminProductRows();let items=adminProductItems(),visible=items.slice(0,adminProductLimit);return `<p class="admin-product-count">${items.length} منتج مطابق · عرض ${visible.length}</p><div class="admin-product-grid">${visible.map(p=>`<article class="admin-product-card"><div class="admin-product-head"><img src="${esc(p.image||'/product-illustration/'+p.id+'.svg')}" alt="${esc(p.name)}" loading="lazy"><div><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small>${p.price_pending?'<span class="tag">مسودة · بدون سعر</span>':''}</div></div><div class="admin-product-fields"><label>المحل<select id="merchant-${p.id}" ${selectedAdminMerchantId?'disabled':''}>${state.merchants.filter(m=>selectedAdminMerchantId?m.id===selectedAdminMerchantId:m.category===p.category).map(m=>`<option value="${m.id}" ${p.merchant_id===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label><label>السعر بالجنيه<input id="price-${p.id}" type="number" min="0" step="0.01" value="${p.price_pending?'':p.price}" placeholder="بدون سعر"></label><label>الكمية المتاحة<input id="stock-${p.id}" type="number" min="0" step="${p.sale_step_grams>0?0.001:1}" value="${p.stock}"></label></div>${p.category==='أدوية'?'<p class="muted">سعر العبوة كما هو، والتوصيل منفصل.</p>':`<div class="admin-product-quick"><span>زيادة سريعة للسعر</span><button type="button" onclick="addToPrice(${p.id},2)">+٢ ج</button><button type="button" onclick="addToPrice(${p.id},5)">+٥ ج</button></div>`}<div class="admin-product-checks"><label><input id="active-${p.id}" type="checkbox" ${p.active||p.price_pending?'checked':''}> إظهار للعميل بعد الحفظ</label><label><input id="rx-${p.id}" type="checkbox" ${p.requires_prescription?'checked':''}> يحتاج وصفة</label></div><div class="admin-product-actions"><button onclick="updateProduct(${p.id})">حفظ ونشر</button><button class="secondary" onclick="removeProduct(${p.id})">إخفاء المنتج</button><button type="button" class="secondary" style="color:#b42318" onclick="archiveAdminProduct(${p.id},this)">حذف المنتج</button></div></article>`).join('')}</div>${items.length>adminProductLimit?'<button class="admin-product-more" onclick="adminProductLimit+=40;refreshAdminProductList()">عرض المزيد</button>':''}`}
 function addToPrice(id,amount){const input=$('price-'+id);if(!input||input.value.trim()===''||!Number.isFinite(Number(input.value)))return alert('اكتب السعر الأساسي الأول');input.value=(Math.round((Number(input.value)+amount)*100)/100).toFixed(2);input.focus()}
 function downloadPriceSheet(products=state.products,filename='اسعار-منتجات-ولعه.csv'){if(tab!=='admin'||!state?.products)return;const columns=['رقم المنتج','الاسم','القسم','السعر الحالي جنيه','الكمية','ظاهر','المحل','سعر مرجعي للمراجعة','مصدر المرجع','تاريخ مراجعة السعر'];const rows=products.map(p=>[p.id,p.name,p.category,p.price_pending?'':p.price,p.stock,p.active?'نعم':'لا',state.merchants.find(m=>m.id===p.merchant_id)?.name||'', '', '', '']);const csv=[columns,...rows].map(row=>row.map(value=>{let cell=String(value??'');if(/^[\s]*[=+\-@]/.test(cell))cell="'"+cell;return '"'+cell.replace(/"/g,'""')+'"'}).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 function parseProductCsv(text){const rows=[];let row=[],cell='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){cell+='"';i++}else if(c==='"')quoted=false;else cell+=c}else if(c==='"')quoted=true;else if(c===','){row.push(cell);cell=''}else if(c==='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell=''}else cell+=c}if(quoted)throw Error('علامات الاقتباس في الملف غير مكتملة');if(cell.length||row.length){row.push(cell.replace(/\r$/,''));rows.push(row)}return rows.filter(r=>r.some(v=>v.trim()!==''))}
@@ -3433,6 +3449,8 @@ function customerStartupFallback(authenticated) {
 async function browsePreview(silent=false) {
   if (expectedAppRole && expectedAppRole !== 'customer') {state=null; previewMode=false; render(); return}
   const fallback = customerStartupFallback(false);
+  const stopLoading=state&&connectionMessage?window.menuLoading?.('جارٍ تحديث المنتجات…'):null;
+  let received=false;
   try {
     const {response, data} = await fetchCustomerData('/api/catalog?' + customerCatalogQuery());
     if (!response.ok) throw Error('تعذر تحميل الأقسام');
@@ -3442,6 +3460,7 @@ async function browsePreview(silent=false) {
     saveCustomerCatalogCache(current);
     previewMode = true;
     state = customerPreviewState(current);
+    received=true;
     cachedCatalogActive = false;
     offline = false;
     clearSyncWarning();
@@ -3451,6 +3470,11 @@ async function browsePreview(silent=false) {
     renderLiveCustomer();
   } catch (e) {
     if(e.name==='SupersededRead'){fallback?.cancel();return}
+    if(received){
+      console.error('Preview update failed',e);
+      showSyncWarning('تعذر عرض التحديث. حاول مرة تانية.');
+      return;
+    }
     fallback?.show();
     scheduleStartupRetry();
     offline = false;
@@ -3461,8 +3485,8 @@ async function browsePreview(silent=false) {
       showStartupLoading(connectionMessage, true);
       return;
     }
-    render();
-  }
+    showSyncWarning(connectionMessage);
+  }finally{stopLoading?.()}
 }
 function leavePreview(){previewMode=false;state=null;render()}
 let loginBusy=false;
@@ -3557,8 +3581,10 @@ function pollCustomerLive(){
       const accountChanged=Number.isSafeInteger(data.customer_account_revision)
         && data.customer_account_revision!==snapshot.customer_account_revision;
       if(data.reload_state||accountChanged){await refresh(true);return}
-      if(!data.changed)return;
-      applyCustomerLiveDelta(data);
+      if(data.changed)applyCustomerLiveDelta(data);
+      // A successful live read also confirms recovery when nothing has changed.
+      // Leave the scheduled full read intact for order/account data.
+      if(connectionMessage&&!cachedCatalogActive&&!cachedReadOnly&&startupRetryTimer)clearSyncWarning();
     }catch(e){/* The next lightweight request resumes from the last applied revision. */}
   })().finally(()=>{customerLiveInFlight=null;customerLiveTimer=setTimeout(pollCustomerLive,2000)});
   return customerLiveInFlight;
@@ -3566,7 +3592,7 @@ function pollCustomerLive(){
 function syncCustomerOnOpen() {
   if (expectedAppRole !== 'customer' || document.visibilityState !== 'visible') return;
   if (!state && !refreshInFlight && !startupRetryTimer) return;
-  if (refreshInFlight || cachedReadOnly || cachedCatalogActive || !state) {
+  if (refreshInFlight || connectionMessage || cachedReadOnly || cachedCatalogActive || !state) {
     return refresh().then(pollCustomerLive);
   }
   return pollCustomerLive();
