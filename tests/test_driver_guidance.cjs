@@ -88,7 +88,7 @@ const fix=async(lat,lon)=>{watch({timestamp:clock,coords:{latitude:lat,longitude
   assert.match(alerts.at(-1),/حفظ الاستلام/);
   vm.runInContext(source('function pickupStopsMarkup(', 'function driverProductChecklist('),ctx);
   vm.runInContext(html.split('\n').find(line=>line.startsWith('function renderDriverOld(')),ctx);
-  Object.assign(ctx,{selectedTripId:null,status:{},esc:s=>String(s??'').replaceAll('&','&amp;'),
+  Object.assign(ctx,{locationStatus:'',selectedTripId:null,status:{},esc:s=>String(s??'').replaceAll('&','&amp;'),
     driverDetailContact:()=>'',customerOrderPriceMarkup:()=>'',money:String,
     driverActions:()=>'',orderChatButton:()=>'',ratingPanel:()=>''});
   order.kind='delivery';order.return_percent=50;order.status='on_way';

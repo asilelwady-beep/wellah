@@ -251,7 +251,8 @@ function driverGpsFeedback(text){
   if(label)label.textContent=text;
 }
 let driverGpsBusy=false;
-async function locateDriverNow(){
+async function locateDriverNow(center=true){
+  const generation=gpsGeneration;
   if(driverGpsBusy||tab!=='driver'||!state)return;
   const account=state.user.id;
   driverGpsBusy=true;
@@ -270,17 +271,18 @@ async function locateDriverNow(){
       };
       try{bridge.postMessage('locate')}catch(e){clearTimeout(timer);reject(e)}
     }).finally(()=>{bridge.onmessage=null}):await getBrowserLocation();
-    if(tab!=='driver'||state?.user?.id!==account)return;
+    if(generation!==gpsGeneration||tab!=='driver'||state?.user?.id!==account)return;
     const {latitude:lat,longitude:lon,accuracy}=fix.coords;
     if(!validMapPoint(lat,lon)||!(accuracy>0&&accuracy<=75))throw Error('إشارة الموقع غير دقيقة حاليًا.');
     const map=mapViews.find(m=>m.getContainer().id==='driver-map');
-    if(map){moveDriverBike(map,[lat,lon]);map.setView([lat,lon],17)}
-    if(locationPaused){driverGpsFeedback('الموقع ظاهر عندك فقط. مشاركة الموقع متوقفة.');return}
+    if(map&&center){moveDriverBike(map,[lat,lon]);map.setView([lat,lon],17)}
+    if(!canShareGps()){driverGpsFeedback('الموقع ظاهر عندك فقط. مشاركة الموقع متوقفة.');return}
     const saved=await api('location',{lat,lon,accuracy_m:accuracy,fix_ms:fix.timestamp,foreground:document.visibilityState==='visible'});
-    if(tab!=='driver'||state?.user?.id!==account)return;
+    if(generation!==gpsGeneration||tab!=='driver'||state?.user?.id!==account)return;
+    if(saved?.location_saved!==false)driverLocalFix={lat,lon,gps_accuracy:accuracy,location_at:new Date(fix.timestamp).toISOString()};
     updateDriverMap();
-    driverGpsFeedback(saved?.location_saved===false?'تم الاحتفاظ بالقراءة الأحدث أو الأدق.':'تم تحديث موقعك. الدقة حوالي '+Math.ceil(accuracy)+' متر');
-  }catch(error){driverGpsFeedback(error.message||'تعذر تحديد الموقع. حاول تاني.')}
+    updateLocationStatus(saved?.location_saved===false?'تم الاحتفاظ بالقراءة الأحدث أو الأدق.':'تمت مشاركة موقعك · الدقة حوالي '+Math.ceil(accuracy)+' متر');
+  }catch(error){if(generation===gpsGeneration&&lastLocation<Date.now()-15000)updateLocationStatus(error.message||'تعذر تحديد الموقع. حاول تاني.')}
   finally{driverGpsBusy=false}
 }
 function showMyLocationOnMap(id){
@@ -647,7 +649,7 @@ function requestDriverRoadRoute(map,origin,target){
 function moveDriverBike(map,position){
   if(!position||!position.every(Number.isFinite))return;
   if(!map._driverMarker){
-    const icon=L.divIcon({className:'',html:'<span role="img" aria-label="موتوسيكل الطيار" style="width:44px;height:44px;display:grid;place-items:center;border:3px solid #fff;border-radius:50%;background:#e84b36;box-shadow:0 3px 12px #18212b66;font-size:25px;line-height:1">🏍️</span>',iconSize:[44,44],iconAnchor:[22,22]});
+    const icon=L.divIcon({className:'',html:'<span role="img" aria-label="موتوسيكل الطيار" style="width:44px;height:44px;display:grid;place-items:center;border:3px solid #fff;border-radius:50%;background:#e84b36;box-shadow:0 3px 12px #18212b66;font-size:25px;line-height:1"><svg viewBox="0 0 48 36" width="36" height="30" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="25" r="7"/><circle cx="38" cy="25" r="7"/><path d="M10 25h13l9-13H20l-5 5-5 8m13 0-8-11H7m31 11L30 5h-6"/><path d="M17 14h10l-5 6z" fill="white"/></svg></span>',iconSize:[44,44],iconAnchor:[22,22]});
     map._driverMarker=L.marker(position,{icon,keyboard:false,zIndexOffset:1000}).addTo(map).bindPopup('موقع الطيار الحالي',{autoPan:false});
     return;
   }
@@ -685,7 +687,8 @@ function updateDriverMap(){
     if(order.pickup_lat!=null)positions.push([Number(order.pickup_lat),Number(order.pickup_lon)]);
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
-  const profile=state.driver_profile;
+  const remote=state.driver_profile;
+  const profile=typeof driverLocalFix!=='undefined'&&driverLocalFix&&Date.parse(driverLocalFix.location_at)>(Date.parse(remote?.location_at)||0)?driverLocalFix:remote;
   const age=Date.now()-Date.parse(profile?.location_at);
   // Older responses omit location_at. Only use them right after a local fix.
   const fresh=profile?.location_at===undefined
