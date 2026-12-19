@@ -849,7 +849,10 @@ def new_order_number(db):
     if not available:
         available = sorted(used_numbers - active_numbers)
     if not available:
-        raise ValueError('كل أرقام الطلبات مستخدمة حاليًا. حاول مرة أخرى بعد إغلاق أحد الطلبات.')
+        # All four-digit numbers are busy. Keep historic and legacy IDs unambiguous.
+        return db.execute("""SELECT max(9999, COALESCE(max(order_number),0),
+            COALESCE((SELECT max(id) FROM orders WHERE order_number IS NULL),0))+1
+            FROM orders""").fetchone()[0]
     return secrets.choice(available)
 
 
@@ -1756,8 +1759,11 @@ def customer_live_delta(db, since):
     sync=db.execute('SELECT version,reload_version FROM customer_live_state WHERE id=1').fetchone()
     result={'customer_live_revision':sync['version'],'ui_revision':APP_UI_REVISION,'changed':since!=sync['version']}
     if not result['changed']:return result
+    if since < 0 or since > sync['version'] or since < sync['reload_version']:
+        result['reload_state'] = True
+        return result
     changes=rows(db,'SELECT product_id FROM customer_product_changes WHERE version>? ORDER BY version LIMIT 201',(since,))
-    result['reload_state']=since<0 or since>sync['version'] or since<sync['reload_version'] or len(changes)>200
+    result['reload_state']=len(changes)>200
     if result['reload_state']:return result
     ids=[r['product_id'] for r in changes]
     result.update(changed_product_ids=ids,products=[],draft_catalog=[],banner_offers=published_banner_offers(db),
@@ -2559,6 +2565,17 @@ class Handler(BaseHTTPRequestHandler):
         settings['max-age'] = max(0, max_age)
         self._session_cookie_header = settings.OutputString()
 
+    def sync_customer_id(self, db):
+        # Recheck session validity on every poll without loading checkout or rewards.
+        digest = self.session_digest()
+        cookie = SESSION_COOKIES.get(self.headers.get('Authorization', '').removeprefix('Bearer '))
+        if not digest or (cookie and cookie[1] != 'customer'):
+            return None
+        row = db.execute("""SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+            WHERE s.token_hash=? AND (s.expires>? OR s.expires=0)
+            AND u.disabled=0 AND u.role='customer'""", (digest, int(time.time()))).fetchone()
+        return row['id'] if row else None
+
     def user(self, db):
         digest = self.session_digest()
         if not digest: return None
@@ -2995,18 +3012,22 @@ class Handler(BaseHTTPRequestHandler):
             try:since=int(raw)
             except (ValueError,TypeError):since=-1
             if not -1<=since<=9007199254740991:since=-1
-            with connect() as db:
+            with self.request_db(path) as db:
                 db.execute('BEGIN')
-                result = customer_live_delta(db, since)
-                if self.headers.get('Authorization'):
-                    user = self.user(db)
-                    if not user or user['role'] != 'customer':
-                        return self.respond({'error':'سجل الدخول بحساب العميل'},401)
-                    result['customer_account_revision'] = customer_account_revision(db, user['id'])
-                    result.update(notification_audio_settings(db, 'customer'))
-                return self.respond(result)
+                authenticated = bool(self.headers.get('Authorization'))
+                user_id = self.sync_customer_id(db) if authenticated else None
+                if authenticated and user_id is None:
+                    result = None
+                else:
+                    result = customer_live_delta(db, since)
+                    if authenticated:
+                        result['customer_account_revision'] = customer_account_revision(db, user_id)
+                        result.update(notification_audio_settings(db, 'customer'))
+            if result is None:
+                return self.respond({'error':'سجل الدخول بحساب العميل'},401)
+            return self.respond(result)
         if path == '/api/catalog':
-            with connect() as db:
+            with self.request_db(path) as db:
                 params=parse_qs(urlparse(self.path).query)
                 if params.get('customer_catalog',[''])[0]=='compact':
                     self._pack_customer_catalog = params.get('catalog_format',[''])[0]=='rows'
@@ -5292,7 +5313,7 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
     @contextmanager
     def request_db(self, path):
-        if path not in ('/api/order', '/api/store/products', '/api/store/orders', '/api/store/order-alerts', '/api/driver/offers', '/api/location', '/api/store/ready'):
+        if path not in ('/api/customer-sync', '/api/catalog', '/api/order', '/api/store/products', '/api/store/orders', '/api/store/order-alerts', '/api/driver/offers', '/api/location', '/api/store/ready'):
             with connect() as db:
                 yield db
             return
@@ -5300,6 +5321,8 @@ class WallahaHTTPServer(ThreadingHTTPServer):
         gate = self._store_readers if path in ('/api/store/products', '/api/store/orders', '/api/store/order-alerts') else nullcontext()
         # SQLite allows one writer. Queue checkouts before opening a transaction
         # so competing orders cannot repeatedly win BEGIN IMMEDIATE over a waiter.
+        if path == '/api/customer-sync':
+            gate = self._sync_readers
         if path == '/api/order':
             gate = self._order_writer
         with gate, self.checkout() as db:
@@ -5333,6 +5356,7 @@ class WallahaHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, address, handler):
         self._order_writer = Lock()
+        self._sync_readers = BoundedSemaphore(1)
         self._store_readers = BoundedSemaphore(1)
         self._connections = LifoQueue()
         self._request_slots = BoundedSemaphore(8)

@@ -3633,7 +3633,13 @@ function privacyPolicyLink(){const raw=String(state?.privacy_policy_url||'').tri
 function accountPanel(){return `<details class="card"><summary>إعدادات حسابي</summary>${appTermsAccount()}${privacyPolicyLink()}<hr><label>كلمة المرور الحالية</label><input id="current-pass" type="password" autocomplete="current-password"><label>كلمة المرور الجديدة (10 أحرف على الأقل)</label><input id="new-pass" type="password" autocomplete="new-password"><button onclick="changePassword()">تغيير كلمة المرور</button><hr><h3>إجابة استرداد الحساب</h3><p class="muted">اكتب إجابة سرية واحفظها لاسترداد الحساب إذا نسيت كلمة المرور.</p><input id="account-recovery-answer" autocomplete="off" placeholder="اسم أو كلمة خاصة تختارها"><button class="secondary" onclick="saveRecoveryAnswer()">حفظ إجابة الاسترداد</button></details>`}
 function render(){syncOrderConversation();ensureCustomerHistory();saveMerchantEditorDraft();if(!state){merchantEditorDraft=null;merchantMapView=null;merchantPoint=null;clearDriverPhotoDraft();clearPrivateSessionData();stopLocation(false);locationAccount=null;locationAttempted=false}document.body.classList.toggle('customer-screen',tab==='customer');document.body.classList.toggle('admin-screen',!!state&&tab==='admin');document.body.classList.toggle('driver-screen',!!state&&tab==='driver');$('driver-settings-top').style.display=state&&tab==='driver'&&location.pathname==='/driver'?'grid':'none';saveChatDrafts();cleanupCustomerArchive();saveCheckoutDraft();clearMaps();$('logout').style.display=state&&tab!=='driver'?'block':'none';$('logout').textContent=previewMode?'دخول':'تسجيل الخروج';$('reload').style.display=state&&!previewMode?'block':'none';adminRenderedHTML=state&&tab==='admin'?renderAdmin():'';$('app').innerHTML=(!state?(appRoleError?'<div class="connection-status" role="alert">'+esc(appRoleError)+'</div>':'')+loginView():(tab==='customer'?renderCustomer():tab==='admin'?adminRenderedHTML:renderDriver())+(previewMode||tab==='customer'||tab==='driver'||(tab==='admin'&&adminPage!=='admin-settings')?'':accountPanel()));restoreCheckoutDraft();restoreMerchantEditorDraft();initMaps();if(state&&tab==='admin')renderProductMerchantChoices();if(state&&tab==='admin'){enforceStaffReadOnly();paintAdminRefreshStatus()}pollOrderChat();paintSupport();syncChatAlerts()}
 // Live customer data
-let customerLiveTimer=null,customerLiveInFlight=null;
+let customerLiveTimer=null,customerLiveInFlight=null,customerQuietPolls=0;
+function customerPollDelay(){
+  const active=state?.orders?.some(o=>!['delivered','cancelled','returned'].includes(o.status));
+  if(active||connectionMessage||!state||!customerQuietPolls)return 2000;
+  // Spread quiet clients across time. Foreground and online events still sync immediately.
+  return Math.min(12000,2000*(1+customerQuietPolls))+Math.floor(Math.random()*1500);
+}
 function renderLiveCustomer(){
   if(tab!=='customer'){render();return}
   if(customerView==='checkout'&&document.querySelector('.checkout-steps,.delivery-wizard')){
@@ -3689,16 +3695,18 @@ function pollCustomerLive(){
       if(state!==snapshot||refreshInFlight||submitting||window._wallahConfirmClose||document.querySelector('dialog[open],.app-confirm-backdrop'))return;
       const accountChanged=Number.isSafeInteger(data.customer_account_revision)
         && data.customer_account_revision!==snapshot.customer_account_revision;
+      customerQuietPolls=data.changed||accountChanged?0:Math.min(5,customerQuietPolls+1);
       if(data.reload_state||accountChanged){await refresh(true);return}
       if(data.changed)applyCustomerLiveDelta(data);
       // A successful live read also confirms recovery when nothing has changed.
       // Leave the scheduled full read intact for order/account data.
       if(connectionMessage&&!cachedCatalogActive&&!cachedReadOnly&&startupRetryTimer)clearSyncWarning();
-    }catch(e){/* The next lightweight request resumes from the last applied revision. */}
-  })().finally(()=>{customerLiveInFlight=null;customerLiveTimer=setTimeout(pollCustomerLive,2000)});
+    }catch(e){customerQuietPolls=0}
+  })().finally(()=>{customerLiveInFlight=null;customerLiveTimer=setTimeout(pollCustomerLive,customerPollDelay())});
   return customerLiveInFlight;
 }
 function syncCustomerOnOpen() {
+  customerQuietPolls=0;
   if (expectedAppRole !== 'customer' || document.visibilityState !== 'visible') return;
   if (!state && !refreshInFlight && !startupRetryTimer) return;
   if (refreshInFlight || connectionMessage || cachedReadOnly || cachedCatalogActive || !state) {
