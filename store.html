@@ -1250,7 +1250,7 @@ async function refresh(force=false){
       const showError=sessionState==='signed-in'||error.status===403;
       clearSession();
       message(showError?error.message:'');
-    }else message(error.message,'orders');
+    }else if(sessionState==='checking')message('جارٍ الاتصال…','orders');
   }
   finally{loading=false}
 }

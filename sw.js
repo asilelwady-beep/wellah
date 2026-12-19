@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v132-recovery';
+const SHELL='wallaha-shell-v133-quiet-sync';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{
@@ -60,9 +60,8 @@ self.addEventListener('fetch',event=>{
     // Keep recovery available when Android cleared the cache or storage failed.
     return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
-      <style>body{font:18px sans-serif;text-align:center;margin:25vh 20px}button{background:#b83800;color:white;font:inherit;border:none;border-radius:12px;padding:12px 24px}</style>
+      <style>body{font:18px sans-serif;text-align:center;margin:25vh 20px}</style>
       <h2>تعذّر الاتصال بولعة</h2><p>هنحاول تاني لما يرجع الاتصال.</p>
-      <button onclick="location.reload()">إعادة المحاولة</button>
       <script>
       let waiting=false,timer,delay=2500;
       async function reconnect(){

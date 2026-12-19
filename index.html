@@ -1348,7 +1348,7 @@ body.driver-screen main{max-width:960px;padding-bottom:40px}.driver-ui-icon{widt
 </style></head><body><script>let showLaunch=false;if(showLaunch&&!location.pathname.startsWith('/admin')&&!location.pathname.includes('settings')){document.write("<div id=\"launch-splash\" aria-hidden=\"true\"><div class=\"launch-scene\"><div class=\"launch-road\"></div><div class=\"launch-barrier\"></div><svg class=\"launch-bike\" viewBox=\"0 0 300 190\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"bike-paint\" x1=\"90\" y1=\"70\" x2=\"205\" y2=\"140\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ffac43\"/><stop offset=\".55\" stop-color=\"#ff571b\"/><stop offset=\"1\" stop-color=\"#c32915\"/></linearGradient><linearGradient id=\"metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop stop-color=\"#e1e9ee\"/><stop offset=\"1\" stop-color=\"#526271\"/></linearGradient></defs><path d=\"M5 105h45M16 119h32M0 133h38\" stroke=\"#ff913c\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\".6\"/><ellipse cx=\"158\" cy=\"171\" rx=\"109\" ry=\"8\" fill=\"#000\" opacity=\".3\"/><circle cx=\"77\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"77\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><circle cx=\"237\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"237\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><path d=\"m77 139 46-32 36 31H77m82-1 53-38 25 40\" stroke=\"#a6b5c3\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"m211 80 26 59\" stroke=\"#e9d9b9\" stroke-width=\"8\"/><path d=\"M103 85c24-25 54-24 82-5l24 12-27 38-48-8-29-20z\" fill=\"url(#bike-paint)\"/><path d=\"m184 76 27 3 13 27-37 8 10-21z\" fill=\"#ff7029\"/><path d=\"m214 82 15 4-4 11-12-3z\" fill=\"#fff7c8\"/><path d=\"m50 98 54-16 18 14-68 14z\" fill=\"#fd7827\"/><path d=\"M87 85h49\" stroke=\"#252b39\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"m116 133 38 9-10 11-49-10\" fill=\"#697b8d\"/><path d=\"m170 65 33 2 11 13\" stroke=\"#d1dbe1\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"m146 62-29 24 37 28-9 23\" stroke=\"#263643\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"m145 62 26 12 28-8\" stroke=\"#ff792b\" stroke-width=\"13\" stroke-linecap=\"round\"/><path d=\"M135 49c-6-17 7-30 24-27 15 3 21 14 17 28z\" fill=\"#ff7934\"/><path d=\"m155 29 23 9-4 11-23-5z\" fill=\"#192b3f\"/><path d=\"m140 27 11-3\" stroke=\"#ffc775\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg><svg class=\"launch-fire\" viewBox=\"0 0 300 280\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"fire-gradient\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"0\"><stop stop-color=\"#ff4020\"/><stop offset=\".55\" stop-color=\"#ff932b\"/><stop offset=\"1\" stop-color=\"#ffcf62\"/></linearGradient></defs><path d=\"M153 270C81 270 46 225 61 176c9-30 35-48 34-91 25 13 38 36 39 58 34-41 7-85 31-138 12 41 53 61 56 105 15-9 18-25 19-41 48 65 46 98 30 139-17 43-58 64-117 62Z\" fill=\"url(#fire-gradient)\"/><path d=\"M157 262c-48 0-76-31-66-68 7-25 26-40 29-69 16 14 19 32 19 48 22-23 20-57 28-81 11 33 41 43 43 77 8-7 13-16 15-27 24 42 20 70 2 93-16 18-39 27-70 27Z\" fill=\"#ffd267\"/><path d=\"M159 254c-26 0-43-16-40-37 3-22 25-31 30-60 12 21 8 31 21 46 9-8 12-16 12-23 27 38 15 74-23 74Z\" fill=\"#fff3c4\"/></svg><i class=\"spark\" style=\"--angle:0deg\"></i><i class=\"spark\" style=\"--angle:30deg\"></i><i class=\"spark\" style=\"--angle:60deg\"></i><i class=\"spark\" style=\"--angle:90deg\"></i><i class=\"spark\" style=\"--angle:120deg\"></i><i class=\"spark\" style=\"--angle:150deg\"></i><i class=\"spark\" style=\"--angle:180deg\"></i><i class=\"spark\" style=\"--angle:210deg\"></i><i class=\"spark\" style=\"--angle:240deg\"></i><i class=\"spark\" style=\"--angle:270deg\"></i><i class=\"spark\" style=\"--angle:300deg\"></i><i class=\"spark\" style=\"--angle:330deg\"></i><div class=\"launch-brand\">ولعة<small>مشوارك علينا</small></div></div></div>");setTimeout(()=>document.getElementById('launch-splash')?.remove(),4050)}</script><header><div><h1 class="brand"><img class="brand-mark" src="/icon.svg" alt=""> ولعه</h1><small>البدرشين وقراها · خدمات التوصيل والمشاوير</small></div><nav><button id="install" onclick="installApp()" style="display:none">تثبيت الواجهة</button><button id="reload" onclick="refresh()" style="display:none">تحديث الطلبات</button><button id="logout" onclick="logout()" style="display:none">تسجيل الخروج</button></nav><a id="driver-settings-top" class="driver-settings-link" href="/driver/settings" aria-label="إعدادات الطيار" title="إعدادات الطيار" style="display:none">⚙</a></header><main><div id="app"><section id="startup-loading" class="startup-loading" role="status" aria-live="polite">
 <div class="app-action-loading-card"><span class="app-action-spinner" aria-hidden="true"></span>
 <span data-startup-message>جارٍ تحميل التطبيق…</span>
-<button type="button" hidden onclick="retryAppData(this)">إعادة المحاولة</button></div></section></div></main><script src="/maps.js?v=driver-satellite-6"></script><script src="/catalog-import.js?v=1"></script><script src="/features.js?v=driver-debt-grace-1"></script><script>
+</div></section></div></main><script src="/maps.js?v=driver-satellite-6"></script><script src="/catalog-import.js?v=1"></script><script src="/features.js?v=driver-debt-grace-1"></script><script>
 const expectedAppRole=location.pathname.startsWith('/driver')?'driver':location.pathname==='/admin'?'admin':['/','/customer'].includes(location.pathname)?'customer':null;let appRoleError='';const appTokenKey='wallaha_token_'+(expectedAppRole||'customer');
 
 let cachedReadOnly=false,cachedCatalogActive=false,lastCustomerCatalogCacheWrite=0,connectionMessage='';
@@ -1392,12 +1392,6 @@ async function retryStateRead(read) {
   await new Promise(resolve=>setTimeout(resolve,800));
   return read();
 }
-function showSyncWarning(message){
-  connectionMessage=message;
-  const app=$('app');
-  app.querySelector(':scope > .connection-status[role="status"]')?.remove();
-  app.insertAdjacentHTML('afterbegin',connectionStatusHTML(message));
-}
 function clearSyncWarning(){
   offline=false;
   connectionMessage='';
@@ -1425,20 +1419,11 @@ function customerPreviewState(catalog){return {...catalog,products:Array.from(ne
 const startupLoadingPanel=document.getElementById('startup-loading');
 const cachedCatalogMessage='جارٍ تحديث المنتجات المعروضة من النسخة المحفوظة…';
 function showStartupLoading(message='جارٍ تحميل المنتجات…', failed=false){
-  startupLoadingPanel.querySelector('[data-startup-message]').textContent=message;
+  startupLoadingPanel.querySelector('[data-startup-message]').textContent=failed?'جارٍ الاتصال…':message;
   startupLoadingPanel.querySelector('.app-action-spinner').hidden=false;
-  startupLoadingPanel.querySelector('button').hidden=!failed;
   startupLoadingPanel.setAttribute('data-startup-failed',String(failed));
   const app=$('app');
   if(startupLoadingPanel.parentNode!==app)app.replaceChildren(startupLoadingPanel);
-}
-function connectionStatusHTML(message){
-  if(!message)return '';
-  if(cachedCatalogActive&&message===cachedCatalogMessage){
-    // The cached screen is already usable; refresh it without a second loader.
-    return '';
-  }
-  return '<div class="connection-status" role="status">'+esc(message)+' <button type="button" onclick="retryAppData(this)">إعادة المحاولة</button></div>';
 }
 let startupRetryTimer=null,startupRetryAttempt=0;
 function scheduleStartupRetry(){if(startupRetryTimer)return;const delay=Math.min(15000,1000*2**startupRetryAttempt);startupRetryAttempt=Math.min(startupRetryAttempt+1,4);startupRetryTimer=setTimeout(()=>{startupRetryTimer=null;if(document.visibilityState==='visible')refresh(true);else scheduleStartupRetry()},delay)}
@@ -1580,21 +1565,14 @@ function api(path,data){return window.runAppAction(path,data,()=>apiRequest(path
 async function apiRequest(path,data){const options={method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify(data)},safeToRetry=path==='order'||path==='delivery-quote',attemptLimit=path==='order'?5:safeToRetry?3:1;let r,v;for(let attempt=0;attempt<attemptLimit;attempt++){try{({response:r,data:v}=await fetchJsonWithTimeout('/api/'+path,options,30000));if(r.ok)break;if(safeToRetry&&(r.status>=500||r.status===408||r.status===429)&&attempt<attemptLimit-1){await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))));continue}throw Error(v.error||'تعذر تنفيذ الطلب الآن. حاول مرة أخرى.')}catch(e){const transient=['AbortError','TimeoutError','TypeError','SyntaxError'].includes(e?.name);if(!safeToRetry||!transient||attempt===attemptLimit-1){if(safeToRetry&&transient)throw Error(path==='order'?'تعذر تأكيد الاتصال بالخادم بعد عدة محاولات. طلبك لم يتأكد بعد وسلتك محفوظة؛ أعد المحاولة مع بقاء التطبيق مفتوحًا.':'تعذر حساب السعر بعد عدة محاولات. بياناتك محفوظة؛ أعد المحاولة.');if(transient)throw Error('انتهت مهلة رد الخادم. بياناتك ما زالت محفوظة؛ أعد المحاولة.');throw e}await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))))}}if(path!=='order'&&!(path==='products/import-file'&&data?.action==='preview')&&!(path==='order/action'&&data?.action==='get_delivery_photos')&&!['login','admin/login','register','logout','delivery-quote'].includes(path)){if(tab==='admin'||(path==='order/action'&&data?.action==='customer_cancel'))void refresh(true).catch(()=>{});else await refresh(true)}return v}
 function driverRenderKey(s){const p=s.driver_profile?{...s.driver_profile,lat:null,lon:null,location_at:null,gps_accuracy:null}:null;const orders=(s.orders||[]).map(({driver_lat,driver_lon,driver_location_at,...o})=>o);return JSON.stringify({...s,driver_profile:p,orders})}
 function driverGpsKey(s){return JSON.stringify([s.driver_profile?.lat,s.driver_profile?.lon,s.driver_profile?.location_at,s.driver_profile?.gps_accuracy,(s.orders||[]).map(o=>[o.id,o.driver_lat,o.driver_lon,o.driver_location_at])])}
-async function retryAppData(button){
-  if(button)window.retryMenuPhotos?.();
-  if(expectedAppRole!=='customer')return refresh(true);
-  if(button){button.disabled=true;button.textContent='جارٍ تحديث البيانات…'}
+async function retryAppData(){
   clearStartupRetry();
   window.customerReadVersion=(window.customerReadVersion||0)+1;
   window.wallahaCustomerBoot=null;
   // Only interrupt snapshot downloads. Never abort an order, payment or upload.
   for(const cancel of customerReads)cancel();
-  try{
-    await refresh(true);
-    if(token)await recoverOrderSubmission();
-  }finally{
-    if(button){button.disabled=false;button.textContent='إعادة المحاولة'}
-  }
+  await refresh(true);
+  if(token)await recoverOrderSubmission();
 }
 let refreshInFlight=null,refreshQueued=null;
 function refresh(force=false){
@@ -1636,14 +1614,6 @@ function adminHasUnfinishedEdit(){
   });
 }
 function paintAdminRefreshStatus(){
-  const app=$('app'),notice=app.querySelector(':scope > .connection-status');
-  if(notice?.dataset.message!==connectionMessage){
-    notice?.remove();
-    if(connectionMessage){
-      app.insertAdjacentHTML('afterbegin',connectionStatusHTML(connectionMessage));
-      app.firstElementChild.dataset.message=connectionMessage;
-    }
-  }
   const lastSync=$('admin-last-sync');
   if(lastSync&&adminLastSync)lastSync.textContent=adminLastSync.toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit'});
 }
@@ -1705,7 +1675,7 @@ async function performRefresh(force=false){
     if(e.name==='SupersededRead'){fallback?.cancel();return}
     if(received){
       console.error('View update failed',e);
-      showSyncWarning('تعذر عرض التحديث. حاول مرة تانية.');
+      scheduleStartupRetry();
       return;
     }
     fallback?.show();
@@ -1714,8 +1684,7 @@ async function performRefresh(force=false){
     if(state&&tab==='admin'){paintAdminRefreshStatus();return}
     scheduleStartupRetry();
     if(!state&&token){showStartupLoading(connectionMessage,true);return}
-    if(state)showSyncWarning(connectionMessage);
-    else render();
+    if(!state)render();
   }finally{stopLoading?.()}
 }
 let driverAudio=null,driverSoundEnabled=false,driverSoundError='',driverOfferAccount=null;
@@ -3472,7 +3441,7 @@ async function browsePreview(silent=false) {
     if(e.name==='SupersededRead'){fallback?.cancel();return}
     if(received){
       console.error('Preview update failed',e);
-      showSyncWarning('تعذر عرض التحديث. حاول مرة تانية.');
+      scheduleStartupRetry();
       return;
     }
     fallback?.show();
@@ -3485,7 +3454,6 @@ async function browsePreview(silent=false) {
       showStartupLoading(connectionMessage, true);
       return;
     }
-    showSyncWarning(connectionMessage);
   }finally{stopLoading?.()}
 }
 function leavePreview(){previewMode=false;state=null;render()}
@@ -3522,7 +3490,7 @@ async function changePassword(){let old=$('current-pass').value, next=$('new-pas
 async function saveRecoveryAnswer(){let answer=$('account-recovery-answer').value.trim();if(answer.length<3){alert('اكتب إجابة استرداد من 3 أحرف على الأقل');return}try{await api('account/recovery-answer',{current_password:$('current-pass').value,recovery_answer:answer});alert('تم حفظ إجابة استرداد الحساب')}catch(e){alert(e.message)}}
 function privacyPolicyLink(){const raw=String(state?.privacy_policy_url||'').trim();try{const url=new URL(raw);if(url.protocol!=='https:')return '<p class="muted">سياسة الخصوصية غير متاحة حاليًا.</p>';return `<a class="route-link" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">قراءة سياسة الخصوصية</a>`}catch{return '<p class="muted">سياسة الخصوصية غير متاحة حاليًا.</p>'}}
 function accountPanel(){return `<details class="card"><summary>إعدادات حسابي</summary>${appTermsAccount()}${privacyPolicyLink()}<hr><label>كلمة المرور الحالية</label><input id="current-pass" type="password" autocomplete="current-password"><label>كلمة المرور الجديدة (10 أحرف على الأقل)</label><input id="new-pass" type="password" autocomplete="new-password"><button onclick="changePassword()">تغيير كلمة المرور</button><hr><h3>إجابة استرداد الحساب</h3><p class="muted">اكتب إجابة سرية واحفظها لاسترداد الحساب إذا نسيت كلمة المرور.</p><input id="account-recovery-answer" autocomplete="off" placeholder="اسم أو كلمة خاصة تختارها"><button class="secondary" onclick="saveRecoveryAnswer()">حفظ إجابة الاسترداد</button></details>`}
-function render(){syncOrderConversation();ensureCustomerHistory();saveMerchantEditorDraft();if(!state){merchantEditorDraft=null;merchantMapView=null;merchantPoint=null;clearDriverPhotoDraft();clearPrivateSessionData();stopLocation(false);locationAccount=null;locationAttempted=false}document.body.classList.toggle('customer-screen',tab==='customer');document.body.classList.toggle('admin-screen',!!state&&tab==='admin');document.body.classList.toggle('driver-screen',!!state&&tab==='driver');$('driver-settings-top').style.display=state&&tab==='driver'&&location.pathname==='/driver'?'grid':'none';saveChatDrafts();cleanupCustomerArchive();saveCheckoutDraft();clearMaps();$('logout').style.display=state&&tab!=='driver'?'block':'none';$('logout').textContent=previewMode?'دخول':'تسجيل الخروج';$('reload').style.display=state&&!previewMode?'block':'none';adminRenderedHTML=state&&tab==='admin'?renderAdmin():'';const statusMessage=connectionMessage||((cachedCatalogActive||offline)?'تعذر الاتصال بالخادم الآن؛ البيانات المحفوظة ظاهرة، وسيحاول التطبيق التحديث تلقائيًا.':'');$('app').innerHTML=connectionStatusHTML(statusMessage)+(!state?(appRoleError?'<div class="connection-status" role="alert">'+esc(appRoleError)+'</div>':'')+loginView():(tab==='customer'?renderCustomer():tab==='admin'?adminRenderedHTML:renderDriver())+(previewMode||tab==='customer'||tab==='driver'||(tab==='admin'&&adminPage!=='admin-settings')?'':accountPanel()));restoreCheckoutDraft();restoreMerchantEditorDraft();initMaps();if(state&&tab==='admin')renderProductMerchantChoices();if(state&&tab==='admin'){enforceStaffReadOnly();paintAdminRefreshStatus()}pollOrderChat();paintSupport();syncChatAlerts()}
+function render(){syncOrderConversation();ensureCustomerHistory();saveMerchantEditorDraft();if(!state){merchantEditorDraft=null;merchantMapView=null;merchantPoint=null;clearDriverPhotoDraft();clearPrivateSessionData();stopLocation(false);locationAccount=null;locationAttempted=false}document.body.classList.toggle('customer-screen',tab==='customer');document.body.classList.toggle('admin-screen',!!state&&tab==='admin');document.body.classList.toggle('driver-screen',!!state&&tab==='driver');$('driver-settings-top').style.display=state&&tab==='driver'&&location.pathname==='/driver'?'grid':'none';saveChatDrafts();cleanupCustomerArchive();saveCheckoutDraft();clearMaps();$('logout').style.display=state&&tab!=='driver'?'block':'none';$('logout').textContent=previewMode?'دخول':'تسجيل الخروج';$('reload').style.display=state&&!previewMode?'block':'none';adminRenderedHTML=state&&tab==='admin'?renderAdmin():'';$('app').innerHTML=(!state?(appRoleError?'<div class="connection-status" role="alert">'+esc(appRoleError)+'</div>':'')+loginView():(tab==='customer'?renderCustomer():tab==='admin'?adminRenderedHTML:renderDriver())+(previewMode||tab==='customer'||tab==='driver'||(tab==='admin'&&adminPage!=='admin-settings')?'':accountPanel()));restoreCheckoutDraft();restoreMerchantEditorDraft();initMaps();if(state&&tab==='admin')renderProductMerchantChoices();if(state&&tab==='admin'){enforceStaffReadOnly();paintAdminRefreshStatus()}pollOrderChat();paintSupport();syncChatAlerts()}
 // Live customer data
 let customerLiveTimer=null,customerLiveInFlight=null;
 function renderLiveCustomer(){
