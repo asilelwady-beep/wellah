@@ -1562,7 +1562,7 @@ window.runAppAction=(path,data,request)=>{
   const pending=Promise.resolve().then(request).finally(()=>{appActionRequests.delete(key);finish()});appActionRequests.set(key,pending);return pending;
 };
 function api(path,data){return window.runAppAction(path,data,()=>apiRequest(path,data))}
-async function apiRequest(path,data){const options={method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify(data)},safeToRetry=path==='order'||path==='delivery-quote',attemptLimit=path==='order'?5:safeToRetry?3:1;let r,v;for(let attempt=0;attempt<attemptLimit;attempt++){try{({response:r,data:v}=await fetchJsonWithTimeout('/api/'+path,options,30000));if(r.ok)break;if(safeToRetry&&(r.status>=500||r.status===408||r.status===429)&&attempt<attemptLimit-1){await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))));continue}throw Error(v.error||'تعذر تنفيذ الطلب الآن. حاول مرة أخرى.')}catch(e){const transient=['AbortError','TimeoutError','TypeError','SyntaxError'].includes(e?.name);if(!safeToRetry||!transient||attempt===attemptLimit-1){if(safeToRetry&&transient)throw Error(path==='order'?'تعذر تأكيد الاتصال بالخادم بعد عدة محاولات. طلبك لم يتأكد بعد وسلتك محفوظة؛ أعد المحاولة مع بقاء التطبيق مفتوحًا.':'تعذر حساب السعر بعد عدة محاولات. بياناتك محفوظة؛ أعد المحاولة.');if(transient)throw Error('انتهت مهلة رد الخادم. بياناتك ما زالت محفوظة؛ أعد المحاولة.');throw e}await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))))}}if(path!=='order'&&!(path==='products/import-file'&&data?.action==='preview')&&!(path==='order/action'&&data?.action==='get_delivery_photos')&&!['login','admin/login','register','logout','delivery-quote'].includes(path)){if(tab==='admin'||(path==='order/action'&&data?.action==='customer_cancel'))void refresh(true).catch(()=>{});else await refresh(true)}return v}
+async function apiRequest(path,data){const options={method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify(data)},safeToRetry=path==='order'||path==='delivery-quote',attemptLimit=path==='order'?5:safeToRetry?3:1;let r,v;for(let attempt=0;attempt<attemptLimit;attempt++){try{({response:r,data:v}=await fetchJsonWithTimeout('/api/'+path,options,30000));if(r.ok)break;if(safeToRetry&&(r.status>=500||r.status===408||r.status===429)&&attempt<attemptLimit-1){await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))));continue}throw Error(v.error||'تعذر تنفيذ الطلب الآن. حاول مرة أخرى.')}catch(e){const transient=['AbortError','TimeoutError','TypeError','SyntaxError'].includes(e?.name);if(!safeToRetry||!transient||attempt===attemptLimit-1){if(safeToRetry&&transient)throw Object.assign(Error(path==='order'?'تعذر تأكيد الاتصال بالخادم بعد عدة محاولات. طلبك لم يتأكد بعد وسلتك محفوظة؛ أعد المحاولة مع بقاء التطبيق مفتوحًا.':'تعذر حساب السعر بعد عدة محاولات. بياناتك محفوظة؛ أعد المحاولة.'),{temporaryQuoteFailure:path==='delivery-quote'});if(transient)throw Error('انتهت مهلة رد الخادم. بياناتك ما زالت محفوظة؛ أعد المحاولة.');throw e}await new Promise(resolve=>setTimeout(resolve,Math.min(5000,800*(attempt+1))))}}if(path!=='order'&&!(path==='products/import-file'&&data?.action==='preview')&&!(path==='order/action'&&data?.action==='get_delivery_photos')&&!['login','admin/login','register','logout','delivery-quote'].includes(path)){if(tab==='admin'||(path==='order/action'&&data?.action==='customer_cancel'))void refresh(true).catch(()=>{});else await refresh(true)}return v}
 function driverRenderKey(s){const p=s.driver_profile?{...s.driver_profile,lat:null,lon:null,location_at:null,gps_accuracy:null}:null;const orders=(s.orders||[]).map(({driver_lat,driver_lon,driver_location_at,...o})=>o);return JSON.stringify({...s,driver_profile:p,orders})}
 function driverGpsKey(s){return JSON.stringify([s.driver_profile?.lat,s.driver_profile?.lon,s.driver_profile?.location_at,s.driver_profile?.gps_accuracy,(s.orders||[]).map(o=>[o.id,o.driver_lat,o.driver_lon,o.driver_location_at])])}
 async function retryAppData(){
@@ -1573,6 +1573,19 @@ async function retryAppData(){
   for(const cancel of customerReads)cancel();
   await refresh(true);
   if(token)await recoverOrderSubmission();
+}
+let driverRead=null;
+async function readDriverState(url,auth){
+  const controller=new AbortController();
+  driverRead=controller;
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+auth},cache:'no-store',signal:controller.signal});
+    return {response,data:await response.json()};
+  }finally{
+    clearTimeout(timer);
+    if(driverRead===controller)driverRead=null;
+  }
 }
 let refreshInFlight=null,refreshQueued=null;
 function refresh(force=false){
@@ -1631,7 +1644,7 @@ async function performRefresh(force=false){
     const prefetched=expectedAppRole==='admin'&&!state&&early?.token===token?await early.request:null;
     const url='/api/state'+(stateParams.toString()?'?'+stateParams:'');
     const sessionToken=token;
-    const {response:r,data:loadedState}=prefetched||(expectedAppRole==='admin'?await fetchAdminState(url,token):await (expectedAppRole==='customer'?fetchCustomerData(url,{headers:{Authorization:'Bearer '+sessionToken}}):retryStateRead(()=>fetchJsonWithTimeout(url,{headers:{Authorization:'Bearer '+sessionToken}},30000))));
+    const {response:r,data:loadedState}=prefetched||(expectedAppRole==='admin'?await fetchAdminState(url,token):await (expectedAppRole==='customer'?fetchCustomerData(url,{headers:{Authorization:'Bearer '+sessionToken}}):expectedAppRole==='driver'?readDriverState(url,sessionToken):retryStateRead(()=>fetchJsonWithTimeout(url,{headers:{Authorization:'Bearer '+sessionToken}},30000))));
     fallback?.cancel();
     if(token!==sessionToken)return;
     if(!r.ok&&r.status!==401)throw new Error('تعذر تحميل البيانات');
@@ -1644,6 +1657,7 @@ async function performRefresh(force=false){
     clearSyncWarning();
     if(expectedAppRole&&state.user.role!==expectedAppRole){appRoleError='الحساب المحفوظ ليس حساب '+({driver:'طيار',customer:'عميل',admin:'مسؤول'}[expectedAppRole])+'. سجّل الدخول بالحساب المناسب لهذا التطبيق.';token='';localStorage.removeItem(appTokenKey);localStorage.removeItem('wallaha_token');state=null;previewMode=false;offline=false;cachedReadOnly=false;render();return}
     appRoleError='';try{localStorage.setItem(appTokenKey,token)}catch(e){}loadCustomerAddress();offline=false;cachedReadOnly=false;cachedCatalogActive=false;tab=state.user.role;
+    if(tab==='customer'&&!checkingSubmission&&!submitting&&checkedAccount!==submissionKey())scheduleOrderCheck();
     if(tab==='customer'){restoreCustomerUiResume();saveCustomerCatalogCache(state)}
     checkShiftSecondReminder(previousState,state);cleanupCustomerArchive();syncDriverAutomation();acceptSharedRideDestination();
     const latest=state.orders.reduce((max,o)=>Math.max(max,o.id),0);
@@ -1864,7 +1878,11 @@ async function calculateDeliveryQuote(){
       if(!q?.quote_token||!Number.isFinite(Number(q.fee)))throw Error('تعذر الحصول على السعر النهائي. اضغط تحديث السعر للمحاولة مرة أخرى.');
       showRouteQuote(q);return q;
     }catch(e){
-      if(sequence===routeQuoteSequence){deliveryQuote=null;deliveryQuoteRouteKey='';routeQuoteError=e.message||'تعذر تحديث السعر. حاول مرة أخرى.';paintRouteQuoteStatus(routeQuoteError);refreshCheckoutTotal()}
+      if(sequence===routeQuoteSequence){
+        if(e?.temporaryQuoteFailure&&deliveryQuote?.quote_token&&deliveryQuote.expires*1000>Date.now()&&deliveryQuoteRouteKey===routeQuoteKey()&&key===state?.user?.id+'|'+routeQuoteKey()){
+          showRouteQuote(deliveryQuote);return deliveryQuote;
+        }
+        deliveryQuote=null;deliveryQuoteRouteKey='';routeQuoteError=e.message||'تعذر تحديث السعر. حاول مرة أخرى.';paintRouteQuoteStatus(routeQuoteError);refreshCheckoutTotal()}
       throw e;
     }finally{
       if(routeQuoteRequest?.sequence===sequence){routeQuoteRequest=null;const button=$('quote-refresh');if(button){button.disabled=false;button.textContent='تحديث السعر'}}
@@ -1976,31 +1994,145 @@ function recordSubmission(key,id){
   if(!key)return;
   try{if(id)localStorage.setItem(key,id);else localStorage.removeItem(key)}catch{}
 }
-async function recoverOrderSubmission(){
-  const key=submissionKey(), pending=pendingSubmission(key);
-  if(!pending||!token||submitting||checkingSubmission||offline)return false;
-  checkingSubmission=true;
+const waitingOrderText='طلبك محفوظ على الموبايل ولسه ما اتأكدش. هنحاول تلقائيًا لمدة ١٠ دقايق من وقت التأكيد. تابع الطلب هنا قبل ما تطلب تاني.';
+const queueUnavailable='تعذر حفظ الطلب على الجهاز. راجع المساحة المتاحة وحاول تاني.';
+let recoveryTimer, recoveryDelay=4000, checkedAccount='';
+const savedOrderWindow=10*60*1000;
+function scheduleOrderCheck(delay=0){
+  clearTimeout(recoveryTimer);
+  recoveryTimer=setTimeout(()=>void recoverOrderSubmission(),delay);
+}
+// One durable, immutable checkout per account. A competing tab cannot overwrite it.
+function orderQueue(key,action='read',value){
+  return new Promise((resolve,reject)=>{
+    let blocked=false;
+    const open=indexedDB.open('wallaha-customer-orders',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('pending');
+    open.onerror=()=>reject(Error(queueUnavailable));
+    open.onblocked=()=>{blocked=true;reject(Error(queueUnavailable))};
+    open.onsuccess=()=>{
+      const db=open.result;
+      if(blocked){db.close();return}
+      let tx,result;
+      try{
+        tx=db.transaction('pending',action==='read'?'readonly':'readwrite');
+        const store=tx.objectStore('pending'),get=store.get(key);
+        get.onsuccess=()=>{
+          result=get.result;
+          if(action==='add'&&!result){store.add(value,key);result=value}
+          if(action==='remove'&&result?.body.client_request_id===value)store.delete(key);
+        };
+        tx.oncomplete=()=>resolve(result);
+        tx.onabort=()=>reject(Error(queueUnavailable));
+      }catch{reject(Error(queueUnavailable))}
+      finally{db.close()}
+    };
+  });
+}
+function newCheckoutId(){
+  requestId=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
+  try{sessionStorage.setItem('wallaha_request_id',requestId)}catch{}
+}
+async function finishQueuedOrder(key,id){
+  await orderQueue(key,'remove',id);
+  if(pendingSubmission(key)===id)recordSubmission(key,null);
+  recoveryDelay=4000;
+  if(submissionKey()===key){clearTimeout(recoveryTimer);newCheckoutId()}
+}
+function sameCustomer(key,auth){
+  return key&&submissionKey()===key&&auth&&token===auth&&!previewMode&&!cachedReadOnly;
+}
+async function sendSavedOrder(key,entry,auth){
+  if(!sameCustomer(key,auth))throw Error('سجّل الدخول بنفس الحساب لمتابعة الطلب.');
+  const id=entry.body.client_request_id;
+  let result;
   try{
+    result=await fetchJsonWithTimeout('/api/order',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth},body:JSON.stringify(entry.body)},20000);
+  }catch{throw Error(waitingOrderText)}
+  const {response,data}=result;
+  if(!sameCustomer(key,auth))throw Error('سجّل الدخول بنفس الحساب لمتابعة الطلب.');
+  if(response.ok&&data?.id)return data;
+  if([400,403,409,413,422].includes(response.status)&&data?.error){
+    await finishQueuedOrder(key,id);
+    throw Object.assign(Error(data.error),{rejectedOrder:true});
+  }
+  if(response.status===401)void refresh(true);
+  throw Error(waitingOrderText);
+}
+async function submitSavedOrder(key,body,auth){
+  if(!sameCustomer(key,auth))throw Error('اتصل بحسابك وراجع الطلب قبل التأكيد.');
+  const entry={body,created:Date.now(),cart:JSON.stringify([cart,cartBudgets])};
+  let saved;
+  try{saved=await orderQueue(key,'add',entry)}catch{throw Error(queueUnavailable)}
+  recordSubmission(key,saved.body.client_request_id);
+  scheduleOrderCheck(22000);
+  if(saved!==entry)throw Error(waitingOrderText);
+  const out=await sendSavedOrder(key,entry,auth);
+  await finishQueuedOrder(key,body.client_request_id);
+  if(!sameCustomer(key,auth))throw Error('راجع طلباتك في حسابك الأصلي.');
+  return out;
+}
+async function recoverOrderSubmission(){
+  const key=submissionKey(),auth=token;
+  if(!sameCustomer(key,auth)||submitting||checkingSubmission)return false;
+  checkingSubmission=true;
+  let pending=pendingSubmission(key),retry=false;
+  try{
+    const entry=await orderQueue(key);
+    if(!sameCustomer(key,auth))return true;
+    checkedAccount=key;
+    if(entry){pending=entry.body.client_request_id;recordSubmission(key,pending)}
+    if(!pending)return false;
+    retry=true;
     const {response,data}=await fetchJsonWithTimeout('/api/order/submission?request_id='+encodeURIComponent(pending),
-      {cache:'no-store',headers:{Authorization:'Bearer '+token}},8000);
-    if(!response.ok||!data.order_id||submissionKey()!==key||pendingSubmission(key)!==pending||submitting)return false;
+      {cache:'no-store',headers:{Authorization:'Bearer '+auth}},8000);
+    if(response.status===401){void refresh(true);return true}
+    if(!response.ok||!sameCustomer(key,auth)||!Object.prototype.hasOwnProperty.call(data,'order_id'))return true;
+    let id=data.order_id;
+    if(id===null){
+      // Legacy clients only saved a reference. Never invent a replacement payload.
+      if(!entry||Date.now()-entry.created>savedOrderWindow||Date.now()<entry.created){
+        await finishQueuedOrder(key,pending);
+        retry=false;
+        alert('الطلب السابق مش مسجل على السيرفر. راجع السعر وأكّد الطلب من جديد.');
+        return true;
+      }
+      const out=await sendSavedOrder(key,entry,auth);
+      id=out.id;
+    }
+    if(!id||!sameCustomer(key,auth))return true;
     await refresh(true);
-    if(submissionKey()!==key||pendingSubmission(key)!==pending||submitting||
-       !state?.orders?.some(order=>Number(order.id)===Number(data.order_id)))return false;
-    recordSubmission(key,null);
-    cart={};cartBudgets={};checkoutDraft={};checkoutFiles={};chosenPoint=null;chosenPickup=null;
-    requestId=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
-    sessionStorage.setItem('wallaha_request_id',requestId);
-    trackingOrderId=data.order_id;
-    const recovered=state.orders.find(o=>Number(o.id)===Number(data.order_id));
+    if(!sameCustomer(key,auth))return true;
+    const recovered=state.orders?.find(o=>Number(o.id)===Number(id));
+    if(!recovered)return true;
+    await finishQueuedOrder(key,pending);
+    retry=false;
+    if(!sameCustomer(key,auth))return true;
+    if(entry?.cart===JSON.stringify([cart,cartBudgets])){
+      cart={};cartBudgets={};checkoutDraft={};checkoutFiles={};chosenPoint=null;chosenPickup=null;prescriptionOnly=false;
+    }
+    trackingOrderId=id;
     customerOrderTab=['delivered','returned','cancelled'].includes(recovered.status)?'history':'active';
     goCustomer('orders');
+    alert('تم تسجيل الطلب رقم '+displayOrderNumber(recovered));
     return true;
-  }catch{return false}
-  finally{checkingSubmission=false}
+  }catch(error){
+    if(sameCustomer(key,auth)&&pending&&error.rejectedOrder){
+      retry=false;
+      alert(error.message);
+    }
+    if(pending)retry=true;
+    return !!pending;
+  }finally{
+    checkingSubmission=false;
+    if(retry&&sameCustomer(key,auth)){
+      scheduleOrderCheck(recoveryDelay);
+      recoveryDelay=Math.min(30000,recoveryDelay*2);
+    }
+  }
 }
 function loadCustomerAddress(){if(state.user.role!=='customer')return;let key='wallaha_address_'+state.user.id;if(rememberedAccount===key)return;rememberedAccount=key;try{let saved=JSON.parse(localStorage.getItem(key)||'{}');checkoutDraft={...saved,...checkoutDraft}}catch(e){}}
-function rememberCustomerAddress(){if(!state?.user?.id||tab!=='customer'||kind!=='products')return;localStorage.setItem('wallaha_address_'+state.user.id,JSON.stringify({area:$('area').value,address:$('address').value}))}
+function rememberCustomerAddress(){if(!state?.user?.id||tab!=='customer'||kind!=='products')return;try{localStorage.setItem('wallaha_address_'+state.user.id,JSON.stringify({area:$('area').value,address:$('address').value}))}catch{}}
 function resolveOrderLocation(){
   if(kind==='products'&&addressMode==='gps'&&!chosenPoint){
     throw Error('أكد موقعك من زر «استخدم الموقع ده» أو المس مكان التسليم الصحيح على الخريطة.');
@@ -2504,7 +2636,7 @@ function orderStatusLabel(o){
   if(o.prescription_only&&o.status==='medicine_review')return 'الصيدلية بتراجع الروشتة';
   if(o.prescription_only&&o.status==='cancelled'&&o.pharmacy_reply&&!o.total)return 'الصيدلية تعذّر عليها تنفيذ الروشتة';
   return o.store_unavailable?'صنف غير متوفر · بانتظار رد العميل':o.store_preparing?'المتجر بيجهّز الطلب':status[o.status]||o.status}
-function customerOrders(){if(cachedReadOnly)return `<h2>طلباتك</h2><div class="customer-empty">جارٍ الاتصال بحسابك لعرض الطلبات. لو التحميل اتأخر، اضغط إعادة المحاولة.</div>`;const archived=o=>['delivered','cancelled','returned'].includes(o.status),current=state.orders.filter(o=>!archived(o)),history=state.orders.filter(archived),showHistory=customerOrderTab==='history',visible=showHistory?history:current;if(!showHistory&&current.length&&!current.some(o=>o.id===trackingOrderId))trackingOrderId=(current.find(o=>o.driver_id&&['assigned','ready','picked_up','on_way','returning'].includes(o.status))||current[0]).id;return `<h2>طلباتك</h2><div class="row" role="tablist" aria-label="أقسام الطلبات"><button role="tab" aria-selected="${!showHistory}" class="${showHistory?'secondary':''}" onclick="setCustomerOrderTab('active')">الطلبات الحالية (${current.length})</button><button role="tab" aria-selected="${showHistory}" class="${showHistory?'':'secondary'}" onclick="setCustomerOrderTab('history')">سجل الطلبات (${history.length})</button></div>${showHistory?'<p class="muted">الطلبات المكتملة والملغية</p>':''}${previewMode?'<div class="customer-empty">سجل الدخول علشان تشوف طلباتك.</div>':visible.length?`<div class="order-list">${visible.map(o=>`<div class="card"><span class="tag">طلب #${displayOrderNumber(o)}</span><h3>${esc(orderStatusLabel(o))}</h3><p class="muted">${esc(o.pickup_stops?.map(stop=>stop.name).join('، ')||o.merchant_name||o.pickup||o.kind)} · ${customerOrderPriceMarkup(o)}</p>${o.pharmacy_reply?`<p style="white-space:pre-wrap"><strong>رد الصيدلية</strong><br>${esc(o.pharmacy_reply)}</p>`:''}${storeItemDecision(o)}${deliveryFailureMarkup(o)}${customerDriverCard(o)}${showHistory?'':o.id===trackingOrderId?trackingPanel():`<button onclick="selectTracking(${o.id})">عرض تتبع الطلب</button>`}</div>`).join('')}</div>`:`<div class="customer-empty">${showHistory?'لا توجد طلبات مكتملة أو ملغية.':'ما عندكش طلبات جارية دلوقتي.'}</div>`}${showHistory?'':(state.pending_ratings||[]).map(ratingPanel).join('')}`}
+function customerOrders(){if(cachedReadOnly)return `<h2>طلباتك</h2><div class="customer-empty">جارٍ الاتصال بحسابك لعرض الطلبات. لو التحميل اتأخر، اضغط إعادة المحاولة.</div>`;const archived=o=>['delivered','cancelled','returned'].includes(o.status),current=state.orders.filter(o=>!archived(o)),history=state.orders.filter(archived),showHistory=customerOrderTab==='history',visible=showHistory?history:current;if(!showHistory&&current.length&&!current.some(o=>o.id===trackingOrderId))trackingOrderId=(current.find(o=>o.driver_id&&['assigned','ready','picked_up','on_way','returning'].includes(o.status))||current[0]).id;return `<h2>طلباتك</h2>${pendingSubmission(submissionKey())?'<p class="customer-empty" role="status">'+waitingOrderText+'</p>':''}<div class="row" role="tablist" aria-label="أقسام الطلبات"><button role="tab" aria-selected="${!showHistory}" class="${showHistory?'secondary':''}" onclick="setCustomerOrderTab('active')">الطلبات الحالية (${current.length})</button><button role="tab" aria-selected="${showHistory}" class="${showHistory?'':'secondary'}" onclick="setCustomerOrderTab('history')">سجل الطلبات (${history.length})</button></div>${showHistory?'<p class="muted">الطلبات المكتملة والملغية</p>':''}${previewMode?'<div class="customer-empty">سجل الدخول علشان تشوف طلباتك.</div>':visible.length?`<div class="order-list">${visible.map(o=>`<div class="card"><span class="tag">طلب #${displayOrderNumber(o)}</span><h3>${esc(orderStatusLabel(o))}</h3><p class="muted">${esc(o.pickup_stops?.map(stop=>stop.name).join('، ')||o.merchant_name||o.pickup||o.kind)} · ${customerOrderPriceMarkup(o)}</p>${o.pharmacy_reply?`<p style="white-space:pre-wrap"><strong>رد الصيدلية</strong><br>${esc(o.pharmacy_reply)}</p>`:''}${storeItemDecision(o)}${deliveryFailureMarkup(o)}${customerDriverCard(o)}${showHistory?'':o.id===trackingOrderId?trackingPanel():`<button onclick="selectTracking(${o.id})">عرض تتبع الطلب</button>`}</div>`).join('')}</div>`:`<div class="customer-empty">${showHistory?'لا توجد طلبات مكتملة أو ملغية.':pendingSubmission(submissionKey())?'':'ما عندكش طلبات جارية دلوقتي.'}</div>`}${showHistory?'':(state.pending_ratings||[]).map(ratingPanel).join('')}`}
 
 function renderCustomer(){return `<div class="customer-app">${storeUnavailableNotice()}${previewMode?'<div class="notice">تقدر تتصفح الأقسام والمحلات بدون حساب، وتسجيل الدخول مطلوب لإرسال الطلب.</div>':''}${customerView==='home'?customerHome():customerView==='store'?customerStore():customerView==='replacement'?customerReplacementStore():customerView==='alternate-store'?customerAlternateStores():customerView==='product'?customerProduct():customerView==='checkout'?customerCheckout():customerView==='account'?customerAccount():customerView==='restaurant'?`<button class="customer-back" onclick="returnCustomerHome('مطاعم')">→ رجوع للمطاعم</button><div class="store-heading"><span class="merchant-art">🍽️</span><h2>${esc(restaurantName)}</h2></div><div class="customer-empty">المنيو والأسعار لم تُضف لهذا المطعم بعد.</div>`:customerOrders()}${customerNav()}</div>`}
 async function fileData(id){let f=$(id)?.files?.[0]||checkoutFiles[id];if(!f)return '';return await new Promise((ok,fail)=>{let rd=new FileReader();rd.onload=()=>ok(rd.result);rd.onerror=fail;rd.readAsDataURL(f)})}
@@ -2515,13 +2647,22 @@ function quotedCheckoutCents(){
 async function placeOrder(){
 const reviewedTotal=kmPricing()&&!prescriptionOnly?quotedCheckoutCents():null;
 const reviewedQuote=deliveryQuote;
-if(!previewMode&&kind==='products'&&cartNeedsPrescription()&&!$('prescription')?.files?.[0]&&!checkoutFiles.prescription){alert('ارفع صورة الروشتة قبل إرسال طلب الأدوية');return}if(previewMode)return leavePreview();if(submitting||checkingSubmission)return;if(await recoverOrderSubmission())return;if(submitting||checkingSubmission)return;submitting=true;const expectedSubtotal=kind==='products'?Math.round(cartSubtotal()*100):null;const finishLoading=window.beginAppLoading('جارٍ تأكيد وإرسال الطلب…');try{unlockMessageAudio();await resolveOrderLocation();if(kind==='products'&&chosenPoint&&!$('address').value.trim())$('address').value='موقعي على الخريطة · '+$('area').value;if(kmPricing()){const shownRate=Number(reviewedQuote?.return_percent??state.settings?.return_percent??50);
+if(!previewMode&&kind==='products'&&cartNeedsPrescription()&&!$('prescription')?.files?.[0]&&!checkoutFiles.prescription){alert('ارفع صورة الروشتة قبل إرسال طلب الأدوية');return}if(previewMode)return leavePreview();if(submitting||checkingSubmission)return;if(await recoverOrderSubmission()){
+  if(pendingSubmission(submissionKey()))alert(waitingOrderText);
+  return;
+}
+if(submitting||checkingSubmission)return;
+const checkoutAuth=token,checkoutKey=submissionKey();
+let acceptedQuote;
+submitting=true;const expectedSubtotal=kind==='products'?Math.round(cartSubtotal()*100):null;const finishLoading=window.beginAppLoading('جارٍ تأكيد وإرسال الطلب…');try{unlockMessageAudio();await resolveOrderLocation();if(kind==='products'&&chosenPoint&&!$('address').value.trim())$('address').value='موقعي على الخريطة · '+$('area').value;if(kmPricing()){const shownRate=Number(reviewedQuote?.return_percent??state.settings?.return_percent??50);
 const combined=kind==='products'&&cartPickupIds().length>1;
 const shownQuote=reviewedQuote;
-let q=await calculateDeliveryQuote();
+// A signed price for this exact route is validated again in the order transaction.
+let q=shownQuote===deliveryQuote&&shownQuote?.quote_token&&deliveryQuoteRouteKey===routeQuoteKey()&&shownQuote.expires*1000>Date.now()?shownQuote:await calculateDeliveryQuote();
+acceptedQuote=q?.quote_token;
 if(combined&&q&&(!shownQuote||q.fee!==shownQuote.fee||q.extra_pickup_cents!==shownQuote.extra_pickup_cents))throw Error('راجع سعر التوصيل والتنقلات الظاهر دلوقتي وأكد الطلب مرة تانية.');if(q&&!prescriptionOnly&&(!shownQuote||reviewedTotal===null||reviewedTotal!==quotedCheckoutCents()||shownQuote.fee!==q.fee))
   throw Error('راجع السعر النهائي الظاهر دلوقتي وأكّد الطلب مرة تانية.');
-if(kind==='delivery'&&q&&shownRate!==q.return_percent)throw Error('اتغيرت رسوم المرتجع. راجع النسبة الجديدة وأكّد الطلب.');if(!q)throw Error('لم يكتمل حساب السعر. راجع نقطتي الاستلام والوصول وحاول مرة أخرى.')}rememberCustomerAddress();const pendingKey=submissionKey();let v={client_request_id:pendingSubmission(pendingKey)||requestId,kind,service_key:serviceKey,customer:$('customer').value.trim(),phone:$('phone').value.trim(),area:$('area').value,address:$('address').value.trim(),details:$('details').value,payment:$('payment').value,pickup:$('pickup')?.value||'',destination:kind==='delivery'?$('address').value.trim():$('destination')?.value||'',vehicle:$('vehicle')?.value||'',items:Object.entries(cart).filter(([,q])=>q>0).map(([id,quantity])=>({product_id:Number(id),quantity,...(Number(cartBudgets[id])>0?{spend_amount:Number(cartBudgets[id])}:{})})),proof:await fileData('proof'),prescription:prescriptionOnly?await prescriptionImage():'',reference:$('reference')?.value||'',merchant_id:quotePoints().merchant_id,pickup_merchant_ids:quotePoints().pickup_merchant_ids,prescription_only:prescriptionOnly&&kind==='products',shop_anywhere:kind==='products'&&shopAnywhere&&cartPickupIds().length<2,catalog_order:kind==='products'&&catalogOrder,shipment_type:shipmentType,shipment_other:$('shipment-other')?.value||'',sender_name:$('sender-name')?.value||'',sender_phone:$('sender-phone')?.value||'',recipient_name:$('recipient-name')?.value||'',recipient_phone:$('recipient-phone')?.value||'',address_mode:addressMode,latitude:chosenPoint?.latitude,longitude:chosenPoint?.longitude,pickup_lat:chosenPickup?.lat,pickup_lon:chosenPickup?.lon};if(expectedSubtotal!==null)v.expected_subtotal_cents=expectedSubtotal;if(kmPricing())v.delivery_quote=deliveryQuote.quote_token;recordSubmission(pendingKey,v.client_request_id);let out=await api('order',v);recordSubmission(pendingKey,null);const fallbackStatus=kind==='products'?(prescriptionOnly||cartHasMedicine()?'medicine_review':$('payment').value==='cash'?'new':'payment_review'):kmPricing()?($('payment').value==='cash'?'new':'payment_review'):'awaiting_quote';const fallbackBreakdown=checkoutDiscountBreakdown(),fallbackGrossCents=Math.round(Number(state.area_fees?.[$('area').value]||0)*100),fallbackFeeCents=deliveryQuote?Math.round(Number(deliveryQuote.fee)*100):Math.max(0,fallbackGrossCents-customerShippingDiscountCents(fallbackGrossCents)),fallbackFee=fallbackFeeCents/100,fallbackBaseCents=Math.round((kind==='products'?cartSubtotal()+fallbackFee:fallbackFee)*100),fallbackDiscountCents=fallbackBreakdown?.discountCents??(deliveryQuote?quoteOrderDiscountCents(deliveryQuote,fallbackBaseCents):checkoutOrderDiscountCents(fallbackBaseCents)),fallbackTotal=fallbackBreakdown?Math.max(0,fallbackBreakdown.grossCents-fallbackBreakdown.discountCents)/100:Math.max(0,fallbackBaseCents-fallbackDiscountCents)/100;const fallbackOrder={id:out.id,order_number:out.order_number,kind,prescription_only:v.prescription_only,status:out.status||fallbackStatus,total:Number(out.total??fallbackTotal),discount_cents:fallbackBreakdown?Math.max(0,fallbackBreakdown.grossCents-Math.round(Number(out.total??fallbackTotal)*100)):Math.round(fallbackDiscountCents),created_at:new Date().toISOString(),merchant_name:state.merchants.find(m=>m.id===merchantId)?.name||'',pickup:$('pickup')?.value||'',area:$('area').value,customer:v.customer,phone:v.phone,address:v.address,destination:v.destination,payment:v.payment,payment_status:out.payment_status||'confirmed',driver_id:out.driver_id||null,driver_name:out.driver_name||null,latitude:v.latitude,longitude:v.longitude,pickup_lat:v.pickup_lat,pickup_lon:v.pickup_lon,events:[],items:[]};cart={};cartBudgets={};prescriptionOnly=false;checkoutDraft={};checkoutFiles={};chosenPoint=null;chosenPickup=null;customerView='orders';customerOrderTab='active';trackingOrderId=out.id;requestId=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();sessionStorage.setItem('wallaha_request_id',requestId);checkoutDraft={};checkoutFiles={};void refresh(true);if(!state.orders.some(o=>Number(o.id)===Number(out.id)))state.orders=[fallbackOrder,...state.orders];const visibleOrder=state.orders.find(o=>Number(o.id)===Number(out.id));if(visibleOrder&&['delivered','cancelled','returned'].includes(visibleOrder.status))customerOrderTab='history';render();playOrderConfirmationTone(out.id);alert('تم تسجيل الطلب رقم '+displayOrderNumber(out)+' وظهر في طلباتي.')}catch(e){alert(e.message)}finally{submitting=false;finishLoading()}}
+if(kind==='delivery'&&q&&shownRate!==q.return_percent)throw Error('اتغيرت رسوم المرتجع. راجع النسبة الجديدة وأكّد الطلب.');if(!q)throw Error('لم يكتمل حساب السعر. راجع نقطتي الاستلام والوصول وحاول مرة أخرى.')}rememberCustomerAddress();const pendingKey=checkoutKey;let v={client_request_id:requestId,kind,service_key:serviceKey,customer:$('customer').value.trim(),phone:$('phone').value.trim(),area:$('area').value,address:$('address').value.trim(),details:$('details').value,payment:$('payment').value,pickup:$('pickup')?.value||'',destination:kind==='delivery'?$('address').value.trim():$('destination')?.value||'',vehicle:$('vehicle')?.value||'',items:Object.entries(cart).filter(([,q])=>q>0).map(([id,quantity])=>({product_id:Number(id),quantity,...(Number(cartBudgets[id])>0?{spend_amount:Number(cartBudgets[id])}:{})})),proof:await fileData('proof'),prescription:prescriptionOnly?await prescriptionImage():'',reference:$('reference')?.value||'',merchant_id:quotePoints().merchant_id,pickup_merchant_ids:quotePoints().pickup_merchant_ids,prescription_only:prescriptionOnly&&kind==='products',shop_anywhere:kind==='products'&&shopAnywhere&&cartPickupIds().length<2,catalog_order:kind==='products'&&catalogOrder,shipment_type:shipmentType,shipment_other:$('shipment-other')?.value||'',sender_name:$('sender-name')?.value||'',sender_phone:$('sender-phone')?.value||'',recipient_name:$('recipient-name')?.value||'',recipient_phone:$('recipient-phone')?.value||'',address_mode:addressMode,latitude:chosenPoint?.latitude,longitude:chosenPoint?.longitude,pickup_lat:chosenPickup?.lat,pickup_lon:chosenPickup?.lon};if(expectedSubtotal!==null)v.expected_subtotal_cents=expectedSubtotal;if(kmPricing())v.delivery_quote=acceptedQuote;let out=await submitSavedOrder(pendingKey,v,checkoutAuth);const fallbackStatus=kind==='products'?(prescriptionOnly||cartHasMedicine()?'medicine_review':$('payment').value==='cash'?'new':'payment_review'):kmPricing()?($('payment').value==='cash'?'new':'payment_review'):'awaiting_quote';const fallbackBreakdown=checkoutDiscountBreakdown(),fallbackGrossCents=Math.round(Number(state.area_fees?.[$('area').value]||0)*100),fallbackFeeCents=deliveryQuote?Math.round(Number(deliveryQuote.fee)*100):Math.max(0,fallbackGrossCents-customerShippingDiscountCents(fallbackGrossCents)),fallbackFee=fallbackFeeCents/100,fallbackBaseCents=Math.round((kind==='products'?cartSubtotal()+fallbackFee:fallbackFee)*100),fallbackDiscountCents=fallbackBreakdown?.discountCents??(deliveryQuote?quoteOrderDiscountCents(deliveryQuote,fallbackBaseCents):checkoutOrderDiscountCents(fallbackBaseCents)),fallbackTotal=fallbackBreakdown?Math.max(0,fallbackBreakdown.grossCents-fallbackBreakdown.discountCents)/100:Math.max(0,fallbackBaseCents-fallbackDiscountCents)/100;const fallbackOrder={id:out.id,order_number:out.order_number,kind,prescription_only:v.prescription_only,status:out.status||fallbackStatus,total:Number(out.total??fallbackTotal),discount_cents:fallbackBreakdown?Math.max(0,fallbackBreakdown.grossCents-Math.round(Number(out.total??fallbackTotal)*100)):Math.round(fallbackDiscountCents),created_at:new Date().toISOString(),merchant_name:state.merchants.find(m=>m.id===merchantId)?.name||'',pickup:$('pickup')?.value||'',area:$('area').value,customer:v.customer,phone:v.phone,address:v.address,destination:v.destination,payment:v.payment,payment_status:out.payment_status||'confirmed',driver_id:out.driver_id||null,driver_name:out.driver_name||null,latitude:v.latitude,longitude:v.longitude,pickup_lat:v.pickup_lat,pickup_lon:v.pickup_lon,events:[],items:[]};cart={};cartBudgets={};prescriptionOnly=false;checkoutDraft={};checkoutFiles={};chosenPoint=null;chosenPickup=null;customerView='orders';customerOrderTab='active';trackingOrderId=out.id;void refresh(true);if(!state.orders.some(o=>Number(o.id)===Number(out.id)))state.orders=[fallbackOrder,...state.orders];const visibleOrder=state.orders.find(o=>Number(o.id)===Number(out.id));if(visibleOrder&&['delivered','cancelled','returned'].includes(visibleOrder.status))customerOrderTab='history';render();playOrderConfirmationTone(out.id);alert('تم تسجيل الطلب رقم '+displayOrderNumber(out)+' وظهر في طلباتي.')}catch(e){alert(e.message)}finally{submitting=false;finishLoading();if(pendingSubmission(checkoutKey))scheduleOrderCheck(1500)}}
 function canCancel(o){return !o.pickup_stops?.some(stop=>stop.collected)&& ['awaiting_quote','quote_pending','medicine_review','payment_review','new','awaiting_driver','offered','assigned'].includes(o.status)&&!(o.payment==='wallet'&&(o.payment_status==='confirmed'||o.has_proof))}
 function updatePrescriptionFile(input){
   checkoutFiles.prescription=input.files?.[0];
@@ -3639,7 +3780,8 @@ let lastCatalogRefresh=Date.now();
 async function refreshCustomerPrices(){if(!state||tab!=='customer'||document.visibilityState!=='visible'||!['home','store','product'].includes(customerView)||document.activeElement?.matches('input,textarea,select'))return;lastCatalogRefresh=Date.now();await refresh()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(startupRetryTimer){clearTimeout(startupRetryTimer);startupRetryTimer=null;refresh(true)}});
 window.addEventListener('online',()=>{
-  if(expectedAppRole==='customer')void retryAppData();
+  if(expectedAppRole==='driver')driverRead?.abort();
+  if(expectedAppRole==='customer'){scheduleOrderCheck();void retryAppData()}
   else if(token)refresh(!(state&&tab==='admin')).then(recoverOrderSubmission);
 });
 let networkHintTimer;
