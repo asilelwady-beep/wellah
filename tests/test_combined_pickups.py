@@ -46,6 +46,8 @@ class CombinedPickupTests(unittest.TestCase):
         saved = app.post(app.customer,'/api/order',payload)
         oid = saved['id']
         self.assertEqual(saved['total'],55)
+        self.assertEqual(app.request(app.owner,"/api/state")[1]["orders"][0]["shop_cents"],{f.store:2000,f.other_store:2000})
+        self.assertNotIn("shop_cents",app.request(app.customer,"/api/state")[1]["orders"][0])
         self.assertTrue(app.post(app.customer,'/api/order',payload)['duplicate'])
         for user, name in [(f.store_user,'First item'),(f.other_user,'Second item')]:
             alerts = app.request(user,'/api/store/order-alerts')[1]['orders']

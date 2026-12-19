@@ -3198,7 +3198,7 @@ class Handler(BaseHTTPRequestHandler):
             order_scope = "SELECT o.id FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id" + clause
             if orders:
                 item_source = "NULL AS image FROM order_items oi" if light_orders else "COALESCE(NULLIF(p.image,''),CASE WHEN p.catalog_preview=1 THEN '/product-illustration/' || p.id || '.svg' ELSE '/icon.svg' END) AS image FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id"
-                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,oi.line_cents,"+item_source+" WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
+                for item in rows(db, "SELECT oi.order_id,oi.product_id,oi.name,oi.quantity,oi.unit_price,oi.unit,oi.requested_amount,oi.line_cents,oi.pickup_merchant_id,"+item_source+" WHERE oi.order_id IN ("+order_scope+") ORDER BY oi.rowid", args):
                     item_groups.setdefault(item.pop('order_id'), []).append(item)
                 for event in rows(db, "SELECT order_id,action,at FROM events WHERE order_id IN ("+order_scope+") ORDER BY id", args):
                     event_groups.setdefault(event.pop('order_id'), []).append(event)
@@ -3244,6 +3244,19 @@ class Handler(BaseHTTPRequestHandler):
                 if light_orders and o['driver_id'] and o['status'] in (*TRACKABLE_ORDER_STATUSES, 'delivered'):
                     o['lazy_driver_photo'] = True
                 o["items"] = item_groups.get(o['id'], [])
+                owner = user['role']=='admin' and user['staff_permissions'] is None
+                if owner and o['kind']=='products' and not o['shop_anywhere'] and o['merchant_id']:
+                    groups = {}
+                    if o.get('pickup_stops'):
+                        for item in o['items']:
+                            groups.setdefault(item['pickup_merchant_id'], []).append(item)
+                        # Never attribute the whole combined total to an empty stop.
+                        o['shop_cents'] = {stop['merchant_id']:store_order_cents(o, lines) if lines else 0
+                            for stop in o['pickup_stops'] for lines in [groups.get(stop['merchant_id'])]}
+                    else:
+                        o['shop_cents'] = {o['merchant_id']:store_order_cents(o, o['items'])}
+                for item in o['items']:
+                    item.pop('pickup_merchant_id', None)
                 o["events"] = event_groups.get(o['id'], [])
                 if user['role']!='admin':
                     o.pop('delivery_admin_id',None)
