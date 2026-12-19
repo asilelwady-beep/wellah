@@ -21,7 +21,7 @@ const fix=accuracy=>ok({coords:{latitude:29.881,longitude:31.231,accuracy},times
  ctx.syncDriverAutomation();assert.equal(started,1);
  fail({code:1});assert.match(label.textContent,/أذونات/);
  ctx.retryDriverGps();await new Promise(setImmediate);
- assert.match(icon,/موتوسيكل الطيار/);assert.match(icon,/<svg/);assert.equal(posts.length,1);
+ assert.match(icon,/سهم موقع الطيار/);assert.match(icon,/<svg/);assert.equal(posts.length,1);
  await fix(999);assert.equal(posts.length,1);await fix(9);assert.equal(posts.length,2);
  fail({code:3});const old=ok;retry();await new Promise(setImmediate);assert.notEqual(ok,old);
  assert.equal(posts.length,3);
