@@ -41,6 +41,7 @@ from wallet_controls import (CASH_LIMIT_MESSAGE, DEBT_LIMIT_MESSAGE, cash_due_ce
 from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
 
 ROOT = Path(__file__).parent
+MERCHANT_TERMS_VERSION = "merchant-2026-12-19-v1"
 APP_TERMS_VERSION = "2026-12-10-r3"
 # Cached Android screens can still present these published versions.
 PUBLISHED_APP_TERMS_VERSIONS = frozenset((
@@ -2441,7 +2442,7 @@ def app_document(path):
     def with_loader(html):
         return html.replace('</body>', '<script>' + loader + '</script></body>', 1).encode()
     if path == '/store':
-        html = (ROOT / 'store.html').read_text()
+        html = (ROOT / 'store.html').read_text().replace('__MERCHANT_TERMS_VERSION__', MERCHANT_TERMS_VERSION)
         for name, url in (('vendor/qrcode.js', '/vendor/qrcode.js'), ('catalog-import.js', '/catalog-import.js?v=1')):
             source = (ROOT / name).read_text().replace('</script', '<\\/script')
             html = html.replace(f'<script src="{url}"></script>', '<script>' + source + '</script>')
@@ -2651,7 +2652,9 @@ class Handler(BaseHTTPRequestHandler):
                 return response({'orders':orders,**notification_audio_settings(db, 'merchant')})
             if path.endswith('/profile'):
                 details=db.execute('SELECT name,category,area,address,image FROM merchants WHERE id=?',(shop['id'],)).fetchone()
-                return response({**dict(details),'username':user['username']})
+                accepted = db.execute('SELECT 1 FROM app_terms_acceptances WHERE user_id=? AND version=?',
+                                      (user['id'], MERCHANT_TERMS_VERSION)).fetchone()
+                return response({**dict(details),'username':user['username'],'terms_accepted':bool(accepted)})
             if path.endswith('/discounts'):
                 ids=shop['product_discount_ids']
                 return response({'percent':shop['product_discount_percent'],
@@ -3443,12 +3446,20 @@ class Handler(BaseHTTPRequestHandler):
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
                         return self.respond({'error':'حساب الفريق للعرض فقط؛ هذا الإجراء يحتاج المسؤول الرئيسي'},403)
                 if actor and actor['role']=='merchant' and path not in (
-                    '/api/logout','/api/change-password','/api/login','/api/store/subscribe','/api/store/push-key','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
+                    '/api/logout','/api/change-password','/api/login','/api/app-terms/accept','/api/store/subscribe','/api/store/push-key','/api/store/ready','/api/store/products','/api/store/profile','/api/store/unavailable','/api/store/prescription-reply','/api/store/offers','/api/store/discounts','/api/products/import-file'
                 ):
                     return self.respond({'error':'خاص بحسابات ولعة الأخرى'},403)
                 if wallet_post(self,db,path,data,actor,now,driver_wallet,release_wallet_offers): return
                 if feature_post(self, db, path, data, actor, create_user, AREAS, now): return
                 if path == '/api/app-terms/accept':
+                    if actor and actor['role']=='merchant':
+                        if not merchant_shop(db,actor['id']):
+                            return self.respond({'error':'حساب المتجر غير نشط'},403)
+                        if data.get('accepted') is not True or data.get('terms_version')!=MERCHANT_TERMS_VERSION:
+                            raise ValueError('راجع أحدث إصدار من شروط المتجر وحدد الموافقة')
+                        record_app_terms(db,actor['id'],MERCHANT_TERMS_VERSION)
+                        db.commit()
+                        return self.respond({'ok':True})
                     if not actor or actor['role'] not in ('customer', 'driver'):
                         return self.respond({'error':'سجّل الدخول بحساب العميل أو الطيار أولًا'},403)
                     if data.get('terms_version') != APP_TERMS_VERSION:

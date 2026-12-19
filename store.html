@@ -192,6 +192,19 @@ li { margin: .25rem 0 }
 .catalog-file-import [hidden]{display:none!important}
 #store-loader{position:fixed;top:50%;left:50%;margin:-23px;z-index:50;pointer-events:none;width:46px;height:46px;box-sizing:border-box;border:5px solid #ffdbc5;border-top-color:#ea500b;border-radius:50%;background:#fff;box-shadow:0 0 0 7px white,0 4px 20px #78340025;animation:store-spin .85s linear infinite}
 @keyframes store-spin{to{transform:rotate(360deg)}}
+#merchant-terms{width:min(94vw,39rem);padding:0;border:none;border-radius:20px;color:var(--ink);max-height:88vh;max-height:88dvh}
+#merchant-terms[open]{display:flex;flex-direction:column}
+#merchant-terms::backdrop{background:#27110480}
+.terms-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.8rem 1rem;border-bottom:1px solid var(--line)}
+.terms-top button{flex:none}
+.terms-text{overflow:auto;overscroll-behavior:contain;line-height:1.85;padding:1rem 1.2rem 2rem}
+.terms-text h3{margin-top:1.2rem;color:var(--orange-dark)}
+.terms-text p+p,.terms-text h3+p{margin-top:.45rem}
+.terms-cost{padding:.9rem;margin-top:1rem;background:var(--orange-light);border-radius:14px}
+.terms-cost h3{margin:0}
+#terms-choice{display:flex;align-items:flex-start;gap:.65rem}
+#terms-choice input{width:22px;height:22px;flex:none;margin:2px 0}
+#terms-record{margin:.7rem 0}
 </style></head>
 <body>
 <header><svg class="brand-mark" aria-hidden="true" viewBox="0 0 108 108"><defs><linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ff8035"/><stop offset="1" stop-color="#c63511"/></linearGradient></defs><rect width="108" height="108" fill="url(#brand)"/><path fill="#fff" d="M30 47h48l-3 29a8 8 0 0 1-8 7H41a8 8 0 0 1-8-7zM40 44v-4a14 14 0 0 1 28 0v4h-6v-4a8 8 0 0 0-16 0v4z"/><path fill="#dc4818" d="M57 52c1 6 7 8 7 14a10 10 0 0 1-20 0c0-4 3-7 5-9 0 3 2 5 3 5 3-3 5-6 5-10z"/></svg><h1>ولعه للمتاجر</h1></header>
@@ -203,6 +216,7 @@ li { margin: .25rem 0 }
 <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
 <label id="password-option" hidden style="width:fit-content;cursor:pointer"><input id="password-visibility" type="checkbox" style="width:20px;height:20px;vertical-align:middle;margin:0 0 0 6px">إظهار كلمة المرور</label>
 <button>دخول</button>
+<button type="button" class="secondary" data-merchant-terms aria-haspopup="dialog" aria-controls="merchant-terms">الشروط والأحكام</button>
 </form>
 <main id="dashboard" hidden>
 <button id="profile-toggle" aria-controls="account-screen">
@@ -325,6 +339,14 @@ li { margin: .25rem 0 }
 <section class="panel" aria-labelledby="account-title">
 <h2 id="account-title">إعدادات الحساب</h2>
 <p id="shop-info" class="muted"></p>
+<section id="terms-record" data-version="__MERCHANT_TERMS_VERSION__">
+<button type="button" class="secondary" data-merchant-terms aria-haspopup="dialog" aria-controls="merchant-terms">الشروط والأحكام</button>
+<div id="terms-consent" hidden>
+<label id="terms-choice"><input id="terms-check" autocomplete="off" type="checkbox">أنا مفوّض عن المتجر، وأوافق على الشروط والأحكام.</label>
+<button type="button" id="terms-save" disabled>حفظ الموافقة</button>
+</div>
+<p id="terms-status" role="status" class="muted"></p>
+</section>
 <form id="photo-form">
 <label>صورة المحل<input name="photo" type="file" accept="image/*" required></label>
 <button>حفظ الصورة</button>
@@ -344,6 +366,40 @@ li { margin: .25rem 0 }
 <button type="button" class="nav-button" data-screen="account" aria-controls="account-screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>الحساب</span></button>
 </nav>
 </main>
+<dialog id="merchant-terms" aria-labelledby="merchant-title">
+  <div class="terms-top">
+    <h2 id="merchant-title">شروط وأحكام متجر ولعه</h2>
+    <button type="button" class="secondary" id="terms-close" autofocus>إغلاق</button>
+  </div>
+  <div class="terms-text" tabindex="0">
+    <p class="muted">إصدار ١٩ ديسمبر ٢٠٢٦</p>
+    <p>تنظم هذه الشروط استخدام المحلات والمطاعم والمنشآت لتطبيق ولعه للمتاجر. تستقبل ولعه الطلبات وتنسّق التوصيل، ويبيع المتجر السلع باسمه. يُرجع إلى العقد الموقّع وملحقاته لتحديد الأجر ومواعيد السداد والتفاصيل الخاصة بكل منشأة.</p>
+    <section class="terms-cost">
+      <h3>من يتحمّل التوصيل عند الخطأ؟</h3>
+      <p>إذا ثبت أن المتجر أخطأ في التجهيز، يتحمّل كامل تكلفة التوصيل الأول والرجوع وإعادة التوصيل، بحسب التعريفة المتفق عليها، عن الرحلات التي نُفّذت فعلاً. يسري ذلك حتى لو كان الرد جزئيًا أو كان الصنف الناقص قليل القيمة.</p>
+      <p>يُردّ للعميل ما دفعه عن هذه الرحلات، وتُحسب كل رحلة على المتجر مرة واحدة فقط. إذا رفض العميل الطلب دون خطأ من المتجر، فلا تُفرض رسوم رجوع إضافية.</p>
+    </section>
+    <h3>١. الحساب والتراخيص</h3>
+    <p>يحافظ المتجر على سريان تراخيصه ودقة بيانات الفرع ومواعيد العمل. يقتصر استخدام الحساب على الأشخاص المفوّضين، ويجب إبلاغ إدارة ولعه فور فقدان جهاز أو الاشتباه في دخول غير مصرح به.</p>
+    <h3>٢. المنتجات والأسعار</h3>
+    <p>يعرض المتجر السلع المسموح بها فقط، ويوضّح السعر ووحدة البيع والوزن والخصم ومدة العرض بدقة. يحدّث المخزون عند نفاد أي صنف، ويصدر فاتورة مطابقة للطلب. لا يغيّر السعر أو يستبدل صنفًا دون موافقة العميل.</p>
+    <h3>٣. تجهيز الطلب وتسليمه</h3>
+    <p>يراجع المتجر رقم الطلب والأصناف والكميات والملاحظات قبل التغليف، ويبلّغ عبر التطبيق بأي نقص وينتظر قرار العميل. لا يضغط «تم التجهيز» إلا بعد اكتمال الطلب. يطابق رقم الطلب مع المندوب المكلّف ويوثّق التسليم باستخدام رمز الاستلام عند ظهوره.</p>
+    <p>عند انقطاع الاتصال، يراجع المتجر حالة الطلب بعد عودة الشبكة قبل تكرار أي إجراء. تكرار التنبيه بالرقم نفسه لا يعني وجود طلب جديد.</p>
+    <h3>٤. سلامة السلع والمرتجعات</h3>
+    <p>يتحقق المتجر من الجودة والصلاحية وسلامة التغليف، ويتحمّل عيوب السلع السابقة لتسلّم المندوب. تتحمّل ولعه الفقد أو التلف الناتج عن النقل. عند وجود خلاف، يُراجع رقم الطلب والفاتورة وسجل التسليم وأي مستندات متاحة لتحديد السبب، مع حفظ حقوق المستهلك في الرد والاستبدال.</p>
+    <h3>٥. التحصيل والتسوية</h3>
+    <p>يفوّض المتجر ولعه بالتحصيل لحسابه وفق العقد. يطبّق نظام واحد فقط، إما اشتراك شهري دون عمولة أو عمولة على صافي قيمة سلع الطلبات المكتملة بعد الخصومات والمرتجعات دون اشتراك. لا عمولة على التوصيل، ولا رسوم إضافية دون اتفاق مكتوب.</p>
+    <p>تورد ولعه المقبوضات بعد تسوية الأجر والمرتجعات المثبتة وفق المواعيد المتفق عليها، مع كشف تفصيلي. عند الاعتراض، يرسل المتجر لإدارة ولعه رقم الطلب وبند التسوية محل الاعتراض والمستندات المؤيدة.</p>
+    <h3>٦. خصوصية العملاء</h3>
+    <p>يستخدم المتجر بيانات العميل في حدود تنفيذ الطلب ومعالجة الشكاوى والالتزامات القانونية. يُحظر استخدامها للتسويق أو مشاركتها مع غير المخوّلين أو تحويل الطلبات خارج المنصة. يحمي المتجر المستندات ويُبلغ ولعه فور اكتشاف أي إفشاء للبيانات.</p>
+    <h3>٧. الصيدليات</h3>
+    <p>وفق العقد، لا يجوز للمتجر تداول الأدوية أو تلقّي الوصفات عبر المنصة قبل التحقق من جواز الخدمة واستيفاء الموافقات اللازمة وتوقيع ملحق مستقل. ظهور الخاصية في التطبيق لا يُعدّ تصريحًا باستخدامها.</p>
+    <h3>٨. مدة الاتفاق ووقف الخدمة</h3>
+    <p>تحدّد مدة التعاقد في العقد الموقّع ويكون التجديد كتابةً. يجوز لأي طرف إنهاؤه بإخطار كتابي قبل ٣٠ يومًا، ويجوز وقف الخدمة فورًا عند فقد الترخيص أو وجود خطر على السلامة. تُسوّى المستحقات عند الانتهاء، ويخضع العقد للقانون المصري وتُحال النزاعات إلى المحكمة المختصة.</p>
+    <p class="muted">الموافقة داخل التطبيق لا تحل محل توقيع عقد المنشأة أو أي ملحق مطلوب.</p>
+  </div>
+</dialog>
 <dialog id="store-confirm" class="store-confirm" aria-labelledby="store-confirm-title" aria-describedby="store-confirm-subject store-confirm-note">
   <form method="dialog">
     <span class="store-confirm-icon" aria-hidden="true">
@@ -364,6 +420,44 @@ li { margin: .25rem 0 }
 <script src="/catalog-import.js?v=1"></script>
 <script>
 const byId=id=>document.getElementById(id);
+const termsDialog=byId('merchant-terms'),termsCheck=byId('terms-check'),termsSave=byId('terms-save');
+const termsVersion=byId('terms-record').dataset.version;
+function openMerchantTerms(){
+  if(!termsDialog.open)termsDialog.showModal();
+  termsDialog.querySelector('.terms-text').scrollTop=0;
+}
+for(const link of document.querySelectorAll('[data-merchant-terms]'))link.onclick=openMerchantTerms;
+byId('terms-close').onclick=()=>termsDialog.close();
+termsDialog.onclose=()=>{
+  if(location.hash==='#terms')history.replaceState(history.state,'',location.pathname+location.search);
+};
+window.addEventListener('hashchange',()=>{if(location.hash==='#terms')openMerchantTerms()});
+if(location.hash==='#terms')openMerchantTerms();
+let merchantAccepted=false;
+function setMerchantTerms(accepted,ready=true){
+  merchantAccepted=accepted;
+  byId('terms-consent').hidden=accepted||!ready;
+  termsCheck.checked=false;
+  termsCheck.disabled=false;
+  termsSave.disabled=true;
+  byId('terms-status').textContent=accepted?'تم تسجيل موافقة المتجر على هذا الإصدار.':'';
+}
+termsCheck.onchange=()=>{termsSave.disabled=!termsCheck.checked};
+termsSave.onclick=async()=>{
+  if(!termsCheck.checked||termsSave.disabled||sessionState!=='signed-in'||signingOut)return;
+  const version=sessionVersion;
+  termsCheck.disabled=termsSave.disabled=true;
+  try{
+    const result=await request('app-terms/accept',{terms_version:termsVersion,accepted:true});
+    if(version!==sessionVersion)return;
+    if(!result.ok)throw Error();
+    setMerchantTerms(true);
+  }catch(error){
+    if(version!==sessionVersion)return;
+    termsCheck.disabled=termsSave.disabled=false;
+    byId('terms-status').textContent=error.status?error.message:'تعذر تأكيد حفظ الموافقة. حاول مرة أخرى.';
+  }
+};
 const storeConfirmDialog=byId('store-confirm');
 let storeConfirmationPending=false;
 function confirmStoreAction({title,subject='',note,action,tone='default'}){
@@ -683,6 +777,7 @@ async function loadProfile(){
   const version=sessionVersion, revision=++profileRevision;
   const data=await request('store/profile');
   if(sessionVersion!==version||revision!==profileRevision||signingOut)return;
+  if(data.terms_accepted||(!merchantAccepted&&byId('terms-consent').hidden))setMerchantTerms(data.terms_accepted===true);
   setShopPhoto(data.image);
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
@@ -998,7 +1093,7 @@ byId('sound').onclick=async()=>{
 };
 async function request(path,data){
   const version=sessionVersion;
-  const controller=data?null:new AbortController();
+  const controller=data&&path!=='app-terms/accept'?null:new AbortController();
   const timeout=controller?setTimeout(()=>controller.abort(),path==='store/orders?view=current'?15000:8000):null;
   const tracked=controller&&(path==='store/orders?view=current'||path==='store/profile');
   if(tracked)activeReads.set(path,controller);
@@ -1026,6 +1121,7 @@ async function request(path,data){
   return result;
 }
 function clearSession(){
+  setMerchantTerms(false,false);
   document.querySelector('.catalog-file-import')?.close();
   if(storeConfirmDialog.open)storeConfirmDialog.close('cancel');
   discountProducts=[];discountSaving=false;discountFields.disabled=true;discountRetry.hidden=true;
