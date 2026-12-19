@@ -275,13 +275,13 @@ async function locateDriverNow(center=true){
     const {latitude:lat,longitude:lon,accuracy}=fix.coords;
     if(!validMapPoint(lat,lon)||!(accuracy>0&&accuracy<=75))throw Error('إشارة الموقع غير دقيقة حاليًا.');
     const map=mapViews.find(m=>m.getContainer().id==='driver-map');
-    if(map&&center){moveDriverMarker(map,[lat,lon]);map.setView([lat,lon],17)}
+    if(canShareGps())displayDriverFix(fix);
+    if(map&&center){map._followDriver=true;map.setView([lat,lon],17)}
     if(!canShareGps()){driverGpsFeedback('الموقع ظاهر عندك فقط. مشاركة الموقع متوقفة.');return}
     const saved=await api('location',{lat,lon,accuracy_m:accuracy,fix_ms:fix.timestamp,foreground:document.visibilityState==='visible'});
     if(generation!==gpsGeneration||tab!=='driver'||state?.user?.id!==account)return;
-    if(saved?.location_saved!==false)driverLocalFix={lat,lon,gps_accuracy:accuracy,location_at:new Date(fix.timestamp).toISOString()};
     updateDriverMap();
-    updateLocationStatus(saved?.location_saved===false?'تم الاحتفاظ بالقراءة الأحدث أو الأدق.':'تمت مشاركة موقعك · الدقة حوالي '+Math.ceil(accuracy)+' متر');
+    updateLocationStatus(saved?.location_saved===false?'موقعك ظاهر على الخريطة. السيرفر احتفظ بالقراءة الأدق أو الأحدث.':'تمت مشاركة موقعك · الدقة حوالي '+Math.ceil(accuracy)+' متر');
   }catch(error){if(generation===gpsGeneration&&lastLocation<Date.now()-15000)updateLocationStatus(error.message||'تعذر تحديد الموقع. حاول تاني.')}
   finally{driverGpsBusy=false}
 }
@@ -536,6 +536,7 @@ function baseMap(id,zoom=13){
   expand.onAdd=()=>{const button=L.DomUtil.create('button','map-expand');button.type='button';button.title='تكبير الخريطة';button.setAttribute('aria-label','تكبير الخريطة');button.textContent='⛶';L.DomEvent.disableClickPropagation(button);L.DomEvent.on(button,'click',()=>{if(el.classList.contains('map-expanded'))closeExpandedMap();else expandMap(map)});return button};
   expand.addTo(map);
   const close=document.createElement('button');close.type='button';close.className='map-close';close.textContent='✕ إغلاق الخريطة';close.setAttribute('aria-label','إغلاق الخريطة');close.addEventListener('click',e=>{e.stopPropagation();closeExpandedMap()});el.appendChild(close);
+  if(id==='driver-map')map.on('dragstart',()=>{map._followDriver=false});
   mapViews.push(map);
   requestAnimationFrame(()=>{if(isMapMounted(map))map.invalidateSize()});
   return map;
@@ -646,26 +647,86 @@ function requestDriverRoadRoute(map,origin,target){
     .catch(error=>{if(map._driverRouteController===controller){map._driverRouteDetails=null;map._onRouteDetails?.()}if(error.name!=='AbortError')console.warn('تعذر تحديث مسار الطيار',error)})
     .finally(()=>{clearTimeout(routeTimer);if(map._driverRouteController===controller){map._driverRouteBusy=false;map._driverRouteController=null}});
 }
-function driverArrowIcon(){
-  return L.divIcon({className:'driver-direction-arrow',iconSize:[40,40],iconAnchor:[20,20],
-    html:'<svg role="img" aria-label="سهم موقع الطيار" width="40" height="40" viewBox="0 0 40 40" style="display:block;filter:drop-shadow(0 2px 3px #132f6466)"><path d="M20 3 35 35 20 28 5 35Z" fill="#1967da" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M20 7 20 26 8 32Z" fill="#4596ff"/></svg>'});
+// Leaflet maps are north-up. Use course over ground, never the bearing to the delivery.
+function driverMotion(previous,fix){
+  const {latitude:lat,longitude:lon,speed,heading,accuracy}=fix.coords, time=fix.timestamp;
+  if(previous&&time<previous.time)return previous;
+  const recent=previous&&time-previous.time<30000;
+  const current={lat,lon,time,accuracy};
+  let anchor=recent&&time-previous.anchor.time<30000?previous.anchor:current;
+  let course=recent?previous.course:null;
+  const north=(lat-anchor.lat)*111195;
+  const east=(lon-anchor.lon)*111195*Math.cos(lat*Math.PI/180);
+  const distance=Math.hypot(north,east);
+  const moving=!Number.isFinite(speed)||speed>=0.6;
+  if(moving&&Number.isFinite(heading)&&heading>=0&&heading<360&&accuracy<=50){
+    course=heading;anchor=current;
+  }else if(!moving){
+    anchor=current;
+  }else if(distance>=Math.max(3,Math.max(accuracy,anchor.accuracy)*0.8)){
+    if(accuracy<=50&&anchor.accuracy<=50&&distance<=55*(time-anchor.time)/1000+accuracy+anchor.accuracy){
+      course=(Math.atan2(east,north)*180/Math.PI+360)%360;
+    }
+    anchor=current;
+  }
+  return {...current,anchor,course};
 }
-function moveDriverMarker(map,position){
+function displayDriverFix(fix){
+  const last=driverLocalFix?.motion;
+  if(last&&fix.timestamp<last.time)return;
+  if(last&&fix.timestamp-last.time<15000&&fix.coords.accuracy>Math.max(40,last.accuracy*2))return;
+  if(last&&fix.timestamp-last.time<15000){
+    const jump=111195*Math.hypot(fix.coords.latitude-last.lat,(fix.coords.longitude-last.lon)*Math.cos(last.lat*Math.PI/180));
+    if(jump>55*(fix.timestamp-last.time)/1000+last.accuracy+fix.coords.accuracy+30)return;
+  }
+  const motion=driverMotion(last,fix);
+  driverLocalFix={lat:motion.lat,lon:motion.lon,gps_accuracy:motion.accuracy,location_at:new Date(motion.time).toISOString(),motion};
+  const map=mapViews.find(m=>m.getContainer().id==='driver-map');
+  if(!map)return;
+  const pos=[motion.lat,motion.lon];
+  if(!map._driverMarker){updateDriverMap();return}
+  moveDriverMarker(map,pos,motion.course);
+  if(map._followDriver!==false)map.panInside?.(pos,{padding:[64,64],animate:true,duration:0.4});
+}
+function driverArrowIcon(){
+  return L.divIcon({className:'driver-direction-arrow',iconSize:[48,48],iconAnchor:[24,24],
+    html:'<svg role="img" aria-label="سهم موقع الطيار" width="48" height="48" viewBox="0 0 48 48" style="display:block;overflow:visible;filter:drop-shadow(0 2px 3px #10357555)"><circle cx="24" cy="24" r="22" fill="#147aff" opacity=".13"/><circle class="gps-dot" cx="24" cy="24" r="10" fill="#1375f5" stroke="white" stroke-width="3"/><g class="gps-course" style="opacity:0;transform-origin:24px 24px"><path d="M22 5Q24 1 26 5L42 39Q43 42 40 41L24 34 8 41Q5 42 6 39Z" fill="#095cdc" stroke="white" stroke-width="3" stroke-linejoin="round"/><path d="M24 7 24 32 9 38Z" fill="#299dff"/></g></svg>'});
+}
+function turnDriverArrow(marker,course){
+  const root=marker.getElement?.(),arrow=root?.querySelector('.gps-course');
+  if(!arrow)return;
+  if(!Number.isFinite(course)){
+    root.querySelector('.gps-dot').style.opacity='1';arrow.style.opacity='0';marker._courseAngle=null;return;
+  }
+  const old=marker._courseAngle;
+  const angle=old==null?course:old+((course-old%360+540)%360-180);
+  marker._courseAngle=angle;
+  root.querySelector('.gps-dot').style.opacity='0';
+  arrow.style.transition=old==null?'none':'transform 280ms ease-out';
+  arrow.style.transform='rotate('+angle+'deg)';
+  arrow.style.opacity='1';
+}
+function moveDriverMarker(map,position,course){
   if(!position||!position.every(Number.isFinite))return;
   if(!map._driverMarker){
     const icon=driverArrowIcon();
     map._driverMarker=L.marker(position,{icon,keyboard:false,zIndexOffset:1000}).addTo(map).bindPopup('موقع الطيار الحالي',{autoPan:false});
+    turnDriverArrow(map._driverMarker,course);
     return;
   }
+  const marker=map._driverMarker;
+  turnDriverArrow(marker,course);
+  const from=marker.getLatLng(),to=L.latLng(position[0],position[1]);
+  const distance=map.distance(from,to);
   if(map._driverMoveFrame)cancelAnimationFrame(map._driverMoveFrame);
-  const from=map._driverMarker.getLatLng(),to=L.latLng(position[0],position[1]);
-  if(map.distance(from,to)<2.5)return;
-  if(map.distance(from,to)>1000){map._driverMarker.setLatLng(to);return}
-  let startedAt=0;
+  map._driverMoveFrame=0;
+  if(distance<0.5||distance>150){marker.setLatLng(to);return}
+  let startedAt;
   const animate=now=>{
-    if(!startedAt)startedAt=now;
-    const t=Math.min(1,(now-startedAt)/650),ease=t*t*(3-2*t);
-    map._driverMarker.setLatLng([from.lat+(to.lat-from.lat)*ease,from.lng+(to.lng-from.lng)*ease]);
+    if(map._driverMarker!==marker||!marker.getElement?.())return;
+    startedAt??=now;
+    const t=Math.min(1,(now-startedAt)/750);
+    marker.setLatLng([from.lat+(to.lat-from.lat)*t,from.lng+(to.lng-from.lng)*t]);
     if(t<1)map._driverMoveFrame=requestAnimationFrame(animate);else map._driverMoveFrame=0;
   };
   map._driverMoveFrame=requestAnimationFrame(animate);
@@ -692,7 +753,7 @@ function updateDriverMap(){
     if(current&&order.latitude!=null&&order.longitude!=null)positions.push([Number(order.latitude),Number(order.longitude)]);
   }
   const remote=state.driver_profile;
-  const profile=typeof driverLocalFix!=='undefined'&&driverLocalFix&&Date.parse(driverLocalFix.location_at)>(Date.parse(remote?.location_at)||0)?driverLocalFix:remote;
+  const profile=typeof driverLocalFix!=='undefined'&&driverLocalFix&&(Date.now()-Date.parse(driverLocalFix.location_at)<20000||Date.parse(driverLocalFix.location_at)>(Date.parse(remote?.location_at)||0))?driverLocalFix:remote;
   const age=Date.now()-Date.parse(profile?.location_at);
   // Older responses omit location_at. Only use them right after a local fix.
   const fresh=profile?.location_at===undefined
@@ -700,7 +761,7 @@ function updateDriverMap(){
     : age>=-60000 && age<120000;
   const driverPosition=fresh&&profile?.lat!=null&&profile?.lon!=null?[Number(profile.lat),Number(profile.lon)]:null;
   if(driverPosition){
-    moveDriverMarker(map,driverPosition);positions.push(driverPosition);
+    moveDriverMarker(map,driverPosition,profile.motion?.course);positions.push(driverPosition);
     map._driverMarker?.setPopupContent(profile.gps_accuracy?'دقة الموقع حوالي '+Math.ceil(profile.gps_accuracy)+' متر':'آخر موقع مسجل. اضغط ⌖ لتحديثه.');
   }
   else if(map._driverMarker){map.removeLayer(map._driverMarker);map._driverMarker=null}
@@ -859,7 +920,10 @@ function updateCustomerTrackingMap(){
  if(map._customerStopsKey!==stopsKey){map._customerStops.clearLayers();map._customerStopsKey=stopsKey;for(const [lat,lon,label,color] of [[o.pickup_lat,o.pickup_lon,'مكان الاستلام','#2864c5'],[o.latitude,o.longitude,'عنوان التسليم','#e58029']])if(lat!=null&&lon!=null)point(map,lat,lon,label,color,map._customerStops)}
  for(const [lat,lon] of [[o.pickup_lat,o.pickup_lon],[o.latitude,o.longitude]])if(lat!=null&&lon!=null)positions.push([Number(lat),Number(lon)]);
  const fresh=customerTrackingFresh(o),driver=o.driver_lat!=null&&o.driver_lon!=null?[Number(o.driver_lat),Number(o.driver_lon)]:null;
- if(driver&&driver.every(Number.isFinite)){moveDriverMarker(map,driver);map._driverMarker.setOpacity(fresh?1:.45);map._driverMarker.setPopupContent(fresh?'موقع الطيار · يتحدث تلقائيًا':'آخر موقع للطيار · ننتظر تحديث GPS');positions.push(driver)}
+ if(driver&&driver.every(Number.isFinite)){
+   if(map._motionOrder!==o.id){map._motionOrder=o.id;map._customerMotion=null}
+   if(fresh)map._customerMotion=driverMotion(map._customerMotion,{timestamp:Date.parse(o.driver_location_at),coords:{latitude:driver[0],longitude:driver[1],accuracy:12}});
+   moveDriverMarker(map,driver,fresh?map._customerMotion?.course:null);map._driverMarker.setOpacity(fresh?1:.45);map._driverMarker.setPopupContent(fresh?'موقع الطيار · يتحدث تلقائيًا':'آخر موقع للطيار · ننتظر تحديث GPS');positions.push(driver)}
  else if(map._driverMarker){map.removeLayer(map._driverMarker);map._driverMarker=null}
  map._onRouteDetails=()=>paintCustomerArrival(map);
  const target=tripRouteTarget(o);requestDriverRoadRoute(map,fresh?driver:null,target);
@@ -1162,13 +1226,16 @@ async function startDriverGuidance(orderId){
     choose.onclick=()=>{if(candidate&&order()){dest=candidate;choose.hidden=true;updateGoogleLink(order());update()}};
     dialog.querySelector('[data-follow]').onclick=()=>{following=true;if(position)map.setView(position,17)};
     update();showTrip();following=true;
-    const arrow=driverArrowIcon();
+    const arrow=driverArrowIcon();let guidanceMotion=null;
     if(navigator.geolocation)watch=navigator.geolocation.watchPosition(fix=>{
       if(!dialog.open)return;
       if(fix.coords.accuracy>100){fixAt=0;update();return}
+      if(guidanceMotion&&fix.timestamp<guidanceMotion.time)return;
+      guidanceMotion=driverMotion(guidanceMotion,fix);
       fixAt=fix.timestamp;position=L.latLng(fix.coords.latitude,fix.coords.longitude);
       if(marker)marker.setLatLng(position);else marker=L.marker(position,{icon:arrow}).addTo(map);
-      if(following)map.setView(position,17,{animate:false});update();
+      turnDriverArrow(marker,guidanceMotion.course);
+      if(following)map.setView(position,17,{animate:true,duration:0.45});update();
     },()=>{fixAt=0;update()},{enableHighAccuracy:true,maximumAge:3000,timeout:12000});
     timer=setInterval(update,1500);
   }catch{if(dialog.open)text.textContent='تعذّر فتح خريطة الملاحة. ارجع للطلب وحاول تاني.'}
