@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v136-numbered-offers';
+const SHELL='wallaha-shell-v137-offer-slides';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{

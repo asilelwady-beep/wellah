@@ -1346,7 +1346,7 @@ body.driver-screen main{max-width:960px;padding-bottom:40px}.driver-ui-icon{widt
 .customer-app .weight-price-summary{display:flex;justify-content:space-between;gap:10px;align-items:center;color:#72391f}
 .customer-app .weight-price-summary strong{color:#9f3214}
 .customer-home .lower-promos{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
-promo-rail{display:flex;align-items:center;border-radius:16px;overflow:hidden;background:linear-gradient(110deg,#fff8e9,#ffe2c3);color:#693107}
+promo-rail{display:block;border-radius:16px;overflow:hidden;background:linear-gradient(110deg,#fff8e9,#ffe2c3);color:#693107}
 promo-rail[data-slot="2"]{background:linear-gradient(110deg,#f0fffd,#c7f1f0);color:#074e56}
 .lower-promo[hidden]{display:none!important}
 .lower-promo:not([hidden]){display:flex;align-items:center;flex:1;min-width:0;text-align:right}
@@ -1356,9 +1356,13 @@ promo-rail[data-slot="2"]{background:linear-gradient(110deg,#f0fffd,#c7f1f0);col
 .promo-copy small,.promo-copy>span{display:block;font-size:11px;font-weight:600}
 .promo-copy>strong{display:block;font-weight:900;font-size:clamp(13px,3.7vw,17px);margin:3px 0}
 .promo-buy{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px;font-size:16px}
-.customer-home .promo-buy button,.customer-home .promo-next{width:auto;white-space:nowrap;padding:6px 9px;font-size:12px;min-height:32px;border-radius:20px;background:#9b3806;color:white;border:0}
+.customer-home .promo-buy button{width:auto;white-space:nowrap;padding:6px 9px;font-size:12px;min-height:32px;border-radius:20px;background:#9b3806;color:white;border:0}
 .customer-home [data-slot="2"] button:not(.promo-art){background:#04666a}
-.customer-home .promo-next{margin-left:5px;font-size:20px}
+.promo-track{touch-action:pan-y pinch-zoom;overflow:hidden;user-select:none}
+.promo-track img{-webkit-user-drag:none}
+.promo-controls{display:flex;align-items:center;justify-content:center;gap:8px;padding:3px;font-size:12px;font-weight:700}
+.customer-home .promo-controls button,.customer-home [data-slot="2"] .promo-controls button{width:auto;min-width:36px;min-height:32px;line-height:1;font-size:20px;padding:3px 10px;border:0;background:#ffffffc9;color:inherit;border-radius:20px;box-shadow:none}
+.customer-home .promo-controls button[data-offer-pause]{font-size:12px}
 .customer-home .top-slot-number{display:inline-block;color:#fff;background:#792e09;font-weight:700;font-size:11px;border-radius:12px;padding:2px 10px;margin:3px 10px}
 </style></head><body><script>let showLaunch=false;if(showLaunch&&!location.pathname.startsWith('/admin')&&!location.pathname.includes('settings')){document.write("<div id=\"launch-splash\" aria-hidden=\"true\"><div class=\"launch-scene\"><div class=\"launch-road\"></div><div class=\"launch-barrier\"></div><svg class=\"launch-bike\" viewBox=\"0 0 300 190\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"bike-paint\" x1=\"90\" y1=\"70\" x2=\"205\" y2=\"140\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ffac43\"/><stop offset=\".55\" stop-color=\"#ff571b\"/><stop offset=\"1\" stop-color=\"#c32915\"/></linearGradient><linearGradient id=\"metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop stop-color=\"#e1e9ee\"/><stop offset=\"1\" stop-color=\"#526271\"/></linearGradient></defs><path d=\"M5 105h45M16 119h32M0 133h38\" stroke=\"#ff913c\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\".6\"/><ellipse cx=\"158\" cy=\"171\" rx=\"109\" ry=\"8\" fill=\"#000\" opacity=\".3\"/><circle cx=\"77\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"77\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><circle cx=\"237\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"237\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><path d=\"m77 139 46-32 36 31H77m82-1 53-38 25 40\" stroke=\"#a6b5c3\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"m211 80 26 59\" stroke=\"#e9d9b9\" stroke-width=\"8\"/><path d=\"M103 85c24-25 54-24 82-5l24 12-27 38-48-8-29-20z\" fill=\"url(#bike-paint)\"/><path d=\"m184 76 27 3 13 27-37 8 10-21z\" fill=\"#ff7029\"/><path d=\"m214 82 15 4-4 11-12-3z\" fill=\"#fff7c8\"/><path d=\"m50 98 54-16 18 14-68 14z\" fill=\"#fd7827\"/><path d=\"M87 85h49\" stroke=\"#252b39\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"m116 133 38 9-10 11-49-10\" fill=\"#697b8d\"/><path d=\"m170 65 33 2 11 13\" stroke=\"#d1dbe1\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"m146 62-29 24 37 28-9 23\" stroke=\"#263643\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"m145 62 26 12 28-8\" stroke=\"#ff792b\" stroke-width=\"13\" stroke-linecap=\"round\"/><path d=\"M135 49c-6-17 7-30 24-27 15 3 21 14 17 28z\" fill=\"#ff7934\"/><path d=\"m155 29 23 9-4 11-23-5z\" fill=\"#192b3f\"/><path d=\"m140 27 11-3\" stroke=\"#ffc775\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg><svg class=\"launch-fire\" viewBox=\"0 0 300 280\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"fire-gradient\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"0\"><stop stop-color=\"#ff4020\"/><stop offset=\".55\" stop-color=\"#ff932b\"/><stop offset=\"1\" stop-color=\"#ffcf62\"/></linearGradient></defs><path d=\"M153 270C81 270 46 225 61 176c9-30 35-48 34-91 25 13 38 36 39 58 34-41 7-85 31-138 12 41 53 61 56 105 15-9 18-25 19-41 48 65 46 98 30 139-17 43-58 64-117 62Z\" fill=\"url(#fire-gradient)\"/><path d=\"M157 262c-48 0-76-31-66-68 7-25 26-40 29-69 16 14 19 32 19 48 22-23 20-57 28-81 11 33 41 43 43 77 8-7 13-16 15-27 24 42 20 70 2 93-16 18-39 27-70 27Z\" fill=\"#ffd267\"/><path d=\"M159 254c-26 0-43-16-40-37 3-22 25-31 30-60 12 21 8 31 21 46 9-8 12-16 12-23 27 38 15 74-23 74Z\" fill=\"#fff3c4\"/></svg><i class=\"spark\" style=\"--angle:0deg\"></i><i class=\"spark\" style=\"--angle:30deg\"></i><i class=\"spark\" style=\"--angle:60deg\"></i><i class=\"spark\" style=\"--angle:90deg\"></i><i class=\"spark\" style=\"--angle:120deg\"></i><i class=\"spark\" style=\"--angle:150deg\"></i><i class=\"spark\" style=\"--angle:180deg\"></i><i class=\"spark\" style=\"--angle:210deg\"></i><i class=\"spark\" style=\"--angle:240deg\"></i><i class=\"spark\" style=\"--angle:270deg\"></i><i class=\"spark\" style=\"--angle:300deg\"></i><i class=\"spark\" style=\"--angle:330deg\"></i><div class=\"launch-brand\">ولعة<small>مشوارك علينا</small></div></div></div>");setTimeout(()=>document.getElementById('launch-splash')?.remove(),4050)}</script><header><div><h1 class="brand"><img class="brand-mark" src="/icon.svg" alt=""> ولعه</h1><small>خدمات التوصيل</small></div><nav><button id="install" onclick="installApp()" style="display:none">تثبيت الواجهة</button><button id="reload" onclick="refresh()" style="display:none">تحديث الطلبات</button><button id="logout" onclick="logout()" style="display:none">تسجيل الخروج</button></nav><a id="driver-settings-top" class="driver-settings-link" href="/driver/settings" aria-label="إعدادات الطيار" title="إعدادات الطيار" style="display:none">⚙</a></header><main><div id="app"><section id="startup-loading" class="startup-loading" role="status" aria-live="polite">
 <div class="app-action-loading-card"><span class="app-action-spinner" aria-hidden="true"></span>
@@ -2400,16 +2404,23 @@ function customerOffersMarkup(storeId=null){
   const controls=offers.length>1?`<div class="offer-controls"><button type="button" data-offer-prev aria-label="العرض السابق" onclick="this.closest('walla-offers').nextSlide(-1)">›</button><span data-offer-count></span><button type="button" data-offer-next aria-label="العرض التالي" onclick="this.closest('walla-offers').nextSlide()">‹</button><button type="button" data-offer-pause onclick="this.closest('walla-offers').togglePause()">إيقاف</button></div>`:'';
   return `${storeId===null?'<span class="top-slot-number">بانر ١</span>':''}<walla-offers ${storeId===null?'':`class="store-offer-banner" data-offer-store="${Number(storeId)}"`} role="region" aria-label="${storeId===null?'العروض':'عروض المحل'}"><div class="offer-slides" tabindex="0" aria-label="اسحب يمين أو شمال لتغيير البانر">${slides}</div><div class="offer-details">${details}</div>${controls}</walla-offers>`;
 }
+const lowerPlayback={1:{},2:{}};
 class CustomerOfferBanner extends HTMLElement{
   connectedCallback(){
-    this.slides=this.querySelectorAll('.offer-slide');
-    this.track=this.querySelector('.offer-slides');
+    const slot=Number(this.dataset.slot||0);
+    this.playback=slot?lowerPlayback[slot]:offerPlayback;
+    this.slides=this.querySelectorAll(slot?'.lower-promo':'.offer-slide');
+    this.track=this.querySelector(slot?'.promo-track':'.offer-slides');
+    this.guardSwipe=e=>{
+      if(this.suppressTap&&e.detail){e.preventDefault();e.stopImmediatePropagation()}
+    };
+    if(slot)this.track?.addEventListener('click',this.guardSwipe,true);
     this.onPointerDown=e=>{
       if(e.isPrimary===false||e.button!==0)return;
       this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
       clearTimeout(this.timer);
       this.suppressTap=false;
-      const button=e.target?.closest?.('.offer-art-link');
+      const button=e.target?.closest?.('button');
       (button||this.track)?.setPointerCapture?.(e.pointerId);
     };
     this.onPointerUp=e=>{
@@ -2430,12 +2441,12 @@ class CustomerOfferBanner extends HTMLElement{
     this.track?.addEventListener('pointerup',this.onPointerUp);
     this.track?.addEventListener('pointercancel',this.onPointerCancel);
     this.addEventListener('keydown',this.onKey);
-    const key=JSON.stringify([this.dataset?.offerStore,state.banner_offers]);
-    if(offerPlayback.key!==key){
-      Object.assign(offerPlayback,{key,index:0,nextAt:Date.now()+OFFER_SLIDE_MS,paused:false});
+    const key=JSON.stringify([this.dataset.offerStore,slot?(state.banner_offers||[]).filter(o=>o.slot===slot):state.banner_offers]);
+    if(this.playback.key!==key){
+      Object.assign(this.playback,{key,index:0,nextAt:Date.now()+OFFER_SLIDE_MS,paused:false});
     }
     this.onVisibility=()=>{
-      offerPlayback.nextAt=Date.now()+OFFER_SLIDE_MS;
+      this.playback.nextAt=Date.now()+OFFER_SLIDE_MS;
       this.paintSlide();
     };
     document.addEventListener('visibilitychange',this.onVisibility);
@@ -2443,6 +2454,7 @@ class CustomerOfferBanner extends HTMLElement{
   }
   disconnectedCallback(){
     clearTimeout(this.timer);
+    this.track?.removeEventListener('click',this.guardSwipe,true);
     document.removeEventListener('visibilitychange',this.onVisibility);
     this.track?.removeEventListener('pointerdown',this.onPointerDown);
     this.track?.removeEventListener('pointerup',this.onPointerUp);
@@ -2452,58 +2464,47 @@ class CustomerOfferBanner extends HTMLElement{
   paintSlide(){
     clearTimeout(this.timer);
     this.slides.forEach((slide,i)=>{
-      let distance=i-offerPlayback.index;
+      let distance=i-this.playback.index;
       if(distance>this.slides.length/2)distance-=this.slides.length;
       if(distance<-this.slides.length/2)distance+=this.slides.length;
-      slide.hidden=i!==offerPlayback.index;
+      slide.hidden=i!==this.playback.index;
       slide.setAttribute('aria-hidden',String(slide.hidden));
       slide.style.setProperty('--offer-offset',String(-distance));
       // Distant cards are outside the clipped masthead. All prices stay uncropped.
     });
-    this.querySelectorAll('[data-offer-info]').forEach((info,i)=>{info.hidden=i!==offerPlayback.index});
+    this.querySelectorAll('[data-offer-info]').forEach((info,i)=>{info.hidden=i!==this.playback.index});
     const count=this.querySelector('[data-offer-count]');
-    if(count)count.textContent=(offerPlayback.index+1).toLocaleString('ar-EG')+' / '+this.slides.length.toLocaleString('ar-EG');
+    if(count)count.textContent=(this.playback.index+1).toLocaleString('ar-EG')+' / '+this.slides.length.toLocaleString('ar-EG');
     const pause=this.querySelector('[data-offer-pause]');
-    if(pause)pause.textContent=offerPlayback.paused?'تشغيل':'إيقاف';
-    if(this.slides.length>1&&!offerPlayback.paused&&!document.hidden&&!this.drag){
-      this.timer=setTimeout(()=>this.nextSlide(),Math.max(0,offerPlayback.nextAt-Date.now()));
+    if(pause)pause.textContent=this.playback.paused?'تشغيل':'إيقاف';
+    if(this.slides.length>1&&!this.playback.paused&&!document.hidden&&!this.drag){
+      this.timer=setTimeout(()=>this.nextSlide(),Math.max(0,this.playback.nextAt-Date.now()));
     }
   }
   openMerchant(index,event){
     if(!this.suppressTap||event.detail===0)return openOfferMerchant(index);
   }
   resumeAfterGesture(){
-    offerPlayback.nextAt=Date.now()+OFFER_SLIDE_MS;
+    this.playback.nextAt=Date.now()+OFFER_SLIDE_MS;
     this.paintSlide();
   }
   nextSlide(step=1){
     if(!this.slides.length)return;
-    offerPlayback.index=(offerPlayback.index+step+this.slides.length)%this.slides.length;
-    offerPlayback.nextAt=Date.now()+OFFER_SLIDE_MS;
+    this.playback.index=(this.playback.index+step+this.slides.length)%this.slides.length;
+    this.playback.nextAt=Date.now()+OFFER_SLIDE_MS;
     this.paintSlide();
+    if(this.dataset.slot&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      this.slides[this.playback.index].animate?.([{opacity:.45,transform:'translateX('+(-step*22)+'px)'},{opacity:1,transform:'translateX(0)'}],{duration:300,easing:'ease-out'});
+    }
   }
   togglePause(){
-    offerPlayback.paused=!offerPlayback.paused;
-    offerPlayback.nextAt=Date.now()+OFFER_SLIDE_MS;
+    this.playback.paused=!this.playback.paused;
+    this.playback.nextAt=Date.now()+OFFER_SLIDE_MS;
     this.paintSlide();
   }
 }
 customElements.define('walla-offers',CustomerOfferBanner);
-class PromoRail extends HTMLElement{
-  connectedCallback(){
-    this.items=Array.from(this.querySelectorAll('article'));
-    if(this.items.length<2)return;
-    this.pos=Math.floor(Date.now()/6500)%this.items.length;
-    this.show();
-    this.timer=setInterval(()=>{
-      if(!document.hidden&&!this.matches(':focus-within,:hover')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)this.next();
-    },6500);
-  }
-  next(){this.pos=(this.pos+1)%this.items.length;this.show()}
-  show(){this.items.forEach((el,i)=>el.hidden=i!==this.pos)}
-  disconnectedCallback(){clearInterval(this.timer)}
-}
-customElements.define('promo-rail',PromoRail);
+customElements.define('promo-rail',class extends CustomerOfferBanner {});
 function lowerOffers(){
   const offers=state.banner_offers||[];
   const cards=[1,2].map(slot=>{
@@ -2521,7 +2522,13 @@ function lowerOffers(){
       const buy=p?`<button type="button" onclick="addOfferProduct(${i})">${soldByWeight(p)?'اختار الوزن':'＋ أضف للسلة'}</button>`:'';
       return `<article class="lower-promo" ${position?'hidden':''}>${art}<div class="promo-copy"><small>بانر ${number}${store?' · '+esc(o.purchase.merchant_name):''}</small><strong>${esc(o.title)}</strong>${o.detail?`<span>${esc(o.detail)}</span>`:''}<div class="promo-buy"><b>${price}</b>${buy}</div></div></article>`;
     }).join('');
-    return `<promo-rail data-slot="${slot}" aria-label="بانر ${number}">${body}${matches.length>1?'<button type="button" class="promo-next" aria-label="العرض التالي في بانر '+number+'" onclick="this.parentElement.next()">‹</button>':''}</promo-rail>`;
+    const controls=matches.length>1?`<div class="promo-controls">
+      <button type="button" aria-label="العرض السابق في بانر ${number}" onclick="this.closest('promo-rail').nextSlide(-1)">›</button>
+      <span data-offer-count></span>
+      <button type="button" aria-label="العرض التالي في بانر ${number}" onclick="this.closest('promo-rail').nextSlide()">‹</button>
+      <button type="button" data-offer-pause onclick="this.closest('promo-rail').togglePause()">إيقاف</button>
+    </div>`:'';
+    return `<promo-rail role="region" data-slot="${slot}" aria-label="بانر ${number}"><div class="promo-track" ${controls?'tabindex="0" aria-label="اسحب لتغيير العرض"':''}>${body}</div>${controls}</promo-rail>`;
   }).join('');
   return cards?`<section class="lower-promos" aria-label="عروض تحت الأقسام">${cards}</section>`:'';
 }

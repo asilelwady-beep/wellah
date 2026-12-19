@@ -2282,8 +2282,6 @@ def publish_banner_offers(handler, db, data):
         if type(slot) is not int or slot not in (0, 1, 2):
             raise ValueError('اختر مكان العرض')
         if slot:
-            if offer['visible'] and any(o.get('slot') == slot and o['visible'] for o in offers):
-                raise ValueError('اختر عرضًا ظاهرًا واحدًا فقط لكل بانر صغير')
             offer['slot'] = slot
         merchant_id, product_id = item.get('merchant_id',0), item.get('product_id',0)
         if type(merchant_id) is not int or type(product_id) is not int or merchant_id<0 or product_id<0:
