@@ -2375,7 +2375,7 @@ function openOfferMerchant(index){
   const purchase=state.banner_offers?.[index]?.purchase;
   if(purchase&&state.merchants.some(m=>m.id===purchase.merchant_id&&m.active))return selectMerchant(purchase.merchant_id);
 }
-const OFFER_SLIDE_MS=5000;
+const OFFER_SLIDE_MS=2000;
 const offerPlayback={key:'',index:0,nextAt:0,paused:false};
 function customerOffersMarkup(storeId=null){
   const offers=[...(state.banner_offers||[]).entries()].filter(([,item])=>
