@@ -245,6 +245,12 @@ li { margin: .25rem 0 }
 <h2>عروض المحل</h2>
 <form id="offer-form">
 <label>نوع العرض<select name="product_id" required><option value="new">عرض جديد بسعر مستقل</option></select></label>
+<label>مكان العرض<select name="slot" required>
+<option value="0">بانر ١ · أعلى الرئيسية</option>
+<option value="1">بانر ٢ · تحت الأقسام</option>
+<option value="2">بانر ٣ · أسفل بانر ٢</option>
+</select></label>
+<p class="muted">العروض بتظهر بالتبادل في المكان المختار. للبانر ٢ و٣ يفضّل صورة مربعة والاسم والسعر بيظهروا جنبها.</p>
 <label>عنوان العرض<input name="title" required maxlength="80" placeholder="مثال: عرض ٣ زجاجات زيت نوع كذا بـ١٥٠ جنيه"></label>
 <div id="offer-pack-fields" class="product-fields" hidden>
 <label>سعر العرض بالجنيه<input name="price" type="number" min="0.01" max="10000000" step="0.01"></label>
@@ -628,6 +634,7 @@ offerPhoto.onchange=()=>showOfferPreview(offerPhoto.files[0]||
 offerSelect.onchange=()=>{
   const offer=storeOffers.find(item=>item.product_id===Number(offerSelect.value));
   offerForm.elements.title.value=offer?.title||'';
+  offerForm.elements.slot.value=String(offer?.slot??0);
   const pack=offerSelect.value==='new';
   offerPackFields.hidden=!pack;
   offerForm.elements.price.required=offerForm.elements.stock.required=offerPhoto.required=pack;
@@ -646,7 +653,7 @@ offerForm.onsubmit=async event=>{
   try{
     const pack=offerSelect.value==='new', file=offerPhoto.files[0];
     const payload={action:pack?'create':'save',product_id:Number(offerSelect.value),
-      title:offerForm.elements.title.value};
+      title:offerForm.elements.title.value,slot:Number(offerForm.elements.slot.value)};
     if(pack)Object.assign(payload,{price:offerForm.elements.price.value,stock:offerForm.elements.stock.value});
     if(file){
       try{payload.image=await resizePhoto(file,900)}
@@ -683,6 +690,7 @@ async function loadOffers(conditional=false){
       row.append(image);
     }
     meta.append(node('strong',offer.title));
+    meta.append(node('p','بانر '+['١','٢','٣'][offer.slot||0]));
     if(offer.detail)meta.append(node('p',offer.detail));
     meta.append(node('p',money.format(offer.price)));
     remove.type='button';

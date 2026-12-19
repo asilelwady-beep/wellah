@@ -257,9 +257,9 @@ function adminBannerOffers(){
   const items=bannerDraft.offers;
   const cards=items.map((o,i)=>`<article>
     <label>مكان العرض<select onchange="editBannerOffer(${i},'slot',Number(this.value))">
-      <option value="0">البانر العلوي</option>
-      <option value="1" ${o.slot===1?'selected':''}>تحت الأقسام · البانر الأول</option>
-      <option value="2" ${o.slot===2?'selected':''}>تحت الأقسام · البانر الثاني</option>
+      <option value="0">بانر ١ · أعلى الرئيسية</option>
+      <option value="1" ${o.slot===1?'selected':''}>بانر ٢ · تحت الأقسام</option>
+      <option value="2" ${o.slot===2?'selected':''}>بانر ٣ · أسفل بانر ٢</option>
     </select></label>
     <label>عنوان العرض<input required maxlength="80" data-offer-title="${i}" value="${esc(o.title)}" oninput="editBannerOffer(${i},'title',this.value)"></label>
     <label>التفاصيل (اختياري)<textarea rows="2" maxlength="180" oninput="editBannerOffer(${i},'detail',this.value)">${esc(o.detail)}</textarea></label>
@@ -271,7 +271,7 @@ function adminBannerOffers(){
     <label class="offer-visible"><input type="checkbox" ${o.visible?'checked':''} onchange="editBannerOffer(${i},'visible',this.checked)">عرض في البانر</label>
     <div class="banner-editor-actions"><button type="button" class="secondary" onclick="moveBannerOffer(${i},-1)" ${i===0?'disabled':''}>تقديم</button><button type="button" class="secondary" onclick="moveBannerOffer(${i},1)" ${i===items.length-1?'disabled':''}>تأخير</button><button type="button" class="secondary" onclick="removeBannerOffer(${i})">حذف</button></div></article>`).join('');
   return `<section class="card" id="banner-editor"><form onsubmit="publishOffers(event)">
-    <p class="muted">تحت الأقسام مكان لبانرين صغيرين. اختار عرض واحد ظاهر لكل مكان. مقاس الصورة المقترح ١٢٠٠ × ٣٠٠ بكسل.</p>
+    <p class="muted">تحت الأقسام مكان لبانرين صغيرين. اختار عرض واحد ظاهر لكل مكان. عروض المتاجر بتظهر بالتبادل مع عرضك. للمنتج اختار صورة مربعة وبيظهر السعر من المتجر تلقائيًا.</p>
     <div class="banner-editor-list">${cards||'<p>لا توجد عروض. أضف أول عرض للبانر.</p>'}</div>
     <div class="banner-editor-actions"><button type="button" class="secondary" onclick="addBannerOffer()" ${items.length>=20?'disabled':''}>إضافة عرض</button><button type="submit" ${publishingOffers||bannerImageUploads.size?'disabled':''}>نشر العروض</button></div>
     ${saved.revision!==bannerDraft.revision?'<p>اتغيّرت العروض من جلسة تانية. <button type="button" class="secondary" onclick="reloadBannerDraft()">تحميل النسخة المنشورة</button></p>':''}

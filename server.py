@@ -468,6 +468,8 @@ def init():
             db.execute("ALTER TABLE merchant_offers ADD COLUMN image TEXT NOT NULL DEFAULT ''")
         if 'publication_id' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
             db.execute("ALTER TABLE merchant_offers ADD COLUMN publication_id TEXT NOT NULL DEFAULT ''")
+        if 'slot' not in {column['name'] for column in db.execute('PRAGMA table_info(merchant_offers)')}:
+            db.execute("ALTER TABLE merchant_offers ADD COLUMN slot INTEGER NOT NULL DEFAULT 0 CHECK(slot BETWEEN 0 AND 2)")
         chat_notifications.init_tables(db)
 
         if 'featured' not in {r['name'] for r in db.execute('PRAGMA table_info(drivers)')}:
@@ -2185,7 +2187,7 @@ def published_banner_offers(db):
                 'purchase': {'merchant_id': shop['id'], 'merchant_name': shop['name'],
                              'merchant_category': shop['category'], 'store_available': True},
             })
-    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, image, publication_id, 1 AS visible, 1 AS merchant_published
+    merchant_offers = rows(db, """SELECT merchant_id, product_id, title, detail, image, publication_id, slot, 1 AS visible, 1 AS merchant_published
         FROM merchant_offers ORDER BY updated_at DESC, rowid DESC""")
     for item in merchant_offers + banner_settings(db)['offers']:
         if not item['visible']:
@@ -2691,7 +2693,7 @@ class Handler(BaseHTTPRequestHandler):
                     'product_ids':json.loads(ids) if ids is not None else None,
                     'items':store_discount_products(db,shop['id'])})
             if path.endswith('/offers'):
-                return response({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,p.price,p.name AS product_name
+                return response({'product_discount_percent': shop['product_discount_percent'], 'items':rows(db,"""SELECT o.product_id,o.title,o.detail,o.image,o.slot,p.price,p.name AS product_name
                     FROM merchant_offers o JOIN products p ON p.id=o.product_id
                     WHERE o.merchant_id=? AND p.merchant_id=o.merchant_id AND NOT p.deleted ORDER BY o.updated_at DESC, o.product_id DESC""",(shop['id'],))})
             if path.endswith('/products'):
@@ -3666,18 +3668,21 @@ class Handler(BaseHTTPRequestHandler):
                                 AND c.active AND NOT c.deleted""",(pid,shop['id'])).fetchone()
                             if not product or product['category'] in HEALTH_CATEGORIES:
                                 raise ValueError('اختر منتجًا معروضًا ومتوفرًا من نفس المحل')
-                        published = db.execute('SELECT 1 FROM merchant_offers WHERE product_id=? AND merchant_id=?',
+                        published = db.execute('SELECT slot FROM merchant_offers WHERE product_id=? AND merchant_id=?',
                                                (pid,shop['id'])).fetchone()
+                        slot=data.get('slot', published['slot'] if published else 0)
+                        if type(slot) is not int or slot not in (0,1,2):
+                            raise ValueError('اختر رقم البانر من القائمة')
                         publication_id=secrets.token_hex(16) if not published else ''
-                        db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image,publication_id)
-                            VALUES(?,?,?,?,?,COALESCE(?,''),?) ON CONFLICT(product_id) DO UPDATE SET
+                        db.execute('''INSERT INTO merchant_offers(product_id,merchant_id,title,detail,updated_at,image,publication_id,slot)
+                            VALUES(?,?,?,?,?,COALESCE(?,''),?,?) ON CONFLICT(product_id) DO UPDATE SET slot=excluded.slot,
                             merchant_id=excluded.merchant_id,title=excluded.title,updated_at=excluded.updated_at,
                             publication_id=COALESCE(NULLIF(excluded.publication_id,''),merchant_offers.publication_id),
                             detail=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id AND ?
                                 THEN merchant_offers.detail ELSE excluded.detail END,
                             image=CASE WHEN merchant_offers.merchant_id=excluded.merchant_id
                                 THEN COALESCE(?,merchant_offers.image) ELSE excluded.image END''',
-                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,publication_id,'detail' not in data,image))
+                            (pid,shop['id'],title.strip(),detail.strip(),now(),image,publication_id,slot,'detail' not in data,image))
                         if not published:
                             chat_notifications.enqueue_offer(db,pid,publication_id)
                     else:
