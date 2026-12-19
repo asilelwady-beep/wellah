@@ -331,6 +331,7 @@ li { margin: .25rem 0 }
 <p id="photo-status" role="status"></p>
 </form>
 <div class="actions"><button id="sound">اختبار نغمة الطلبات</button><button id="background-alerts" class="secondary" hidden>تفعيل إشعارات الخلفية</button><button id="logout">تسجيل خروج</button></div>
+<p id="background-alert-status" role="status" hidden></p>
 </section>
 </section>
 <nav class="bottom-nav" aria-label="أقسام المتجر">
@@ -784,8 +785,21 @@ const nativeStoreAlerts=window.WallahaStoreAlerts;
 const backgroundAlertButton=byId('background-alerts');
 const storeAlertPreference='wallaha-store-background-alerts';
 let heardOrders=null, storeAudio=null, storeTone='clear', editingProduct=null;
-let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)==='enabled';
+let backgroundAlertsEnabled=Boolean(nativeStoreAlerts)&&localStorage.getItem(storeAlertPreference)!=='disabled';
 let nativeAlertsRunning=false, nativeAlertsPending=false, permissionRequested=false;
+let alertWatchdog,permissionCheck,awaitingPermission=false;
+function alertStatus(text){
+  const label=byId('background-alert-status');
+  label.textContent=text;
+  label.hidden=!text;
+}
+function resetNativeAlerts(){
+  clearTimeout(alertWatchdog);
+  clearTimeout(permissionCheck);
+  nativeAlertsRunning=nativeAlertsPending=awaitingPermission=permissionRequested=false;
+  alertStatus('');
+  if(byId('message').dataset.source==='notifications')message('');
+}
 let storeChimesPerAlert=4, storeChimeIntervalMs=2000;
 let remainingStoreChimes=0, storeChimeTimer=null;
 const webStoreAlerts=!nativeStoreAlerts&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -815,46 +829,80 @@ async function toggleStorePush(){
   finally{backgroundAlertButton.disabled=false}
 }
 function updateBackgroundAlertButton(){
-  backgroundAlertButton.textContent=backgroundAlertsEnabled?'إيقاف إشعارات الخلفية':'تفعيل إشعارات الخلفية';
+  backgroundAlertButton.textContent=backgroundAlertsEnabled&&!awaitingPermission?'إيقاف إشعارات الخلفية':'تفعيل إشعارات الخلفية';
 }
 function syncNativeStoreAlerts(prompt=false){
-  if(!nativeStoreAlerts||!backgroundAlertsEnabled||nativeAlertsRunning||nativeAlertsPending
-     ||!savedSession||!heardOrders||document.hidden||sessionState!=='signed-in')return;
-  permissionRequested=prompt;
-  nativeAlertsPending=true;
-  nativeStoreAlerts.postMessage(JSON.stringify({token:savedSession,baseline:[...heardOrders],prompt}));
-}
-if(nativeStoreAlerts)nativeStoreAlerts.onmessage=event=>{
-  nativeAlertsPending=false;
-  nativeAlertsRunning=event.data==='started'&&backgroundAlertsEnabled&&sessionState==='signed-in';
-  if(event.data==='permission'){
-    backgroundAlertsEnabled=false;localStorage.setItem(storeAlertPreference,'disabled');updateBackgroundAlertButton();
-    window.addEventListener('focus',()=>{
-      if(sessionState==='signed-in'&&!backgroundAlertsEnabled&&localStorage.getItem(storeAlertPreference)==='disabled'&&permissionRequested){
-        permissionRequested=false;
-        backgroundAlertsEnabled=true;localStorage.setItem(storeAlertPreference,'enabled');updateBackgroundAlertButton();
-        syncNativeStoreAlerts(false);
-      }
-    },{once:true});
-    message('اسمح بإشعارات ولعه للمتاجر من إعدادات الموبايل عشان التنبيه يوصلك في الخلفية.');
-  }else if(nativeAlertsRunning){
-    permissionRequested=false;stopStoreChimes();
-    message('');
+  if(!nativeStoreAlerts||!backgroundAlertsEnabled||nativeAlertsRunning||nativeAlertsPending||
+     !heardOrders||document.hidden||sessionState!=='signed-in'||signingOut)return;
+  if(!savedSession){
+    alertStatus('سجّل الدخول مرة تانية لتشغيل إشعارات الخلفية.');
+    return;
   }
-};
+  if(awaitingPermission&&!prompt)return;
+  const ask=prompt||(!permissionRequested&&localStorage.getItem(storeAlertPreference)===null);
+  nativeAlertsPending=true;
+  permissionRequested=ask;
+  alertWatchdog=setTimeout(()=>{
+    nativeAlertsPending=false;
+    alertStatus('جاري تشغيل تنبيهات الخلفية…');
+  },6000);
+  try{
+    nativeStoreAlerts.postMessage(JSON.stringify({token:savedSession,baseline:[...heardOrders],prompt:ask}));
+  }catch{
+    clearTimeout(alertWatchdog);
+    nativeAlertsPending=permissionRequested=false;
+    alertStatus('تعذر تشغيل التنبيهات. هنحاول تاني تلقائيًا.');
+  }
+}
+function resumeStoreAlerts(){
+  if(!nativeStoreAlerts||document.hidden||!backgroundAlertsEnabled||sessionState!=='signed-in'||signingOut)return;
+  // Reconnect the existing service on resume without starting another polling loop.
+  clearTimeout(permissionCheck);
+  permissionCheck=setTimeout(()=>{
+    if(document.hidden||!backgroundAlertsEnabled||sessionState!=='signed-in'||signingOut||nativeAlertsPending)return;
+    nativeAlertsRunning=awaitingPermission=false;
+    syncNativeStoreAlerts();
+  },300);
+}
+if(nativeStoreAlerts){
+  window.addEventListener('focus',resumeStoreAlerts);
+  document.addEventListener('visibilitychange',resumeStoreAlerts);
+  nativeStoreAlerts.onmessage=event=>{
+    if(event.data==='stopped'||!nativeAlertsPending)return;
+    clearTimeout(alertWatchdog);
+    nativeAlertsPending=false;
+    if(!backgroundAlertsEnabled||sessionState!=='signed-in'||signingOut)return;
+    nativeAlertsRunning=event.data==='started';
+    if(event.data==='permission'){
+      awaitingPermission=true;
+      localStorage.setItem(storeAlertPreference,'permission');
+      const note='اسمح بإشعارات ولعه للمتاجر من إعدادات الموبايل عشان الطلبات توصلك في الخلفية.';
+      message(note,'notifications');
+      alertStatus(note);
+      if(permissionRequested)resumeStoreAlerts();
+    }else if(nativeAlertsRunning){
+      localStorage.setItem(storeAlertPreference,'enabled');
+      awaitingPermission=false;
+      stopStoreChimes();
+      if(byId('message').dataset.source==='notifications')message('');
+      alertStatus('متابعة الطلبات الجديدة شغّالة في الخلفية.');
+    }else{
+      alertStatus('جاري تشغيل تنبيهات الخلفية…');
+    }
+    permissionRequested=false;
+    updateBackgroundAlertButton();
+  };
+}
 backgroundAlertButton.onclick=()=>{
   if(webStoreAlerts)return toggleStorePush();
-  if(!savedSession){message('سجّل الدخول مرة تانية لتفعيل إشعارات الخلفية.');return;}
-  backgroundAlertsEnabled=!backgroundAlertsEnabled;
-  localStorage.setItem(storeAlertPreference,backgroundAlertsEnabled?'enabled':'disabled');
+  if(!savedSession){message('سجّل الدخول مرة تانية لتفعيل إشعارات الخلفية.','notifications');return}
+  const enable=!backgroundAlertsEnabled||awaitingPermission;
+  resetNativeAlerts();
+  backgroundAlertsEnabled=enable;
+  localStorage.setItem(storeAlertPreference,enable?'enabled':'disabled');
   updateBackgroundAlertButton();
-  if(backgroundAlertsEnabled){
-    syncNativeStoreAlerts(true);
-  }else{
-    nativeAlertsRunning=nativeAlertsPending=false;
-    nativeStoreAlerts.postMessage('stop');
-    message('');
-  }
+  if(enable)syncNativeStoreAlerts(true);
+  else nativeStoreAlerts.postMessage('stop');
 };
 updateBackgroundAlertButton();
 const saleMode=byId('product-sale-mode');
@@ -987,7 +1035,7 @@ function clearSession(){
   retryProfile=profilePending=ordersWaiting=retryCurrent=false;
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
-  permissionRequested=false;
+  resetNativeAlerts();
   if(nativeStoreAlerts)nativeStoreAlerts.postMessage('stop');
   if(webStoreAlerts){backgroundAlertsEnabled=false;localStorage.removeItem(storeAlertPreference);updateBackgroundAlertButton()}
   nativeAlertsRunning=nativeAlertsPending=false;
