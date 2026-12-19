@@ -190,10 +190,13 @@ li { margin: .25rem 0 }
 .catalog-file-import :is(th,td){padding:8px;text-align:start;border-bottom:1px solid #f4dfd0}
 .catalog-file-import [data-status]:empty,.catalog-file-import [data-table]:empty{display:none}
 .catalog-file-import [hidden]{display:none!important}
+#store-loader{position:fixed;top:50%;left:50%;margin:-23px;z-index:50;pointer-events:none;width:46px;height:46px;box-sizing:border-box;border:5px solid #ffdbc5;border-top-color:#ea500b;border-radius:50%;background:#fff;box-shadow:0 0 0 7px white,0 4px 20px #78340025;animation:store-spin .85s linear infinite}
+@keyframes store-spin{to{transform:rotate(360deg)}}
 </style></head>
 <body>
 <header><svg class="brand-mark" aria-hidden="true" viewBox="0 0 108 108"><defs><linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ff8035"/><stop offset="1" stop-color="#c63511"/></linearGradient></defs><rect width="108" height="108" fill="url(#brand)"/><path fill="#fff" d="M30 47h48l-3 29a8 8 0 0 1-8 7H41a8 8 0 0 1-8-7zM40 44v-4a14 14 0 0 1 28 0v4h-6v-4a8 8 0 0 0-16 0v4z"/><path fill="#dc4818" d="M57 52c1 6 7 8 7 14a10 10 0 0 1-20 0c0-4 3-7 5-9 0 3 2 5 3 5 3-3 5-6 5-10z"/></svg><h1>ولعه للمتاجر</h1></header>
-<p id="message" role="status">جاري فتح حساب المتجر…</p>
+<p id="message" role="status"></p>
+<div id="store-loader" role="status" aria-label="جاري التحميل"></div>
 <form id="login" hidden>
 <h2>تسجيل الدخول</h2>
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
@@ -619,6 +622,7 @@ function showScreen(screen, navigate=true){
     if(active)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
+  updateStoreLoader();
   if(navigate)window.scrollTo(0,0);
   if(screen==='history'&&navigate)loadOrderView('history');
   if(screen==='wallet'&&navigate)loadOrderView('wallet');
@@ -652,6 +656,28 @@ function setShopPhoto(image){
 }
 shopPhoto.onload=()=>{shopPhoto.hidden=false};
 shopPhoto.onerror=()=>{shopPhoto.hidden=true};
+let profilePending=false, retryProfile=false, ordersWaiting=true, retryCurrent=false;
+const activeReads=new Map();
+function updateStoreLoader(){
+  byId('store-loader').hidden=sessionState==='signed-out'||!(
+    sessionState==='checking'||(ordersWaiting&&!byId('orders-screen').hidden)||
+    (retryProfile&&!byId('account-screen').hidden)
+  );
+  orders.hidden=ordersWaiting&&orders.dataset.empty==='true';
+}
+async function refreshProfile(){
+  if(profilePending||sessionState!=='signed-in'||signingOut)return;
+  const version=sessionVersion;
+  profilePending=true;
+  try{
+    await loadProfile();
+    if(version===sessionVersion)retryProfile=false;
+  }catch(error){
+    if(version===sessionVersion)retryProfile=true;
+  }finally{
+    if(version===sessionVersion){profilePending=false;updateStoreLoader()}
+  }
+}
 async function loadProfile(){
   const version=sessionVersion, revision=++profileRevision;
   const data=await request('store/profile');
@@ -926,6 +952,8 @@ async function request(path,data){
   const version=sessionVersion;
   const controller=data?null:new AbortController();
   const timeout=controller?setTimeout(()=>controller.abort(),path==='store/orders?view=current'?15000:8000):null;
+  const tracked=controller&&(path==='store/orders?view=current'||path==='store/profile');
+  if(tracked)activeReads.set(path,controller);
   let response,result;
   try{
     response=await fetch('/api/'+path,{
@@ -937,7 +965,10 @@ async function request(path,data){
   }catch(error){
     if(controller?.signal.aborted)throw Error('الاتصال اتأخر. هنحاول نحدّث البيانات تاني.');
     throw error;
-  }finally{clearTimeout(timeout)}
+  }finally{
+    clearTimeout(timeout);
+    if(tracked&&activeReads.get(path)===controller)activeReads.delete(path);
+  }
   if(!response.ok){
     if(response.status===401&&version===sessionVersion&&path!=='login'&&path!=='logout'&&path!=='store/orders?view=current')clearSession();
     const error=new Error(result.error||'تعذر الاتصال بولعه');
@@ -952,6 +983,8 @@ function clearSession(){
   discountProducts=[];discountSaving=false;discountFields.disabled=true;discountRetry.hidden=true;
   showProductDiscount({percent:0,product_ids:null});
   storeOffers=[];offerList.replaceChildren();offerForm.reset();offerSelect.onchange();offerSave.disabled=false;offerStatus.textContent='';
+  for(const read of activeReads.values())read.abort();
+  retryProfile=profilePending=ordersWaiting=retryCurrent=false;
   sessionState='signed-out';sessionVersion++;snapshot='';savedSession='';
   sessionRemoval=rememberSession('');
   permissionRequested=false;
@@ -982,6 +1015,7 @@ function render(data,force){
   if(next===snapshot||(!force&&orders.contains(document.activeElement)))return;
   snapshot=next;byId('shop').textContent=data.shop;
   byId('shop-initial').textContent=Array.from(data.shop.trim()).slice(0,1).join('');
+  orders.dataset.empty=String(!data.orders.length);
   renderOrderList(orders,data.orders,'مفيش طلبات جارية.');
 }
 function renderOrderList(container,items,empty){
@@ -1200,6 +1234,8 @@ async function loadOrderView(view){
 async function refresh(force=false){
   if(!sessionReady||sessionState==='signed-out'||loading||signingOut)return;
   loading=true;
+  if(sessionState==='checking'){ordersWaiting=true;updateStoreLoader()}
+  const slow=setTimeout(()=>{if(session!==sessionVersion)return;ordersWaiting=true;updateStoreLoader()},3500);
   const session=sessionVersion;
   try{
     const data=await request('store/orders?view=current');
@@ -1225,6 +1261,7 @@ async function refresh(force=false){
     }
     heardOrders=new Set(ready.map(order=>order.id));
     render(data,force);
+    ordersWaiting=false;
     const opening=sessionState==='checking';
     if(opening||byId('message').dataset.source==='orders')message('');
     sessionState='signed-in';
@@ -1243,16 +1280,20 @@ async function refresh(force=false){
         }
       }
     }
-    if(opening)loadProfile().catch(error=>message(error.message));
+    if(opening||retryProfile)void refreshProfile();
   }catch(error){
     if(sessionVersion!==session||signingOut)return;
     if(error.status===401||error.status===403){
       const showError=sessionState==='signed-in'||error.status===403;
       clearSession();
       message(showError?error.message:'');
-    }else if(sessionState==='checking')message('جارٍ الاتصال…','orders');
+    }else ordersWaiting=true;
+  }finally{
+    clearTimeout(slow);
+    loading=false;
+    updateStoreLoader();
+    if(retryCurrent){retryCurrent=false;void refresh(true)}
   }
-  finally{loading=false}
 }
 async function mutate(button,path,data){
   button.disabled=true;
@@ -1468,13 +1509,13 @@ login.onsubmit=async event=>{
     login.reset();
     savedSession=result.remember_token||'';
     if(savedSession)await rememberSession(savedSession);
-    sessionState='checking';sessionVersion++;login.hidden=true;await refresh(true);
+    sessionState='checking';sessionVersion++;message('');login.hidden=true;await refresh(true);
   }catch(error){message(error.message)}
   finally{button.disabled=false}
 };
 byId('refresh').onclick=()=>{
   refresh(true);
-  loadProfile().catch(error=>message(error.message));
+  void refreshProfile();
 };
 byId('logout').onclick=async()=>{
   if(signingOut||!await confirmStoreAction({
@@ -1515,7 +1556,19 @@ async function scheduleSync(){
 }
 setTimeout(scheduleSync,2400+Math.random()*200);
 document.addEventListener('visibilitychange',()=>syncStore(true));
-window.addEventListener('online',()=>syncStore(true));
+function reconnectStore(resume=false){
+  if(signingOut||sessionState==='signed-out')return;
+  ordersWaiting=true;
+  updateStoreLoader();
+  if(profilePending)retryProfile=true;
+  if(loading)retryCurrent=resume;
+  for(const read of activeReads.values())read.abort();
+}
+window.addEventListener('offline',()=>reconnectStore());
+window.addEventListener('online',()=>{
+  reconnectStore(true);
+  void syncStore(true);
+});
 window.addEventListener('focus',()=>syncStore(true));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js?v=live-ui-2',{updateViaCache:'none'}).catch(()=>{});
 rememberSession().then(token=>{
