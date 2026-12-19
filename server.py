@@ -1259,7 +1259,13 @@ def delivery_rate(db, kind, vehicle):
     return tuple(Decimal(prices[k]) for k in keys)
 
 
+def check_service_kind(kind):
+    if kind == 'ride':
+        raise ValueError('خدمة المشاوير غير متاحة حاليًا')
+
+
 def quote_delivery(db,user_id,data):
+    check_service_kind(data.get('kind'))
     kind=data.get('kind')
     vehicle=str(data.get('vehicle',''))
     base_km,base,extra=delivery_rate(db,kind,vehicle)
@@ -2184,7 +2190,7 @@ def published_banner_offers(db):
     for item in merchant_offers + banner_settings(db)['offers']:
         if not item['visible']:
             continue
-        offer = {key: item[key] for key in ('title','detail','image') if key in item}
+        offer = {key: item[key] for key in ('title','detail','image','slot') if key in item}
         if item.get('publication_id'):
             offer['publication_id']=item['publication_id']
         if item.get('merchant_id'):
@@ -2270,6 +2276,13 @@ def publish_banner_offers(handler, db, data):
         if not title or len(title) > 80 or len(detail) > 180:
             raise ValueError('اكتب عنوانًا حتى ٨٠ حرفًا ووصفًا حتى ١٨٠ حرفًا')
         offer = {'title': title, 'detail': detail, 'visible': item['visible']}
+        slot = item.get('slot', 0)
+        if type(slot) is not int or slot not in (0, 1, 2):
+            raise ValueError('اختر مكان العرض')
+        if slot:
+            if offer['visible'] and any(o.get('slot') == slot and o['visible'] for o in offers):
+                raise ValueError('اختر عرضًا ظاهرًا واحدًا فقط لكل بانر صغير')
+            offer['slot'] = slot
         merchant_id, product_id = item.get('merchant_id',0), item.get('product_id',0)
         if type(merchant_id) is not int or type(product_id) is not int or merchant_id<0 or product_id<0:
             raise ValueError('اختر المتجر والمنتج من القائمة')
@@ -3035,7 +3048,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({**customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog),
                         'banner_offers':published_banner_offers(db),'areas':AREAS,
                         'area_fees':{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')},
-                        'services':rows(db,'SELECT * FROM services WHERE active=1 ORDER BY rowid')})
+                        'services':rows(db,'SELECT * FROM services WHERE active=1 AND key NOT GLOB "ride_*" ORDER BY rowid')})
                 return self.respond({
                     'banner_offers': published_banner_offers(db),
                     'draft_catalog': apply_customer_product_prices(db,preview_catalog(db)),
@@ -3045,7 +3058,7 @@ class Handler(BaseHTTPRequestHandler):
                     'merchants': customer_merchants(db),
                     'store_groups': store_groups(db, public=True),
                     'products': customer_products(db),
-                    'services': rows(db, 'SELECT * FROM services WHERE active=1 ORDER BY rowid'),
+                    'services': rows(db, 'SELECT * FROM services WHERE active=1 AND key NOT GLOB "ride_*" ORDER BY rowid'),
                 })
         if path in APP_PAGES:
             return self.serve_page(path)
@@ -3260,6 +3273,7 @@ class Handler(BaseHTTPRequestHandler):
                 for key in ('products','draft_catalog','categories','merchants'):view.pop(key,None)
                 view.update(customer_catalog_state(db,params.get('customer_catalog_revision',[''])[0],packed=self._pack_customer_catalog))
             if user['role']=='customer':
+                view['services'] = [s for s in view['services'] if not s['key'].startswith('ride_')]
                 if not compact_customer:
                     view['store_groups'] = store_groups(db, public=True)
                 view['customer_account_revision'] = customer_account_revision(db, user['id'])
@@ -4722,6 +4736,7 @@ class Handler(BaseHTTPRequestHandler):
                     previous=db.execute('SELECT id,order_number,status,total,payment_status,driver_id FROM orders WHERE user_id=? AND client_request_id=?',(user['id'],request_id)).fetchone()
                     if previous: return self.respond({'ok':True,'id':previous['id'],'order_number':previous['order_number'],'status':previous['status'],'total':previous['total'],'payment_status':previous['payment_status'],'driver_id':previous['driver_id'],'duplicate':True})
                     kind = data["kind"]
+                    check_service_kind(kind)
                     if kind not in ("products", "delivery", "ride", "custom"): raise ValueError("نوع خدمة غير معروف")
                     parcel={}
                     if kind=='delivery':
