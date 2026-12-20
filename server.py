@@ -2418,6 +2418,27 @@ DRIVER_OFFER_FIELDS = ('id', 'status', 'kind', 'area', 'vehicle', 'offer_until',
                        'delivery_fee', 'original_delivery_fee', 'shop_anywhere')
 
 
+def add_offer_pickups(db, offers):
+    # Both the driver screen and background alerts use this limited public label.
+    by_id = {offer['id']: offer for offer in offers}
+    if not by_id:
+        return
+    placeholders = ','.join('?' for _ in by_id)
+    for row in db.execute(f"""SELECT o.id,m.name,m.area,m.category FROM orders o
+            JOIN merchants m ON m.id=COALESCE(
+                (SELECT merchant_id FROM order_pickups WHERE order_id=o.id ORDER BY position LIMIT 1),
+                o.merchant_id)
+            WHERE o.id IN ({placeholders}) AND o.kind='products' AND NOT o.shop_anywhere""",tuple(by_id)):
+        name, area = row['name'].strip(), row['area'].strip()
+        if not name:
+            continue
+        if row['category'].strip() == 'سوبر ماركت' and 'سوبرماركت' not in ''.join(name.split()):
+            name = 'سوبر ماركت ' + name
+        if area and not name.endswith(area):
+            name += ' ب' + area
+        by_id[row['id']]['pickup_label'] = name
+
+
 def order_call_ice_config(user_id):
     urls=[x.strip() for x in os.environ.get('WALLAHA_TURN_URL','').split(',') if x.strip()]
     secret=os.environ.get('WALLAHA_TURN_SECRET','')
@@ -3143,6 +3164,7 @@ class Handler(BaseHTTPRequestHandler):
                 refresh_offers(db)
                 db.commit()
                 offers = rows(db,"SELECT id,offer_until FROM orders WHERE driver_id=? AND status='offered' AND offer_until>? ORDER BY id DESC LIMIT 20",(driver["id"],int(time.time())))
+                add_offer_pickups(db, offers)
                 return self.respond({"offers":offers,**notification_audio_settings(db, 'driver')})
         if path == '/api/order/submission':
             request_id=parse_qs(urlparse(self.path).query).get('request_id',[''])[0]
@@ -3234,9 +3256,13 @@ class Handler(BaseHTTPRequestHandler):
                                  'm.name,m.address FROM order_pickups p JOIN merchants m ON m.id=p.merchant_id '
                                  'WHERE p.order_id IN ('+order_scope+') ORDER BY p.position', args):
                     stop_groups.setdefault(stop.pop('order_id'),[]).append(stop)
+            if user['role']=='driver':
+                add_offer_pickups(db, (order for order in orders if order['status']=='offered'))
             for i, o in enumerate(orders):
                 if user['role']=='driver' and o['status']=='offered':
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
+                    if o.get('pickup_label'):
+                        orders[i]['pickup_label']=o['pickup_label']
                     continue
                 if user['role']=='driver' and o['kind']=='products' and o['status']=='on_way':
                     o['can_return_to_store']=bool(cash_store_returns_enabled() and o['payment']=='cash' and not o['cash_collected'] and o['merchant_id']

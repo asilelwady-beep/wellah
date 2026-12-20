@@ -45,6 +45,16 @@ class StoreHandoffTest(unittest.TestCase):
             db.execute('INSERT INTO sessions VALUES(?,?,?)', (digest, uid, int(time.time()) + 3600))
         return uid
 
+    def test_offer_identifies_pickup_without_disclosing_addresses(self):
+        app = self.app
+        with server.connect() as db:
+            db.execute("UPDATE merchants SET name='البقالة الجديدة',area='ميت رهينة' WHERE id=?", (self.store,))
+        app.post(self.store_user, '/api/store/ready', {'id':app.oid})
+        for path, key in [('/api/driver/offers','offers'),('/api/state','orders')]:
+            offer = app.request(app.driver,path)[1][key][0]
+            self.assertEqual(offer['pickup_label'],'سوبر ماركت البقالة الجديدة بميت رهينة')
+            self.assertFalse({'address','phone','customer','merchant_address','pickup_lat','pickup_lon'} & offer.keys())
+
     def test_startup_orders_exclude_history_and_wallet_matches_full_response(self):
         app = self.app
         with server.connect() as db:

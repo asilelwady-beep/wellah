@@ -169,7 +169,7 @@ public class DriverLocationService extends Service {
                     long id = offer.optLong("id", -1), until = offer.optLong("offer_until", 0);
                     if (id > 0 && until > now) {
                         offerHandler.post(() -> {
-                            if (auth.equals(token)) showOrderNotification(id, until, tone, chimes, seconds);
+                            if (auth.equals(token)) showOrderNotification(id, until, tone, chimes, seconds, offer.optString("pickup_label", "").trim());
                         });
                         return;
                     }
@@ -183,7 +183,7 @@ public class DriverLocationService extends Service {
         }
     }
 
-    private synchronized void showOrderNotification(long orderId, long offerUntil, String tone, int chimes, int seconds) {
+    private synchronized void showOrderNotification(long orderId, long offerUntil, String tone, int chimes, int seconds, String pickupLabel) {
         if (!running || offerUntil * 1000L <= System.currentTimeMillis()) return;
         if (orderId == notifiedOrderId && offerUntil == notifiedOfferUntil) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
@@ -197,9 +197,11 @@ public class DriverLocationService extends Service {
         }
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(this, ORDER_CHANNEL_ID) : new Notification.Builder(this);
+        String message = pickupLabel.isEmpty() ? "وصلك طلب توصيل جديد. افتح التطبيق للاطلاع عليه." : "طلب من " + pickupLabel;
         builder.setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("ولعه · طلب جديد")
-            .setContentText("وصلك طلب توصيل جديد. افتح التطبيق للاطلاع عليه.")
+            .setContentText(message)
+            .setStyle(new Notification.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STATUS)
