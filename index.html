@@ -1364,6 +1364,17 @@ promo-rail[data-slot="2"]{background:linear-gradient(110deg,#f0fffd,#c7f1f0);col
 .customer-home .promo-controls button,.customer-home [data-slot="2"] .promo-controls button{width:auto;min-width:36px;min-height:32px;line-height:1;font-size:20px;padding:3px 10px;border:0;background:#ffffffc9;color:inherit;border-radius:20px;box-shadow:none}
 .customer-home .promo-controls button[data-offer-pause]{font-size:12px}
 .customer-home .top-slot-number{display:inline-block;color:#fff;background:#792e09;font-weight:700;font-size:11px;border-radius:12px;padding:2px 10px;margin:3px 10px}
+</style><style>
+dialog.offer-checkout{width:min(90vw,380px);box-sizing:border-box;margin:auto;padding:22px;border:none;border-radius:22px;color:#30231c;background:white;text-align:right;overflow-wrap:anywhere}
+.offer-checkout::backdrop{background:#20130888}
+.offer-checkout [data-close],.offer-checkout .offer-stepper button{width:46px;height:46px;padding:0;font-size:22px}
+.offer-checkout [data-close]{float:left}
+.offer-checkout h2{margin:10px 0}
+.offer-checkout .offer-stepper{display:flex;align-items:center;justify-content:center;gap:12px;direction:ltr;clear:both}
+.offer-checkout input{width:100px;text-align:center;font-size:20px;margin:0}
+.offer-checkout output{display:block;text-align:center;font-weight:bold;padding:16px 0;color:#a83f00}
+.offer-checkout [data-buy],.offer-checkout [data-add]{width:100%;margin-top:6px;min-height:46px}
+.offer-checkout button:disabled{opacity:.45}
 </style></head><body><script>let showLaunch=false;if(showLaunch&&!location.pathname.startsWith('/admin')&&!location.pathname.includes('settings')){document.write("<div id=\"launch-splash\" aria-hidden=\"true\"><div class=\"launch-scene\"><div class=\"launch-road\"></div><div class=\"launch-barrier\"></div><svg class=\"launch-bike\" viewBox=\"0 0 300 190\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"bike-paint\" x1=\"90\" y1=\"70\" x2=\"205\" y2=\"140\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ffac43\"/><stop offset=\".55\" stop-color=\"#ff571b\"/><stop offset=\"1\" stop-color=\"#c32915\"/></linearGradient><linearGradient id=\"metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop stop-color=\"#e1e9ee\"/><stop offset=\"1\" stop-color=\"#526271\"/></linearGradient></defs><path d=\"M5 105h45M16 119h32M0 133h38\" stroke=\"#ff913c\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\".6\"/><ellipse cx=\"158\" cy=\"171\" rx=\"109\" ry=\"8\" fill=\"#000\" opacity=\".3\"/><circle cx=\"77\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"77\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><circle cx=\"237\" cy=\"139\" r=\"32\" fill=\"#131923\" stroke=\"#586371\" stroke-width=\"3\"/><circle cx=\"237\" cy=\"139\" r=\"21\" stroke=\"#b6c2cf\" stroke-width=\"5\"/><path d=\"m77 139 46-32 36 31H77m82-1 53-38 25 40\" stroke=\"#a6b5c3\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"m211 80 26 59\" stroke=\"#e9d9b9\" stroke-width=\"8\"/><path d=\"M103 85c24-25 54-24 82-5l24 12-27 38-48-8-29-20z\" fill=\"url(#bike-paint)\"/><path d=\"m184 76 27 3 13 27-37 8 10-21z\" fill=\"#ff7029\"/><path d=\"m214 82 15 4-4 11-12-3z\" fill=\"#fff7c8\"/><path d=\"m50 98 54-16 18 14-68 14z\" fill=\"#fd7827\"/><path d=\"M87 85h49\" stroke=\"#252b39\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"m116 133 38 9-10 11-49-10\" fill=\"#697b8d\"/><path d=\"m170 65 33 2 11 13\" stroke=\"#d1dbe1\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"m146 62-29 24 37 28-9 23\" stroke=\"#263643\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"m145 62 26 12 28-8\" stroke=\"#ff792b\" stroke-width=\"13\" stroke-linecap=\"round\"/><path d=\"M135 49c-6-17 7-30 24-27 15 3 21 14 17 28z\" fill=\"#ff7934\"/><path d=\"m155 29 23 9-4 11-23-5z\" fill=\"#192b3f\"/><path d=\"m140 27 11-3\" stroke=\"#ffc775\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg><svg class=\"launch-fire\" viewBox=\"0 0 300 280\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"fire-gradient\" x1=\"0\" y1=\"1\" x2=\"0\" y2=\"0\"><stop stop-color=\"#ff4020\"/><stop offset=\".55\" stop-color=\"#ff932b\"/><stop offset=\"1\" stop-color=\"#ffcf62\"/></linearGradient></defs><path d=\"M153 270C81 270 46 225 61 176c9-30 35-48 34-91 25 13 38 36 39 58 34-41 7-85 31-138 12 41 53 61 56 105 15-9 18-25 19-41 48 65 46 98 30 139-17 43-58 64-117 62Z\" fill=\"url(#fire-gradient)\"/><path d=\"M157 262c-48 0-76-31-66-68 7-25 26-40 29-69 16 14 19 32 19 48 22-23 20-57 28-81 11 33 41 43 43 77 8-7 13-16 15-27 24 42 20 70 2 93-16 18-39 27-70 27Z\" fill=\"#ffd267\"/><path d=\"M159 254c-26 0-43-16-40-37 3-22 25-31 30-60 12 21 8 31 21 46 9-8 12-16 12-23 27 38 15 74-23 74Z\" fill=\"#fff3c4\"/></svg><i class=\"spark\" style=\"--angle:0deg\"></i><i class=\"spark\" style=\"--angle:30deg\"></i><i class=\"spark\" style=\"--angle:60deg\"></i><i class=\"spark\" style=\"--angle:90deg\"></i><i class=\"spark\" style=\"--angle:120deg\"></i><i class=\"spark\" style=\"--angle:150deg\"></i><i class=\"spark\" style=\"--angle:180deg\"></i><i class=\"spark\" style=\"--angle:210deg\"></i><i class=\"spark\" style=\"--angle:240deg\"></i><i class=\"spark\" style=\"--angle:270deg\"></i><i class=\"spark\" style=\"--angle:300deg\"></i><i class=\"spark\" style=\"--angle:330deg\"></i><div class=\"launch-brand\">ولعة<small>مشوارك علينا</small></div></div></div>");setTimeout(()=>document.getElementById('launch-splash')?.remove(),4050)}</script><header><div><h1 class="brand"><img class="brand-mark" src="/icon.svg" alt=""> ولعه</h1><small>خدمات التوصيل</small></div><nav><button id="install" onclick="installApp()" style="display:none">تثبيت الواجهة</button><button id="reload" onclick="refresh()" style="display:none">تحديث الطلبات</button><button id="logout" onclick="logout()" style="display:none">تسجيل الخروج</button></nav><a id="driver-settings-top" class="driver-settings-link" href="/driver/settings" aria-label="إعدادات الطيار" title="إعدادات الطيار" style="display:none">⚙</a></header><main><div id="app"><section id="startup-loading" class="startup-loading" role="status" aria-live="polite">
 <div class="app-action-loading-card"><span class="app-action-spinner" aria-hidden="true"></span>
 <span data-startup-message>جارٍ تحميل التطبيق…</span>
@@ -2363,12 +2374,67 @@ function bannerPurchaseProduct(index){
   const p=searchableProducts().find(p=>p.id===purchase.product_id&&p.merchant_id===purchase.merchant_id);
   return p&&p.active&&Number(p.stock)>0&&hasCatalogPrice(p)&&!productShopIsClosed(p)?p:null;
 }
-async function addOfferProduct(index){
+function openOfferCard(index){
+  const p=bannerPurchaseProduct(index);
+  if(!p||soldByWeight(p))return addOfferProduct(index);
+  const offer=state.banner_offers[index],price=productPrice(p);
+  const inCart=Number(cart[p.id]||0),limit=Math.floor(Number(p.stock)-inCart);
+  if(limit<1)return window.appNotify('كل الكمية المتاحة موجودة في السلة',{tone:'error'});
+  const card=document.createElement('dialog');
+  card.className='offer-checkout';
+  card.dir='rtl';
+  card.setAttribute('aria-labelledby','offer-heading');
+  card.innerHTML=`<button type="button" class="secondary" data-close aria-label="إغلاق">×</button>
+    <small>${esc(offer.purchase.merchant_name)}</small>
+    <h2 id="offer-heading">${esc(offer.title)}</h2>
+    ${p.name&&p.name!==offer.title?`<p>${esc(p.name)}</p>`:''}
+    <div>سعر الوحدة · ${customerProductPrice(p)}</div>
+    <p>متاح للإضافة ${limit}${inCart?' · في السلة '+inCart:''}</p>
+    <div class="offer-stepper">
+      <button type="button" data-less aria-label="تقليل العدد">−</button>
+      <input type="number" inputmode="numeric" aria-label="عدد الوحدات" min="1" max="${limit}" step="1" value="1">
+      <button type="button" data-more aria-label="زيادة العدد">＋</button>
+    </div>
+    <output aria-live="polite"></output>
+    <button type="button" data-buy>شراء الآن</button>
+    <button type="button" data-add class="secondary">أضف للسلة</button>`;
+  const find=sel=>card.querySelector(sel),input=find('input'),more=find('[data-more]'),less=find('[data-less]');
+  const buy=find('[data-buy]'),add=find('[data-add]');
+  function update(){
+    const q=input.valueAsNumber,valid=Number.isSafeInteger(q)&&q>=1&&q<=limit;
+    less.disabled=q<=1;more.disabled=q>=limit;
+    add.disabled=buy.disabled=!valid;
+    find('output').textContent=valid?'إجمالي العرض · '+money(productLinePrice(p,q)):'اختار عدد صحيح من 1 إلى '+limit;
+  }
+  function step(delta){
+    input.value=Math.max(1,Math.min(limit,Math.trunc(input.valueAsNumber||0)+delta));
+    update();
+  }
+  function submit(now){
+    update();
+    if(add.disabled||!card.open)return;
+    const current=bannerPurchaseProduct(index),item=state.banner_offers?.[index];
+    card.close();
+    if(!current||current.id!==p.id||current.merchant_id!==p.merchant_id||soldByWeight(current)||
+       productPrice(current)!==price||item.publication_id!==offer.publication_id||item.title!==offer.title)
+      return window.appNotify('العرض اتغير، راجع تفاصيله من جديد',{tone:'error'});
+    return addOfferProduct(index,input.valueAsNumber,now);
+  }
+  input.oninput=update;
+  less.onclick=()=>step(-1);more.onclick=()=>step(1);
+  find('[data-close]').onclick=()=>card.close();
+  buy.onclick=()=>submit(true);add.onclick=()=>submit(false);
+  card.onclose=()=>card.remove();
+  document.body.append(card);update();card.showModal();
+}
+async function addOfferProduct(index,qty=1,buyNow=false){
   const p=bannerPurchaseProduct(index);
   if(!p){window.appNotify('العرض غير متاح للطلب حاليًا',{tone:'error'});return}
   if(soldByWeight(p)){openCatalogProduct(p.id);return}
   const before=Number(cart[p.id]||0);
-  await addProductToCart(p.id,false,1);
+  if(!Number.isSafeInteger(qty)||qty<1||before+qty>Number(p.stock))
+    return window.appNotify('راجع الكمية المتاحة للعرض',{tone:'error'});
+  await addProductToCart(p.id,buyNow,qty);
   if(Number(cart[p.id]||0)>before)window.appNotify('تمت إضافة العرض للسلة',{tone:'success'});
 }
 function openOfferMerchant(index){
@@ -2397,7 +2463,7 @@ function customerOffersMarkup(storeId=null){
     const purchase=item.purchase,p=bannerPurchaseProduct(index);
     const merchant=purchase?`<span class="offer-seller">من ${esc(purchase.merchant_name)} <small>· ${esc(purchase.merchant_category)}</small></span>`:'<span class="offer-seller">المتجر غير محدد</span>';
     const price=p?`<span class="offer-price">${customerProductPrice(p,soldByWeight(p)?' / كيلو':'')}</span>`:'';
-    const buy=p?`<button type="button" onclick="addOfferProduct(${index})">${soldByWeight(p)?'اختار الوزن':'＋ إضافة إلى السلة'}</button>`:purchase?.store_available&&!purchase.product_id?'':`<button type="button" disabled>${purchase?.product_id?'غير متاح حاليًا':'عرض تجريبي — غير متاح للطلب'}</button>`;
+    const buy=p?`<button type="button" onclick="openOfferCard(${index})">${soldByWeight(p)?'اختار الوزن':'شراء العرض'}</button>`:purchase?.store_available&&!purchase.product_id?'':`<button type="button" disabled>${purchase?.product_id?'غير متاح حاليًا':'عرض تجريبي — غير متاح للطلب'}</button>`;
     const store=storeId===null&&purchase?.store_available?`<button type="button" class="offer-store-button" onclick="openOfferMerchant(${index})" aria-label="تصفح ${esc(purchase.merchant_name)}">${p?'المتجر':'تصفح المتجر'}</button>`:'';
     return `<section class="offer-info" data-offer-info ${position?'hidden':''}>${merchant}<h2>${esc(item.title)}</h2>${item.detail?`<p>${esc(item.detail)}</p>`:''}<div class="offer-order-row">${price}<div class="offer-purchase-actions">${buy}${store}</div></div></section>`;
   }).join('');
@@ -2519,7 +2585,7 @@ function lowerOffers(){
       const photo=src?`<img src="${esc(src)}" alt="${label}" decoding="async" onerror="this.hidden=true">`:'';
       const art=store?`<button type="button" class="promo-art" onclick="openOfferMerchant(${i})" aria-label="افتح متجر ${esc(o.purchase.merchant_name)}">${photo||'المتجر'}</button>`:photo;
       const price=p?customerProductPrice(p,soldByWeight(p)?' / كيلو':''):o.purchase?.product_id?'غير متاح حاليًا':'';
-      const buy=p?`<button type="button" onclick="addOfferProduct(${i})">${soldByWeight(p)?'اختار الوزن':'＋ أضف للسلة'}</button>`:'';
+      const buy=p?`<button type="button" onclick="openOfferCard(${i})">${soldByWeight(p)?'اختار الوزن':'شراء العرض'}</button>`:'';
       return `<article class="lower-promo" ${position?'hidden':''}>${art}<div class="promo-copy"><small>بانر ${number}${store?' · '+esc(o.purchase.merchant_name):''}</small><strong>${esc(o.title)}</strong>${o.detail?`<span>${esc(o.detail)}</span>`:''}<div class="promo-buy"><b>${price}</b>${buy}</div></div></article>`;
     }).join('');
     const controls=matches.length>1?`<div class="promo-controls">

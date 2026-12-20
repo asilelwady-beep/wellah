@@ -35,5 +35,9 @@ vm.runInContext(clock+code,ctx);
  ctx.window.appConfirm=async()=>true;
  await ctx.addOfferProduct(0);assert.equal(ctx.cart[12],1);assert.equal(ctx.cart[99],undefined);
  assert.equal(ctx.merchantId,4);assert.equal(ctx.shopAnywhere,false);
+ await ctx.addOfferProduct(0,2);assert.equal(ctx.cart[12],3);
+ for(const qty of [0,-1,1.5,2]){await ctx.addOfferProduct(0,qty);assert.equal(ctx.cart[12],3)}
+ ctx.goCustomer=view=>ctx.nextView=view;
+ await ctx.addOfferProduct(0,1,true);assert.equal(ctx.cart[12],4);assert.equal(ctx.nextView,'checkout');
  console.log('Passed offer identity, stock and real cart cross-store confirmation.');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -4,7 +4,7 @@ const from=html.indexOf('function bannerPurchaseProduct(');
 const to=html.indexOf('function customerHome()',from);
 assert.notEqual(from,-1);
 let now=0,timer=null;
-const ctx=vm.createContext({HTMLElement:class{setAttribute(){} addEventListener(){} removeEventListener(){}},customElements:{define(name,cls){ctx.Carousel=cls}},
+const ctx=vm.createContext({HTMLElement:class{dataset={};setAttribute(){} addEventListener(){} removeEventListener(){}},customElements:{define(name,cls){ctx.Carousel=cls}},
   Date:{now:()=>now},document:{hidden:false,addEventListener(){},removeEventListener(){}},
   setTimeout(fn,ms){timer={fn,ms};return 1},clearTimeout(){timer=null},esc:s=>String(s).replaceAll('<','&lt;')});
 vm.runInContext(html.slice(html.indexOf('const merchantClock ='),html.indexOf('function merchantCards('))+html.slice(from,to),ctx);
@@ -25,8 +25,8 @@ const titles=['أ','ب','ج','د'];
 let c=mount(titles);assert.equal(c.at(),0);
 const advance=()=>{now+=timer.ms;timer.fn()};
 advance();assert.equal(c.at(),1);
-now+=2000;c.node.disconnectedCallback();assert.equal(timer,null);c=mount(titles);
-assert.equal(c.at(),1);assert.equal(timer.ms,3000);
+now+=800;c.node.disconnectedCallback();assert.equal(timer,null);c=mount(titles);
+assert.equal(c.at(),1);assert.equal(timer.ms,1200);
 advance();assert.equal(c.at(),2);advance();assert.equal(c.at(),3);advance();assert.equal(c.at(),0);
 c.node.togglePause();assert.equal(timer,null);
 c.node.nextSlide();assert.equal(c.at(),1);assert.equal(timer,null);
@@ -113,8 +113,8 @@ const store=ctx.customerOffersMarkup(4);
 assert.match(store,/First local/);
 assert.match(store,/Second local/);
 assert.doesNotMatch(store,/Other store|Unlinked/);
-assert.match(store,/addOfferProduct\(1\)/);
-assert.match(store,/addOfferProduct\(3\)/);
+assert.match(store,/openOfferCard\(1\)/);
+assert.match(store,/openOfferCard\(3\)/);
 assert.match(store,/data-offer-next/);
 assert.doesNotMatch(ctx.customerOffersMarkup(7),/data-offer-next/);
 assert.equal(ctx.customerOffersMarkup(99),'');
