@@ -1,4 +1,4 @@
-const SHELL='wallaha-shell-v140-driver-course';
+const SHELL='wallaha-shell-v141-driver-follow';
 const ASSETS=['/','/customer','/driver','/driver/settings','/store','/admin','/maps.js','/leaflet.js','/leaflet.css','/features.js','/catalog-import.js','/icon.svg','/icon-192.png','/icon-512.png'];
 const PRODUCT_ASSET=/^\/(?:product-photo-[0-9]+\.jpg|product-illustration\/[0-9]+\.svg)$/;
 self.addEventListener('install',event=>{

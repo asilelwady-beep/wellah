@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xffe95716);
         getWindow().setNavigationBarColor(0xffe95716);
         web = new WebView(this);
+        if ("driver".equals(BuildConfig.FLAVOR)) web.setKeepScreenOn(true);
         web.setFitsSystemWindows(true);
         setContentView(web);
         WebSettings settings = web.getSettings();

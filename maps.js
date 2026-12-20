@@ -276,7 +276,7 @@ async function locateDriverNow(center=true){
     if(!validMapPoint(lat,lon)||!(accuracy>0&&accuracy<=75))throw Error('إشارة الموقع غير دقيقة حاليًا.');
     const map=mapViews.find(m=>m.getContainer().id==='driver-map');
     if(canShareGps())displayDriverFix(fix);
-    if(map&&center){map._followDriver=true;map.setView([lat,lon],17)}
+    if(map&&center){clearTimeout(map._driverResume);map._driverResume=null;map._driverDragging=false;followDriver(map,[lat,lon],driverLocalFix?.motion?.course,true)}
     if(!canShareGps()){driverGpsFeedback('الموقع ظاهر عندك فقط. مشاركة الموقع متوقفة.');return}
     const saved=await api('location',{lat,lon,accuracy_m:accuracy,fix_ms:fix.timestamp,foreground:document.visibilityState==='visible'});
     if(generation!==gpsGeneration||tab!=='driver'||state?.user?.id!==account)return;
@@ -536,7 +536,7 @@ function baseMap(id,zoom=13){
   expand.onAdd=()=>{const button=L.DomUtil.create('button','map-expand');button.type='button';button.title='تكبير الخريطة';button.setAttribute('aria-label','تكبير الخريطة');button.textContent='⛶';L.DomEvent.disableClickPropagation(button);L.DomEvent.on(button,'click',()=>{if(el.classList.contains('map-expanded'))closeExpandedMap();else expandMap(map)});return button};
   expand.addTo(map);
   const close=document.createElement('button');close.type='button';close.className='map-close';close.textContent='✕ إغلاق الخريطة';close.setAttribute('aria-label','إغلاق الخريطة');close.addEventListener('click',e=>{e.stopPropagation();closeExpandedMap()});el.appendChild(close);
-  if(id==='driver-map')map.on('dragstart',()=>{map._followDriver=false});
+  if(id==='driver-map')installDriverFollow(map);
   mapViews.push(map);
   requestAnimationFrame(()=>{if(isMapMounted(map))map.invalidateSize()});
   return map;
@@ -671,6 +671,42 @@ function driverMotion(previous,fix){
   }
   return {...current,anchor,course};
 }
+// Keep the GPS marker behind the centre in the direction of travel.
+function followDriver(map,position,course,reset=false){
+  if(!map.getSize||!map.project||!map.unproject){map.setView?.(position,17);return}
+  map._latestDriverView={position,course};
+  if(map._driverDragging||map._driverResume)return;
+  const size=map.getSize();
+  if(!size.x||!size.y)return;
+  const initial=reset||!map._driverFollowing;
+  const zoom=initial?17:map.getZoom();
+  const centre=map.project(position,zoom);
+  if(Number.isFinite(course)){
+    const rad=course*Math.PI/180;
+    const lead=Math.max(0,Math.min(size.x,size.y)*0.19);
+    centre.x+=Math.sin(rad)*lead;
+    centre.y-=Math.cos(rad)*lead;
+  }
+  const target=map.unproject(centre,zoom);
+  if(!initial&&map.getCenter().distanceTo(target)<0.5)return;
+  const jump=initial||!map.getBounds().contains(position);
+  map._driverFollowing=true;
+  map.setView(target,zoom,{animate:!jump,pan:{animate:!jump,duration:0.75,easeLinearity:1}});
+}
+function installDriverFollow(map){
+  map.on('dragstart',()=>{
+    clearTimeout(map._driverResume);map._driverResume=null;map._driverDragging=true;
+  });
+  map.on('dragend',()=>{
+    map._driverDragging=false;
+    map._driverResume=setTimeout(()=>{
+      map._driverResume=null;
+      const last=map._latestDriverView;
+      if(last)followDriver(map,last.position,last.course);
+    },5000);
+  });
+  map.on('unload',()=>clearTimeout(map._driverResume));
+}
 function displayDriverFix(fix){
   const last=driverLocalFix?.motion;
   if(last&&fix.timestamp<last.time)return;
@@ -686,7 +722,7 @@ function displayDriverFix(fix){
   const pos=[motion.lat,motion.lon];
   if(!map._driverMarker){updateDriverMap();return}
   moveDriverMarker(map,pos,motion.course);
-  if(map._followDriver!==false)map.panInside?.(pos,{padding:[64,64],animate:true,duration:0.4});
+  followDriver(map,pos,motion.course);
 }
 function driverArrowIcon(){
   return L.divIcon({className:'driver-direction-arrow',iconSize:[48,48],iconAnchor:[24,24],
@@ -769,7 +805,12 @@ function updateDriverMap(){
   if(target&&target.lat!=null&&target.lon!=null)positions.push([Number(target.lat),Number(target.lon)]);
   if(!driverGuidanceDialog?.open)requestDriverRoadRoute(map,driverPosition,target);
   const viewKey=(current?current.id+':'+current.status:chosen?chosen.id+':'+chosen.status:'empty')+':gps'+Boolean(driverPosition);
-  if(map._driverViewKey!==viewKey){showMapPoints(map,positions);map._driverViewKey=viewKey}
+  if(driverPosition)followDriver(map,driverPosition,profile.motion?.course);
+  else if(map._driverViewKey!==viewKey){
+    map._latestDriverView=null;map._driverFollowing=false;
+    showMapPoints(map,positions);
+  }
+  map._driverViewKey=viewKey;
 }
 
 async function initMaps(){
@@ -1152,7 +1193,7 @@ async function startDriverGuidance(orderId){
       .addTo(map).bindTooltip(label,{permanent:true,direction:'top'}));
   }
   function showTrip(){
-    following=false;
+    following=false;map._latestDriverView=null;map._driverFollowing=false;
     const points=Array.from(stops.values(),stop=>stop.getLatLng());
     if(position)points.push(position);
     if(candidate)points.push(candidate);
@@ -1218,13 +1259,13 @@ async function startDriverGuidance(orderId){
     await ensureLeaflet();if(!dialog.open)return;
     map=L.map(dialog.querySelector('.guidance-map')).setView(mapCenter,15);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
-    map.on('dragstart',()=>{following=false});
+    installDriverFollow(map);
     map.on('click',e=>{
       if(dest)return;
       candidate=e.latlng;endMarker?.remove();endMarker=L.circleMarker(candidate,{radius:9,color:'#fff',fillColor:'#e35a29',fillOpacity:1}).addTo(map);choose.hidden=false;
     });
     choose.onclick=()=>{if(candidate&&order()){dest=candidate;choose.hidden=true;updateGoogleLink(order());update()}};
-    dialog.querySelector('[data-follow]').onclick=()=>{following=true;if(position)map.setView(position,17)};
+    dialog.querySelector('[data-follow]').onclick=()=>{following=true;clearTimeout(map._driverResume);map._driverResume=null;if(position)followDriver(map,position,guidanceMotion?.course,true)};
     update();showTrip();following=true;
     const arrow=driverArrowIcon();let guidanceMotion=null;
     if(navigator.geolocation)watch=navigator.geolocation.watchPosition(fix=>{
@@ -1235,7 +1276,7 @@ async function startDriverGuidance(orderId){
       fixAt=fix.timestamp;position=L.latLng(fix.coords.latitude,fix.coords.longitude);
       if(marker)marker.setLatLng(position);else marker=L.marker(position,{icon:arrow}).addTo(map);
       turnDriverArrow(marker,guidanceMotion.course);
-      if(following)map.setView(position,17,{animate:true,duration:0.45});update();
+      if(following)followDriver(map,position,guidanceMotion.course);update();
     },()=>{fixAt=0;update()},{enableHighAccuracy:true,maximumAge:3000,timeout:12000});
     timer=setInterval(update,1500);
   }catch{if(dialog.open)text.textContent='تعذّر فتح خريطة الملاحة. ارجع للطلب وحاول تاني.'}
