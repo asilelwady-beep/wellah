@@ -1714,7 +1714,7 @@ async function performRefresh(force=false){
     }
     if(tab==='customer'&&previousState&&customerView==='orders'&&customerTrackingStateKey(previousState)===customerTrackingStateKey(state)&&updateCustomerTrackingMap())return;
     if(tab==='driver'&&previousState&&location.pathname==='/driver'&&driverRenderKey(previousState)===driverRenderKey(state)){if(driverGpsKey(previousState)!==driverGpsKey(state))updateDriverMap();return}
-    if(tab==='customer')renderLiveCustomer();else render()
+    if(tab==='customer')renderLiveCustomer(previousState);else render()
   }catch(e){
     if(e.name==='SupersededRead'){fallback?.cancel();return}
     if(received){
@@ -2382,6 +2382,11 @@ function openOfferCard(index){
   if(limit<1)return window.appNotify('كل الكمية المتاحة موجودة في السلة',{tone:'error'});
   const card=document.createElement('dialog');
   card.className='offer-checkout';
+  card.offerStillLive=()=>{
+    const item=state.banner_offers?.[index],current=bannerPurchaseProduct(index);
+    return current?.id===p.id&&current.merchant_id===p.merchant_id&&
+      item.publication_id===offer.publication_id&&item.title===offer.title&&productPrice(current)===price;
+  };
   card.dir='rtl';
   card.setAttribute('aria-labelledby','offer-heading');
   card.innerHTML=`<button type="button" class="secondary" data-close aria-label="إغلاق">×</button>
@@ -3790,6 +3795,7 @@ async function browsePreview(silent=false) {
     const current = mergeCustomerCatalog(data, state);
     saveCustomerCatalogCache(current);
     previewMode = true;
+    const previous=state;
     state = customerPreviewState(current);
     received=true;
     cachedCatalogActive = false;
@@ -3798,7 +3804,7 @@ async function browsePreview(silent=false) {
     tab = 'customer';
     restoreCustomerUiResume();
 
-    renderLiveCustomer();
+    renderLiveCustomer(previous);
   } catch (e) {
     if(e.name==='SupersededRead'){fallback?.cancel();return}
     if(received){
@@ -3861,9 +3867,30 @@ function customerPollDelay(){
   // Spread quiet clients across time. Foreground and online events still sync immediately.
   return Math.min(12000,2000*(1+customerQuietPolls))+Math.floor(Math.random()*1500);
 }
-function renderLiveCustomer(){
+function reconcileStoppedOffers(previous){
+  const card=document.querySelector('dialog.offer-checkout[open]');
+  if(card?.offerStillLive&&!card.offerStillLive())card.close();
+  const packs=(previous?.products||[]).filter(p=>p.offer_pack&&(cart[p.id]||p.id===selectedCatalogProductId));
+  if(!packs.length)return false;
+  const live=new Set(state.products.filter(p=>p.active).map(p=>p.id));
+  let removed=false;
+  for(const p of packs){
+    if(live.has(p.id))continue;
+    if(customerView==='product'&&selectedCatalogProductId===p.id)goCustomer('home');
+    if(cart[p.id]){
+      delete cart[p.id];delete cartBudgets[p.id];removed=true;
+    }
+  }
+  if(removed){
+    saveCheckoutDraft();
+    deliveryQuote=null;
+    window.appNotify('اتشال عرض من السلة لأنه مبقاش متاح',{tone:'error'});
+  }
+  return removed;
+}
+function renderLiveCustomer(previous){
   if(tab!=='customer'){render();return}
-  if(customerView==='checkout'&&document.querySelector('.checkout-steps,.delivery-wizard')){
+  if(!reconcileStoppedOffers(previous)&&customerView==='checkout'&&document.querySelector('.checkout-steps,.delivery-wizard')){
     document.querySelectorAll('.basket-product[data-product-id]').forEach(row=>{
       const p=searchableProducts().find(p=>p.id===Number(row.dataset.productId)),total=row.querySelector(':scope > strong');
       const unitPrice=row.querySelector('[data-basket-unit-price]');
@@ -3885,13 +3912,14 @@ function renderLiveCustomer(){
   window.scrollTo({top:y,behavior:'instant'});
 }
 function applyCustomerLiveDelta(data){
+  const previous={products:state.products};
   const ids=new Set(data.changed_product_ids||[]);
   for(const key of ['products','draft_catalog'])state[key]=[...(data[key]||[]),...(state[key]||[]).filter(p=>!ids.has(p.id))];
   state.banner_offers=data.banner_offers||[];
   state.customer_live_revision=data.customer_live_revision;
   state.customer_catalog_revision=data.customer_catalog_revision;
   saveCustomerCatalogCache(state,true);
-  renderLiveCustomer();
+  renderLiveCustomer(previous);
   syncMerchantOfferAlerts();
 }
 function pollCustomerLive(){
@@ -3899,7 +3927,7 @@ function pollCustomerLive(){
   if(customerLiveInFlight)return customerLiveInFlight;
   clearTimeout(customerLiveTimer);
   customerLiveInFlight=(async()=>{
-    if(document.visibilityState!=='visible'||!state||cachedReadOnly||cachedCatalogActive||submitting||refreshInFlight||window._wallahConfirmClose||document.querySelector('dialog[open],.app-confirm-backdrop'))return;
+    if(document.visibilityState!=='visible'||!state||cachedReadOnly||cachedCatalogActive||submitting||refreshInFlight||window._wallahConfirmClose||document.querySelector('dialog[open]:not(.offer-checkout),.app-confirm-backdrop'))return;
     const snapshot=state,version=Number.isSafeInteger(state.customer_live_revision)?state.customer_live_revision:-1;
     try{
       const auth=previewMode?null:token;
@@ -3913,7 +3941,7 @@ function pollCustomerLive(){
         snapshot.notification_tone=data.notification_tone;
         snapshot.notification_repeat=data.notification_repeat;
       }
-      if(state!==snapshot||refreshInFlight||submitting||window._wallahConfirmClose||document.querySelector('dialog[open],.app-confirm-backdrop'))return;
+      if(state!==snapshot||refreshInFlight||submitting||window._wallahConfirmClose||document.querySelector('dialog[open]:not(.offer-checkout),.app-confirm-backdrop'))return;
       const accountChanged=Number.isSafeInteger(data.customer_account_revision)
         && data.customer_account_revision!==snapshot.customer_account_revision;
       customerQuietPolls=data.changed||accountChanged?0:Math.min(5,customerQuietPolls+1);

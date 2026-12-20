@@ -708,7 +708,7 @@ async function loadOffers(conditional=false){
         if(session!==sessionVersion)return;
         if(Number(offerSelect.value)===offer.product_id){offerForm.reset();offerSelect.onchange()}
         offerStatus.textContent='العرض اتوقف.';
-        await loadOffers();
+        await Promise.all([loadOffers(),loadProducts()]);
       }catch(error){
         if(session===sessionVersion)offerStatus.textContent=error.message;
       }finally{remove.disabled=false}

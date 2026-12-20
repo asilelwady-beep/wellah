@@ -765,6 +765,11 @@ def init():
 
         link_approved_banner_stores(db)
         create_approved_offer_packs(db)
+        # Older stop actions left standalone packs in the public catalog.
+        db.execute("""UPDATE products SET active=0,deleted=1,catalog_preview=0
+            WHERE offer_pack=1 AND deleted=0 AND NOT EXISTS (
+                SELECT 1 FROM merchant_offers o WHERE o.product_id=products.id
+                AND o.merchant_id=products.merchant_id)""")
 
         if not db.execute("SELECT 1 FROM products").fetchone():
             db.executemany("INSERT INTO products(name,category,price,stock) VALUES (?,?,?,?)", [("منتج تجريبي: أرز 1 كجم", "سوبر ماركت", 40, 20), ("منتج تجريبي: خضار مشكل", "خضار", 35, 15), ("منتج تجريبي: وجبة", "مطاعم", 85, 10)])
@@ -2167,6 +2172,25 @@ def create_approved_offer_packs(db):
     db.execute('INSERT INTO catalog_imports VALUES (?,?)',(key,now()))
 
 
+def stop_store_offer(db, merchant_id, product_id):
+    # Caller holds BEGIN IMMEDIATE. Keep order references and ordinary products intact.
+    removed = db.execute('DELETE FROM merchant_offers WHERE merchant_id=? AND product_id=?',
+                         (merchant_id, product_id)).rowcount
+    if not removed:
+        return
+    db.execute("""UPDATE products SET active=0,deleted=1,catalog_preview=0
+                  WHERE merchant_id=? AND id=? AND offer_pack=1""", (merchant_id, product_id))
+    saved = banner_settings(db)
+    changed = False
+    for item in saved['offers']:
+        if item.get('merchant_id') == merchant_id and item.get('product_id') == product_id and item.get('visible'):
+            item['visible'] = False
+            changed = True
+    if changed:
+        db.execute('UPDATE banner_settings SET revision=revision+1,offers=? WHERE id=1',
+                   (json.dumps(saved['offers'], ensure_ascii=False),))
+
+
 def published_banner_offers(db):
     result = []
     for shop in db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent,m.product_discount_ids FROM merchants m
@@ -2207,6 +2231,8 @@ def published_banner_offers(db):
                 and not product['price_pending'] and product['price']>0 and not product['requires_prescription']
                 and category and category['active'] and not category['deleted']
                 and product['category'] not in ('أدوية','صيدلية','صيدليات','الصيدلية'))
+            if product and product['offer_pack'] and product['deleted']:
+                continue
             if item.get('merchant_published') and not available:
                 continue
             offer['purchase'] = {
@@ -3651,7 +3677,7 @@ class Handler(BaseHTTPRequestHandler):
                     if action!='create' and (type(pid) is not int or not 0<pid<2**63):
                         raise ValueError('اختر منتجًا من المحل')
                     if action=='remove':
-                        db.execute('DELETE FROM merchant_offers WHERE merchant_id=? AND product_id=?',(shop['id'],pid))
+                        stop_store_offer(db, shop['id'], pid)
                     elif action in ('save','create'):
                         title,detail=data.get('title'),data.get('detail','')
                         if not isinstance(title,str) or not 1<=len(title.strip())<=80:
