@@ -260,15 +260,32 @@ def complete_registration(db, data, create_user):
     return uid
 
 
+def shift_window(db, driver_id):
+    row=db.execute("""SELECT id,started_at,ended_at,second_photo_at,duration_hours,restored_at,second_selfie IS NOT NULL AS has_second_selfie
+        FROM driver_shifts WHERE driver_id=? ORDER BY id DESC LIMIT 1""",(driver_id,)).fetchone()
+    if not row or row['restored_at']:
+        return None,None
+    start=datetime.fromisoformat(row['started_at'])
+    end=start+timedelta(hours=row['duration_hours'])
+    next_start=start+timedelta(hours=24)
+    clock=time.time()
+    active=None if row['ended_at'] or clock>=end.timestamp() else dict(row,ends_at=end.isoformat())
+    return active,next_start.isoformat() if clock<next_start.timestamp() else None
+
+
 def feature_state(db, user):
     args = () if user['role'] == 'admin' else (user['id'],)
     clause = '' if user['role'] == 'admin' else ' WHERE r.sender_id=?'
     ratings = [dict(r) for r in db.execute('SELECT r.*,u.name AS sender_name,t.name AS target_name FROM ratings r JOIN users u ON u.id=r.sender_id JOIN users t ON t.id=r.target_id' + clause + ' ORDER BY r.at DESC LIMIT 500', args)]
     tickets = [dict(r) for r in db.execute('SELECT s.*,u.name FROM support_tickets s JOIN users u ON u.id=s.user_id' + ('' if user['role'] == 'admin' else ' WHERE s.user_id=?') + ' ORDER BY s.id DESC LIMIT 100', args)]
     pending=[dict(r) for r in db.execute("SELECT o.id,o.driver_id,'delivered' AS status FROM orders o WHERE o.user_id=? AND o.status='delivered' AND o.driver_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ratings r WHERE r.order_id=o.id AND r.sender_id=?) ORDER BY o.id DESC LIMIT 3",(user['id'],user['id']))] if user['role']=='customer' else []
-    shift=dict(row) if user['role']=='driver' and (row:=db.execute('SELECT s.id,s.started_at,s.ended_at,s.second_photo_at FROM driver_shifts s JOIN drivers d ON d.id=s.driver_id WHERE d.user_id=? AND s.ended_at IS NULL',(user['id'],)).fetchone()) else None
+    shift=next_start=None
+    if user['role']=='driver':
+        row=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
+        if row:
+            shift,next_start=shift_window(db,row['id'])
     shifts=[dict(r) for r in db.execute('SELECT s.id,s.driver_id,s.started_at,s.ended_at,s.review_status,s.reviewed_at,s.restored_at,(length(s.selfie)>0) AS has_selfie,s.second_photo_at,(length(s.second_selfie)>0) AS has_second_selfie,s.second_review_status,s.second_reviewed_at,d.identity_blocked_shift,d.name,d.photo,u.email FROM driver_shifts s JOIN drivers d ON d.id=s.driver_id JOIN users u ON u.id=d.user_id ORDER BY s.id DESC LIMIT 100')] if user['role']=='admin' else []
-    shift_required=user['role']=='driver' and (not shift or datetime.fromisoformat(shift['started_at']).timestamp()+86400<=time.time())
+    shift_required=user['role']=='driver' and not shift
     second_required=bool(shift and not shift_required and not shift['second_photo_at'] and datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time())
     rating=db.execute('SELECT ROUND(AVG(stars),2) AS average,COUNT(*) AS count FROM ratings WHERE target_id=?',(user['id'],)).fetchone()
     featured=[dict(r) for r in db.execute("""SELECT u.id,u.name,u.role,u.featured,ROUND(AVG(r.stars),2) AS average,COUNT(r.stars) AS rating_count,
@@ -285,7 +302,7 @@ def feature_state(db, user):
     chat_threads=[dict(r) for r in db.execute('''SELECT m.order_id,o.customer,o.status,d.name AS driver_name,COUNT(*) AS message_count,MAX(m.id) AS last_message_id,MAX(m.at) AS last_at
         FROM order_messages m JOIN orders o ON o.id=m.order_id LEFT JOIN drivers d ON d.id=o.driver_id
         GROUP BY m.order_id ORDER BY last_message_id DESC''')] if user['role']=='admin' else []
-    return {'admin_recovery_question': (db.execute('SELECT recovery_question FROM users WHERE id=?',(user['id'],)).fetchone()['recovery_question'] or '') if user['role']=='admin' else '', 'shift_required':shift_required,'shift_second_required':second_required,'driver_shift':shift,'driver_shifts':shifts,'my_rating':dict(rating),'featured_people':featured,'featured_rewards':rewards,'driver_complaints':complaints,'pending_ratings':pending,'ratings': ratings, 'support_tickets': tickets, 'chat_counts':chat_counts, 'daily_distances':daily_distances, 'daily_resets':daily_resets, 'chat_threads':chat_threads, 'email_otp_ready': mail_ready(), 'sms_otp_ready': sms_ready(), 'ai_ready': bool(os.environ.get('OPENAI_API_KEY'))}
+    return {'admin_recovery_question': (db.execute('SELECT recovery_question FROM users WHERE id=?',(user['id'],)).fetchone()['recovery_question'] or '') if user['role']=='admin' else '', 'shift_required':shift_required,'shift_second_required':second_required,'driver_shift':shift,'next_shift_at':next_start,'driver_shifts':shifts,'my_rating':dict(rating),'featured_people':featured,'featured_rewards':rewards,'driver_complaints':complaints,'pending_ratings':pending,'ratings': ratings, 'support_tickets': tickets, 'chat_counts':chat_counts, 'daily_distances':daily_distances, 'daily_resets':daily_resets, 'chat_threads':chat_threads, 'email_otp_ready': mail_ready(), 'sms_otp_ready': sms_ready(), 'ai_ready': bool(os.environ.get('OPENAI_API_KEY'))}
 
 
 def cairo_day_window(day):

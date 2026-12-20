@@ -17,7 +17,7 @@ class NearestPickupDispatchTests(unittest.TestCase):
             CREATE TABLE merchant_handoffs(order_id INTEGER PRIMARY KEY,secret TEXT,verified_driver_id INTEGER);
             CREATE TABLE order_pickups(order_id INTEGER,secret TEXT);
             CREATE TABLE drivers(id INTEGER PRIMARY KEY,user_id INTEGER,lat REAL,lon REAL,location_at TEXT,area TEXT,vehicle_type TEXT DEFAULT 'موتوسيكل',featured INTEGER DEFAULT 0,identity_blocked_shift INTEGER,available INTEGER DEFAULT 1,break_until INTEGER DEFAULT 0,cash_limit_cents INTEGER,debt_limit_cents INTEGER,debt_grace_cents INTEGER DEFAULT 0);
-            CREATE TABLE driver_shifts(driver_id INTEGER,started_at TEXT,ended_at TEXT,second_selfie TEXT);
+            CREATE TABLE driver_shifts(duration_hours INTEGER DEFAULT 12,driver_id INTEGER,started_at TEXT,ended_at TEXT,second_selfie TEXT);
             CREATE TABLE orders(id INTEGER PRIMARY KEY,status TEXT DEFAULT 'new',payment_status TEXT DEFAULT 'confirmed',kind TEXT DEFAULT 'products',quote_accepted INTEGER DEFAULT 1,medicine_review INTEGER DEFAULT 0,prescription_only INTEGER DEFAULT 0,pharmacy_reply TEXT,merchant_id INTEGER DEFAULT 1,shop_anywhere INTEGER DEFAULT 0,area TEXT DEFAULT 'A',pickup_lat REAL DEFAULT 29.85,pickup_lon REAL DEFAULT 31.27,latitude REAL DEFAULT 29.90,longitude REAL DEFAULT 31.27,vehicle TEXT DEFAULT 'موتوسيكل',driver_id INTEGER,offer_until INTEGER,commission_locked INTEGER DEFAULT 0,delivery_fee REAL DEFAULT 35,total REAL DEFAULT 100,payment TEXT DEFAULT 'cash',return_fee REAL DEFAULT 0,cash_collected INTEGER DEFAULT 0,cash_settled INTEGER DEFAULT 0,commission_percent REAL,commission_cents INTEGER,driver_earning_cents INTEGER);
             CREATE TABLE order_declines(order_id INTEGER,driver_id INTEGER);
             CREATE TABLE order_offer_timeouts(order_id INTEGER,driver_id INTEGER,retry_after INTEGER,PRIMARY KEY(order_id,driver_id));
@@ -40,6 +40,16 @@ class NearestPickupDispatchTests(unittest.TestCase):
     def chosen(self):
         assign(self.db,1)
         return self.db.execute('SELECT driver_id,status FROM orders WHERE id=1').fetchone()
+
+    def test_shift_end_reassigns_only_unaccepted_offers(self):
+        self.assertEqual(self.chosen()['driver_id'],1)
+        self.db.execute("UPDATE driver_shifts SET started_at=datetime('now','-8 hours')||'+00:00', duration_hours=8,second_selfie='ok' WHERE driver_id=1")
+        refresh_offers(self.db)
+        self.assertEqual(self.db.execute('SELECT driver_id FROM orders WHERE id=1').fetchone()[0],2)
+        self.db.execute("UPDATE orders SET status='on_way' WHERE id=1")
+        self.db.execute("UPDATE driver_shifts SET started_at=datetime('now','-12 hours')||'+00:00' WHERE driver_id=2")
+        refresh_offers(self.db)
+        self.assertEqual(tuple(self.db.execute('SELECT driver_id,status FROM orders WHERE id=1').fetchone()),(2,'on_way'))
 
     def test_supermarket_uses_shop_not_customer_or_featured_or_area(self):
         self.db.execute("INSERT INTO settings VALUES('featured_min_order','0')")

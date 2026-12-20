@@ -38,7 +38,7 @@ from threading import BoundedSemaphore, Lock
 from wallet_controls import (CASH_LIMIT_MESSAGE, DEBT_LIMIT_MESSAGE, cash_due_cents, init_wallet_controls,
                              wallet_limits, wallet_debt_summary, wallet_dispatch_message, wallet_post,
                              unlocked, verify_owner, redact_wallet)
-from account_support import valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
+from account_support import shift_window, valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
 
 ROOT = Path(__file__).parent
 MERCHANT_TERMS_VERSION = "merchant-2026-12-19-v1"
@@ -436,7 +436,8 @@ def init():
         for table,column,definition in [('drivers','identity_blocked_shift','INTEGER'),('driver_shifts','review_status',"TEXT NOT NULL DEFAULT 'pending'"),('driver_shifts','reviewed_at','TEXT'),('driver_shifts','reviewed_by','INTEGER'),('driver_shifts','restored_at','TEXT')]:
             if column not in {r['name'] for r in db.execute('PRAGMA table_info('+table+')')}: db.execute('ALTER TABLE '+table+' ADD COLUMN '+column+' '+definition)
         db.execute('CREATE UNIQUE INDEX IF NOT EXISTS driver_one_open_shift ON driver_shifts(driver_id) WHERE ended_at IS NULL')
-        for column,definition in [('second_selfie','TEXT'),('second_photo_at','TEXT'),('second_review_status',"TEXT NOT NULL DEFAULT 'pending'"),('second_reviewed_at','TEXT')]:
+        db.execute('CREATE INDEX IF NOT EXISTS driver_shift_history ON driver_shifts(driver_id,id)')
+        for column,definition in [('duration_hours','INTEGER NOT NULL DEFAULT 12 CHECK(duration_hours IN (8,12))'),('second_selfie','TEXT'),('second_photo_at','TEXT'),('second_review_status',"TEXT NOT NULL DEFAULT 'pending'"),('second_reviewed_at','TEXT')]:
             if column not in {r['name'] for r in db.execute('PRAGMA table_info(driver_shifts)')}:
                 db.execute('ALTER TABLE driver_shifts ADD COLUMN '+column+' '+definition)
         db.execute('CREATE TABLE IF NOT EXISTS featured_rewards (id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),kind TEXT NOT NULL,amount_cents INTEGER NOT NULL CHECK(amount_cents>0),created_at TEXT NOT NULL,used_order_id INTEGER REFERENCES orders(id))')
@@ -1499,8 +1500,8 @@ def assign(db, oid):
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
             AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
         AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
-        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND s.started_at>=? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
-    params = (oid,int(time.time()),oid,oid,int(time.time()),datetime.fromtimestamp(time.time()-86400,timezone.utc).isoformat(timespec='seconds'),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
+        AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND unixepoch(s.started_at)+3600*s.duration_hours>? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
+    params = (oid,int(time.time()),oid,oid,int(time.time()),int(time.time()),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
     if o['kind']=='ride':
         query += ' AND d.vehicle_type=?'
         params += (o['vehicle'],)
@@ -1541,7 +1542,25 @@ def release_wallet_offers(db, driver_id):
         assign(db, offer['id'])
 
 
+def expire_driver_shifts(db):
+    due = """SELECT driver_id,started_at,duration_hours FROM driver_shifts
+        WHERE ended_at IS NULL AND unixepoch(started_at)+3600*duration_hours<=?"""
+    clock=int(time.time())
+    if not db.execute(due+' LIMIT 1',(clock,)).fetchone():
+        return
+    if not db.in_transaction:
+        db.execute('BEGIN IMMEDIATE')
+    for row in db.execute(due,(clock,)).fetchall():
+        did=row['driver_id']
+        end=datetime.fromisoformat(row['started_at'])+timedelta(hours=row['duration_hours'])
+        db.execute('UPDATE driver_shifts SET ended_at=? WHERE driver_id=? AND ended_at IS NULL',(end.isoformat(),did))
+        db.execute('UPDATE drivers SET available=0,break_until=0 WHERE id=?',(did,))
+        for offer in db.execute("SELECT id FROM orders WHERE driver_id=? AND status='offered'",(did,)).fetchall():
+            assign(db,offer['id'])
+
+
 def refresh_offers(db):
+    expire_driver_shifts(db)
     # Avoid retrying the entire queue on every poll while every courier
     # is occupied. Expired offers must always be released first.
     clock = int(time.time())
@@ -4046,27 +4065,32 @@ class Handler(BaseHTTPRequestHandler):
                     if not driver: raise ValueError('حساب الطيار غير موجود')
                     did=driver['id']
                     db.execute('BEGIN IMMEDIATE')
-                    active=db.execute('SELECT id,started_at,second_selfie FROM driver_shifts WHERE driver_id=? AND ended_at IS NULL',(did,)).fetchone()
+                    expire_driver_shifts(db)
+                    active,next_start=shift_window(db,did)
                     if path.endswith('/start'):
-                        if active and datetime.fromisoformat(active['started_at']).timestamp()+86400>time.time(): return self.respond({'ok':True,'shift_id':active['id']})
+                        if active: return self.respond({'ok':True,'shift_id':active['id']})
                         selfie=data.get('selfie','')
                         if not valid_image(selfie,1_500_000): raise ValueError('صورة وجه حديثة من الكاميرا مطلوبة لبدء الشيفت')
-                        if active: db.execute('UPDATE driver_shifts SET ended_at=? WHERE id=?',(now(),active['id']))
-                        sid=db.execute('INSERT INTO driver_shifts(driver_id,selfie,started_at) VALUES (?,?,?)',(did,selfie,now())).lastrowid
+                        if next_start: raise ValueError('الشيفت انتهى. تقدر تبدأ شيفت جديد بعد ٢٤ ساعة من بداية الشيفت السابق')
+                        hours=data.get('duration_hours',12)
+                        if type(hours) is not int or hours not in (8,12): raise ValueError('اختار شيفت ٨ أو ١٢ ساعة')
+                        sid=db.execute('INSERT INTO driver_shifts(driver_id,selfie,started_at,duration_hours) VALUES (?,?,?,?)',(did,selfie,now(),hours)).lastrowid
                         db.execute('UPDATE drivers SET available=1,break_until=0 WHERE id=?',(did,))
                         return self.respond({'ok':True,'shift_id':sid})
                     if path.endswith('/second'):
                         if not active: raise ValueError('ابدأ الشيفت أولًا')
                         elapsed=time.time()-datetime.fromisoformat(active['started_at']).timestamp()
-                        if elapsed<21600 or elapsed>=86400: raise ValueError('الصورة الثانية متاحة بعد ٦ ساعات وقبل انتهاء الشيفت')
-                        if active['second_selfie']: raise ValueError('الصورة الثانية مسجلة بالفعل')
+                        if elapsed<21600: raise ValueError('الصورة الثانية متاحة بعد ٦ ساعات وقبل انتهاء الشيفت')
+                        if active['has_second_selfie']: raise ValueError('الصورة الثانية مسجلة بالفعل')
                         selfie=data.get('selfie','')
                         if not valid_image(selfie,1_500_000): raise ValueError('التقط صورة وجه حديثة بالكاميرا')
                         db.execute('UPDATE driver_shifts SET second_selfie=?,second_photo_at=? WHERE id=?',(selfie,now(),active['id']))
                         return self.respond({'ok':True})
                     if db.execute("SELECT 1 FROM orders WHERE driver_id=? AND status IN ('assigned','ready','picked_up','on_way','returning')",(did,)).fetchone(): raise ValueError('أكمل الطلب الجاري قبل إنهاء الشيفت')
                     db.execute('UPDATE driver_shifts SET ended_at=? WHERE driver_id=? AND ended_at IS NULL',(now(),did))
-                    db.execute('UPDATE drivers SET available=0 WHERE id=?',(did,))
+                    db.execute('UPDATE drivers SET available=0,break_until=0 WHERE id=?',(did,))
+                    for offer in db.execute("SELECT id FROM orders WHERE driver_id=? AND status='offered'",(did,)).fetchall():
+                        assign(db,offer['id'])
                     return self.respond({'ok':True})
                 if path == '/api/admin/shift/photo':
                     if user['role']!='admin': return self.respond({'error':'خاص بالمسؤول فقط'},403)
@@ -5064,8 +5088,8 @@ class Handler(BaseHTTPRequestHandler):
                         if action=='accept_offer':
                             wallet_message=wallet_dispatch_message(db,wallet_limits(db,d['id']))
                             if wallet_message: raise ValueError(wallet_message)
-                            shift=db.execute('SELECT started_at,second_selfie FROM driver_shifts WHERE driver_id=? AND ended_at IS NULL',(d['id'],)).fetchone()
-                            if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+86400<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
+                            shift=db.execute('SELECT started_at,second_selfie,duration_hours FROM driver_shifts WHERE driver_id=? AND ended_at IS NULL',(d['id'],)).fetchone()
+                            if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+3600*shift['duration_hours']<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
                             if datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time() and not shift['second_selfie']: raise ValueError('التقط صورة الشيفت الثانية قبل قبول طلب جديد')
                     elif user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     manual_delivery = action=='admin_deliver'
@@ -5373,7 +5397,10 @@ class Handler(BaseHTTPRequestHandler):
                     if not (-90<=lat<=90 and -180<=lon<=180): raise ValueError('الموقع غير صالح')
                     d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                     available=db.execute('SELECT available FROM drivers WHERE id=?',(d['id'],)).fetchone() if d else None
-                    if not available or not available['available']: return self.respond({'error':'المندوب غير متاح'},403)
+                    if not available or not available['available']:
+                        active,restart=shift_window(db,d['id']) if d else (None,None)
+                        if active or not restart or not db.execute("SELECT 1 FROM orders WHERE driver_id=? AND status IN ('assigned','ready','picked_up','on_way','returning')",(d['id'],)).fetchone():
+                            return self.respond({'error':'المندوب غير متاح'},403)
                     if not db.in_transaction: db.execute('BEGIN IMMEDIATE')
                     previous=db.execute('SELECT lat,lon,gps_accuracy,gps_measured_ms,location_at FROM drivers WHERE id=?',(d['id'],)).fetchone()
                     quality=driver_sample_quality(previous,data,time.time())
@@ -5445,6 +5472,20 @@ class WallahaHTTPServer(ThreadingHTTPServer):
         self._request_slots = BoundedSemaphore(8)
         self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="http")
         super().__init__(address, handler)
+
+    def service_actions(self):
+        # Close shifts even when no phones are polling. Keep the accept loop free.
+        if time.monotonic()>=getattr(self,'_shift_check_at',0):
+            self._shift_check_at=time.monotonic()+5
+            self._workers.submit(self._check_shifts)
+
+    @staticmethod
+    def _check_shifts():
+        try:
+            with connect() as db:
+                expire_driver_shifts(db)
+        except Exception:
+            logging.exception('Shift expiry failed')
 
     def process_request(self, request, client_address):
         self._request_slots.acquire()

@@ -328,6 +328,9 @@ class AccountSupportTests(unittest.TestCase):
             self.post('driver/update',data,self.at)
 
     def test_driver_shift_selfie_and_owner_only_photo(self):
+        # This shared fixture may have ended a shift in a previous test.
+        with server.connect() as db:
+            db.execute("UPDATE driver_shifts SET started_at=datetime('now','-25 hours')||'+00:00' WHERE driver_id=?",(self.did,))
         token=self.post('login',{'phone':'01000000003','password':'driver-password-123','expected_role':'driver'})[1]['token']
         photo='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*60).decode()
         self.assertEqual(self.post('driver/shift/start',{'selfie':photo},self.ct)[0],403)
@@ -345,6 +348,38 @@ class AccountSupportTests(unittest.TestCase):
         with server.connect() as db:
             self.assertIsNotNone(db.execute('SELECT ended_at FROM driver_shifts WHERE id=?',(sid,)).fetchone()['ended_at'])
             db.execute('UPDATE drivers SET available=1 WHERE id=?',(self.did,))
+
+    def test_shift_duration_and_daily_lock(self):
+        from datetime import datetime,timedelta,timezone
+        with server.connect() as db:
+            uid=server.create_user(db,'طيار الشيفت','01000000896','driver','shift-password-123','shift_test')
+            did=db.execute('INSERT INTO drivers(user_id,name,phone,area) VALUES (?,?,?,?)',(uid,'طيار الشيفت','01000000896',server.AREAS[0])).lastrowid
+        token=self.post('login',{'phone':'01000000896','password':'shift-password-123'})[1]['token']
+        photo='data:image/png;base64,'+base64.b64encode(bytes.fromhex('89504e470d0a1a0a')+b'x'*60).decode()
+        def start(hours):
+            return self.post('driver/shift/start',{'selfie':photo,'duration_hours':hours},token)
+        def age(hours):
+            with server.connect() as db:
+                db.execute('UPDATE driver_shifts SET started_at=? WHERE driver_id=?',((datetime.now(timezone.utc)-timedelta(hours=hours)).isoformat(),did))
+        self.assertEqual(start(9)[0],400)
+        for hours in (8,12):
+            code,body=start(hours)
+            self.assertEqual(code,200)
+            self.assertEqual(start(20-hours)[1]['shift_id'],body['shift_id'])
+            age(hours-1)
+            state=self.state_for(token)
+            self.assertEqual(state['driver_shift']['duration_hours'],hours)
+            self.assertTrue(state['shift_second_required'])
+            age(hours)
+            state=self.state_for(token)
+            self.assertIsNone(state['driver_shift'])
+            self.assertTrue(state['next_shift_at'])
+            self.assertFalse(state['driver_profile']['available'])
+            self.assertEqual(start(8)[0],400)
+            age(24)
+        self.assertEqual(start(8)[0],200)
+        self.assertEqual(self.post('driver/shift/end',{},token)[0],200)
+        self.assertEqual(start(12)[0],400)
 
     def test_daily_shift_expiry_requires_new_selfie(self):
         from datetime import datetime,timezone,timedelta
