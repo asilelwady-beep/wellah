@@ -3093,12 +3093,13 @@ function driverGoogleMapsUrl(o, selectedPoint){
    if(!address.trim())return '';
    destination=[address.trim(),o.area].filter(Boolean).join('، ');
  }
- return 'https://www.google.com/maps/dir/?api=1&dir_action=navigate&travelmode=driving&destination='+encodeURIComponent(destination);
+ // Let Maps show directions before the driver starts guidance. Use the device location as origin.
+ return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(destination);
 }
 function driverNavigationButton(o){
  if(!o||!['assigned','ready','picked_up','on_way','returning'].includes(o.status))return '';
  const url=driverGoogleMapsUrl(o);
- const title=o.status==='returning'?(o.kind==='products'?'مسار الرجوع للمحل':'مسار الرجوع للمرسل'):['picked_up','on_way'].includes(o.status)?'التوصيل للعميل':o.shop_anywhere?'البحث عن سوبر ماركت قريب':'الاتجاه لمكان الاستلام';
+ const title=o.status==='returning'?(o.kind==='products'?'مسار الرجوع للمحل':'مسار الرجوع للمرسل'):['picked_up','on_way'].includes(o.status)?'مسار التوصيل للعميل':o.shop_anywhere?'البحث عن سوبر ماركت قريب':'الاتجاه لمكان الاستلام';
  const external=url?`<a class="route-link driver-nav-main" href="${esc(url)}">${driverIcon('pin')} ${title} على Google Maps</a>`:'';
  return external+`<button type="button" class="secondary" onclick="startDriverGuidance(${Number(o.id)})">عرض الرحلة داخل ولعه</button>`;
 }
