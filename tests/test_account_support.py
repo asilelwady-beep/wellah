@@ -349,7 +349,7 @@ class AccountSupportTests(unittest.TestCase):
             self.assertIsNotNone(db.execute('SELECT ended_at FROM driver_shifts WHERE id=?',(sid,)).fetchone()['ended_at'])
             db.execute('UPDATE drivers SET available=1 WHERE id=?',(self.did,))
 
-    def test_shift_duration_and_daily_lock(self):
+    def test_shift_duration_and_rest(self):
         from datetime import datetime,timedelta,timezone
         with server.connect() as db:
             uid=server.create_user(db,'طيار الشيفت','01000000896','driver','shift-password-123','shift_test')
@@ -376,10 +376,41 @@ class AccountSupportTests(unittest.TestCase):
             self.assertTrue(state['next_shift_at'])
             self.assertFalse(state['driver_profile']['available'])
             self.assertEqual(start(8)[0],400)
-            age(24)
+            rest=6 if hours==8 else 8
+            extra=4 if hours==8 else 2
+            self.assertEqual(state['shift_extension']['hours'],extra)
+            self.assertEqual(datetime.fromisoformat(state['next_shift_at'])-datetime.fromisoformat(state['shift_extension']['ends_at']),timedelta(hours=rest-extra))
+            age(hours+rest-0.1)
+            self.assertEqual(start(8)[0],400)
+            age(hours+rest)
+            code,body=start(hours)
+            self.assertEqual(code,200)
+            sid=body['shift_id']
+            def extend(h,ident=sid):
+                return self.post('driver/shift/extend',{'shift_id':ident,'hours':h},token)[0]
+            self.assertEqual(extend(extra,sid-1),400)
+            self.assertEqual(extend(5),400)
+            age(hours+0.5 if hours==8 else hours-0.5)
+            self.assertEqual(extend(extra),200)
+            self.assertEqual(extend(extra),400)
+            state=self.state_for(token)
+            self.assertEqual(state['driver_shift']['extra_hours'],extra)
+            self.assertTrue(state['driver_profile']['available'])
+            self.assertTrue(state['shift_second_required'])
+            self.assertIsNone(state['shift_extension'])
+            self.assertEqual(datetime.fromisoformat(state['next_shift_at'])-datetime.fromisoformat(state['driver_shift']['ends_at']),timedelta(hours=rest))
+            age(hours+extra)
+            self.assertIsNone(self.state_for(token)['driver_shift'])
+            self.assertEqual(extend(extra),400)
+            age(hours+extra+rest-0.1)
+            self.assertEqual(start(8)[0],400)
+            age(hours+extra+rest)
         self.assertEqual(start(8)[0],200)
         self.assertEqual(self.post('driver/shift/end',{},token)[0],200)
         self.assertEqual(start(12)[0],400)
+        closed=self.state_for(token)
+        self.assertIsNone(closed['shift_extension'])
+        self.assertAlmostEqual((datetime.fromisoformat(closed['next_shift_at'])-datetime.now(timezone.utc)).total_seconds(),21600,delta=10)
 
     def test_daily_shift_expiry_requires_new_selfie(self):
         from datetime import datetime,timezone,timedelta
