@@ -31,6 +31,7 @@ class CatalogPricingTests(unittest.TestCase):
             INSERT INTO products VALUES (3,'منتج عدل صاحبه اسمه','سوبر ماركت',0,1,0,0,NULL,1,'/photo.jpg',NULL);
         ''')
         self.db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER')
+        self.db.execute('ALTER TABLE products ADD COLUMN min_weight_grams INTEGER DEFAULT 0')
         self.db.execute('ALTER TABLE products ADD COLUMN requires_prescription INTEGER DEFAULT 0')
         self.db.execute('ALTER TABLE products ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0')
 

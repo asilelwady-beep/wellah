@@ -198,6 +198,9 @@ def order_quantity(product, value):
         if abs(portions - round(portions)) > 1e-7:
             raise ValueError(f'اختر وزنًا بمضاعفات {grams} جرام')
         if sale_step_grams(product):
+            minimum = product['min_weight_grams'] if 'min_weight_grams' in product.keys() else 0
+            if round(portions) * grams < minimum:
+                raise ValueError(f'الحد الأدنى لطلب {product["name"]} هو {minimum} جرام')
             return round(portions) * grams / 1000
     elif quantity != int(quantity):
         raise ValueError('هذا المنتج يباع بالقطعة')
@@ -416,6 +419,8 @@ def init():
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         if 'strips_per_box' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN strips_per_box INTEGER NOT NULL DEFAULT 0 CHECK(strips_per_box BETWEEN 0 AND 1000)')
+        if 'min_weight_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
+            db.execute('ALTER TABLE products ADD COLUMN min_weight_grams INTEGER NOT NULL DEFAULT 0 CHECK(min_weight_grams BETWEEN 0 AND 100000000)')
         if 'sale_step_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER CHECK(sale_step_grams BETWEEN 0 AND 100000)')
         if 'image_credit' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
@@ -2365,7 +2370,7 @@ def publish_banner_offers(handler, db, data):
 
 
 def preview_catalog(db, product_ids=None):
-    query="SELECT p.id,p.name,p.category,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
+    query="SELECT p.id,p.name,p.category,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
     params=()
     if product_ids is not None:
         if not product_ids:return []
@@ -2767,7 +2772,7 @@ class Handler(BaseHTTPRequestHandler):
                 if revision == known:
                     return response({'revision':revision,'unchanged':True})
                 items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
-                    p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.strips_per_box,p.offer_pack,
+                    p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.strips_per_box,p.offer_pack,
                     c.active AND NOT c.deleted AS category_active
                     FROM products p LEFT JOIN categories c ON c.name=p.category
                     WHERE p.merchant_id=? AND NOT p.deleted ORDER BY p.id DESC""", (shop['id'],))
@@ -3814,6 +3819,11 @@ class Handler(BaseHTTPRequestHandler):
                             step=0
                             if strips and price*100<strips:
                                 raise ValueError('سعر الشريط لازم يكون قرش على الأقل')
+                        minimum=data.get('min_weight_grams',existing['min_weight_grams'] if existing and step else 0)
+                        if type(minimum) is not int or not 0<=minimum<=100000000 or (minimum and not step):
+                            raise ValueError('اكتب الحد الأدنى بالجرام كعدد صحيح لمنتج يُباع بالوزن')
+                        if minimum:
+                            step=1
                         updated={**(dict(existing) if existing else {'category':shop['category']}),
                                  'name':name,'sale_step_grams':step}
                         weighted=sold_by_weight(updated)
@@ -3836,11 +3846,11 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError('اختر صورة صالحة للمنتج')
                         if existing:
                             db.execute("""UPDATE products SET name=?,price=?,stock=?,price_pending=0,
-                                image=COALESCE(?,image),sale_step_grams=?,strips_per_box=? WHERE id=?""",
-                                (name,str(price),str(stock),image,step,strips,existing['id']))
+                                image=COALESCE(?,image),sale_step_grams=?,min_weight_grams=?,strips_per_box=? WHERE id=?""",
+                                (name,str(price),str(stock),image,step,minimum,strips,existing['id']))
                         else:
-                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams,strips_per_box)
-                                VALUES (?,?,?,?,1,?,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step,strips))
+                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams,min_weight_grams,strips_per_box)
+                                VALUES (?,?,?,?,1,?,?,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step,minimum,strips))
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
                                            (shop['id'],int(data['id']))).fetchone()

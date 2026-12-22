@@ -644,6 +644,36 @@ class StoreHandoffTest(unittest.TestCase):
         order = next(o for o in app.request(app.owner, '/api/state')[1]['orders'] if o['id'] == oid)
         self.assertEqual(order['items'][0]['name'], 'Test Juice')
 
+    def test_weight_minimum_is_not_a_step(self):
+        app = self.app
+        path = '/api/store/products'
+        data = dict(action='add', name='Loose fruit', stock=5, price=100,
+                    sale_step_grams=1, min_weight_grams=150)
+        for invalid in (-1, 0.5, True):
+            self.assertEqual(app.request(self.store_user, path, dict(data, min_weight_grams=invalid))[0], 400)
+        app.post(self.store_user, path, data)
+        item = app.request(self.store_user, path)[1]['items'][0]
+        self.assertEqual(item['min_weight_grams'], 150)
+        pid = item['id']
+        product = next(p for p in app.request(app.customer, '/api/catalog')[1]['products'] if p['id']==pid)
+        self.assertEqual(product['min_weight_grams'], 150)
+        for grams in (150, 151, 200, 250, 350, 500):
+            self.assertEqual(server.order_quantity(product, grams/1000), grams/1000)
+        with server.connect() as db:
+            db.execute("DELETE FROM settings WHERE key='delivery_extra_rate'")
+        payload = dict(kind='products', payment='cash', area=server.AREAS[0], address='Test delivery address',
+                       latitude=29.86, longitude=31.27, merchant_id=self.store, client_request_id='min-weight-order')
+        for grams in (50, 100, 149):
+            payload['items'] = [dict(product_id=pid, quantity=grams/1000)]
+            status, result = app.request(app.customer, '/api/order', payload)
+            self.assertEqual(status, 400)
+            self.assertIn('150', result['error'])
+        app.post(self.store_user, path, dict(data, action='edit', id=pid, min_weight_grams=120))
+        payload['items'] = [dict(product_id=pid, quantity=.12)]
+        app.post(app.customer, '/api/order', dict(payload, expected_subtotal_cents=1200))
+        app.post(self.store_user, path, dict(data, action='edit', id=pid, min_weight_grams=0))
+        self.assertEqual(app.request(self.store_user, path)[1]['items'][0]['min_weight_grams'], 0)
+
     def test_merchant_sells_by_weight_from_catalog_to_cancellation(self):
         app = self.app
         catalog = '/api/store/products'
