@@ -117,6 +117,8 @@ li { margin: .25rem 0 }
 .offer-entry > img { width: 4rem; height: 4rem; object-fit: contain; border-radius: .5rem }
 .offer-entry > div { flex: 1 1 8rem; min-width: 0 }
 .offer-entry p { margin-block: .25rem; }
+#product-minimum-field { align-content: end; min-width: 0 }
+#product-minimum-field input { width: min(100%, 7rem); min-width: 0; justify-self: start }
 #product-form { margin-block: .55rem 1rem; border: 1px solid var(--line); border-radius: 14px; padding: .85rem; background: #fff9f4 }
 .product-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .65rem }
 .product-fields label:first-child { grid-column: 1 / -1 }
@@ -307,11 +309,8 @@ li { margin: .25rem 0 }
 <label><span id="product-stock-label">عدد القطع المتاحة</span><input name="stock" type="number" required min="0" max="9999999" step="1"></label>
 <label id="strips-field" hidden>عدد الشرائط في العلبة<input name="strips" type="number" min="1" max="1000" step="1" required disabled placeholder="مثلاً ٣ أو ٤">
 <output id="strip-price" class="product-price" aria-live="polite"></output></label>
-<label id="product-minimum-field" hidden>الحد الأدنى للبيع بالجرام (اختياري)
-<input name="weight-minimum" type="number" inputmode="numeric" min="1" max="100000000" step="1" placeholder="مثلاً 150" disabled>
-<small class="muted">لو كتبت ١٥٠، العميل يقدر يطلب أي وزن من ١٥٠ جرام وطالع. سيبها فاضية لو بتبيع بزيادات محددة.</small></label>
-<label id="product-weight-field" hidden>زيادة الوزن بالجرام<input name="weight-step" type="number" min="1" max="100000" step="1" value="1" disabled>
-<small class="muted">سيبها ١ عشان العميل يكتب أي وزن، زي ١٠٠ أو ٢٥٠ جرام. اختار زيادة أكبر لو المنتج بيتباع بأوزان محددة.</small></label>
+<label id="product-minimum-field" hidden>الحد الأدنى بالجرام
+<input name="weight-minimum" type="number" inputmode="numeric" min="1" max="100000000" step="1" placeholder="مثلاً 150" disabled></label>
 </div>
 <fieldset class="product-photo-field">
 <legend>صورة المنتج (اختياري)</legend>
@@ -1014,7 +1013,6 @@ updateBackgroundAlertButton();
 const saleMode=byId('product-sale-mode');
 const legacySaleMode=saleMode.querySelector('[value="legacy"]');
 const weightMinimum=productForm.elements.namedItem('weight-minimum');
-const weightStep=productForm.elements.namedItem('weight-step');
 const stripCount=productForm.elements.namedItem('strips');
 const boxPrice=productForm.elements.namedItem('price');
 let pharmacyMode=false;
@@ -1050,11 +1048,8 @@ function updateProductSaleMode(){
     previewStrip();
   }
   weightMinimum.disabled=byId('product-minimum-field').hidden=!weighted;
-  const useStep=weighted&&!weightMinimum.value;
-  weightStep.disabled=byId('product-weight-field').hidden=!useStep;
-  weightStep.required=useStep;
 }
-saleMode.onchange=weightMinimum.oninput=updateProductSaleMode;
+saleMode.onchange=updateProductSaleMode;
 
 function resetProductForm(){
   productForm.hidden=true;
@@ -1583,7 +1578,6 @@ function renderProducts(append=false){
       }
       saleMode.disabled=Boolean(product.offer_pack);
       weightMinimum.value=product.min_weight_grams||'';
-      if(product.sale_step_grams>0)weightStep.value=product.sale_step_grams;
       updateProductSaleMode();
       byId('save-product').textContent='حفظ التعديل';
       byId('cancel-edit').hidden=false;
@@ -1643,7 +1637,7 @@ productForm.onsubmit=event=>{
               name:fields.get('name'),price:fields.get('price'),stock:fields.get('stock')};
   if(!saleMode.disabled&&saleMode.value!=='legacy'){
     data.min_weight_grams=saleMode.value==='weight'?Number(weightMinimum.value):0;
-    data.sale_step_grams=saleMode.value==='weight'?(data.min_weight_grams?1:Number(weightStep.value)):0;
+    data.sale_step_grams=saleMode.value==='weight'?1:0;
   }
   if(pharmacyMode)data.strips_per_box=saleMode.value==='strips'?stripCount.valueAsNumber:0;
   if(newProductImage)data.image=newProductImage;
