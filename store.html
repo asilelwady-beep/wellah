@@ -342,6 +342,16 @@ li { margin: .25rem 0 }
 </div>
 <p class="muted">الرصيد يعرض قيمة المنتجات في الطلبات المسلّمة للعميل.</p>
 </article>
+<section class="panel">
+<h2>كشف الطلبات الشهري</h2>
+<label>شهر إنشاء الطلب بتوقيت القاهرة<input type="month" id="statement-month" min="2000-01" max="2099-12"></label>
+<button class="secondary" id="statement-current" type="button">الشهر الحالي</button>
+<p class="muted">المبيعات تشمل أصناف المحل المسلّمة فقط، بدون التوصيل. طريقة الدفع تخص العميل.</p>
+<div id="statement-summary"></div>
+<label>طريقة الدفع<select id="statement-channel"><option value="">كل الطرق</option></select></label>
+<div id="statement-orders"></div>
+<button class="secondary" type="button" id="statement-more" hidden>عرض المزيد</button>
+</section>
 </section>
 <section id="account-screen" hidden>
 <section class="panel" aria-labelledby="account-title">
@@ -1148,6 +1158,8 @@ function clearSession(){
   storeTone='clear';
   heardOrders=null;orders.replaceChildren();deliveredOrders.replaceChildren();cancelledOrders.replaceChildren();byId('returned-orders').replaceChildren();
   for(const button of historyButtons)button.querySelector('span').textContent='';
+  clearStatement();
+  byId('statement-channel').value=byId('statement-month').value='';
   for(const id of ['history-status','wallet-status','balance','pending'])byId(id).textContent='';
   orderViewSnapshots.clear();orderViewLoads.clear();
   showHistory('delivered');
@@ -1350,19 +1362,70 @@ function prescriptionReplyForm(order){
   };
   return form;
 }
+const statementChannels={cash:'كاش',visa:'فيزا',instapay:'إنستا باي',wallet:'محفظة إلكترونية',other:'أخرى',unknown:'تحويل غير محدد'};
+let statementRows=[],statementLimit=30,statementMonth='current';
+for(const [key,label] of Object.entries(statementChannels))byId('statement-channel').add(new Option(label,key));
+function clearStatement(){
+  statementRows=[];statementLimit=30;statementMonth='current';
+  byId('statement-summary').replaceChildren();
+  byId('statement-orders').replaceChildren();
+  byId('statement-more').hidden=true;
+}
+function changeStatement(month){
+  clearStatement();
+  statementMonth=month||'current';
+  orderViewSnapshots.delete('wallet');
+  void loadOrderView('wallet');
+}
+byId('statement-current').onclick=()=>changeStatement('');
+byId('statement-month').onchange=event=>{
+  if(event.target.validity.valid)changeStatement(event.target.value);
+};
+byId('statement-channel').onchange=()=>{statementLimit=30;renderStatement()};
+byId('statement-more').onclick=()=>{statementLimit+=30;renderStatement()};
+function renderStatement(){
+  const paid=statementRows.filter(o=>o.status==='delivered');
+  const total=rows=>money.format(rows.reduce((sum,o)=>sum+o.cents,0)/100);
+  const summary=byId('statement-summary');
+  summary.replaceChildren(node('strong','مبيعات الشهر · '+paid.length+' طلب · '+total(paid)));
+  for(const [key,label] of Object.entries(statementChannels)){
+    const rows=paid.filter(o=>o.channel===key);
+    if(rows.length)summary.append(node('p',label+' · '+rows.length+' طلب · '+total(rows)));
+  }
+  const channel=byId('statement-channel').value;
+  const rows=statementRows.filter(o=>!channel||o.channel===channel);
+  const list=byId('statement-orders');
+  list.replaceChildren();
+  if(!rows.length)list.append(node('p','مفيش طلبات بالاختيار ده.'));
+  for(const o of rows.slice(0,statementLimit)){
+    const card=node('article');
+    card.append(node('strong','طلب #'+o.number+' · '+money.format(o.cents/100)),
+      node('p',statementChannels[o.channel]+' · '+statusLabels[o.status]),
+      node('small',dateTime.format(new Date(o.created_at))));
+    list.append(card);
+  }
+  byId('statement-more').hidden=rows.length<=statementLimit;
+}
 const orderViewSnapshots=new Map(), orderViewLoads=new Map();
 async function loadOrderView(view){
   if(sessionState!=='signed-in'||signingOut||orderViewLoads.has(view))return;
   const session=sessionVersion, status=byId(view+'-status');
+  const month=statementMonth;
   orderViewLoads.set(view,session);
   if(!orderViewSnapshots.has(view))status.textContent='جاري التحميل…';
   try{
-    const data=await request('store/orders?view='+view+(view==='history'?'&include_returns=1':''));
+    const data=await request('store/orders?view='+view+(view==='history'?'&include_returns=1':'&month='+encodeURIComponent(month)));
+    if(view==='wallet'&&month!==statementMonth)return;
     if(session!==sessionVersion||signingOut)return;
     status.textContent='';
     const next=JSON.stringify(data);
     if(next===orderViewSnapshots.get(view))return;
     if(view==='wallet'){
+      if(data.statement){
+        byId('statement-month').value=data.statement.month;
+        statementRows=data.statement.orders;
+        renderStatement();
+      }
       byId('balance').textContent=money.format(data.wallet.balance_cents/100);
       byId('pending').textContent=money.format(data.wallet.pending_cents/100);
     }else{
@@ -1380,7 +1443,10 @@ async function loadOrderView(view){
   }catch(error){
     if(session===sessionVersion&&!signingOut)status.textContent=error.message;
   }finally{
-    if(orderViewLoads.get(view)===session)orderViewLoads.delete(view);
+    if(orderViewLoads.get(view)===session){
+      orderViewLoads.delete(view);
+      if(view==='wallet'&&month!==statementMonth)void loadOrderView(view);
+    }
   }
 }
 async function refresh(force=false){

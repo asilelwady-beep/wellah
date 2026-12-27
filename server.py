@@ -587,6 +587,8 @@ def init():
                 db.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
         db.execute('CREATE INDEX IF NOT EXISTS orders_dispatch_lookup ON orders(status,offer_until)')
         db.execute("CREATE INDEX IF NOT EXISTS orders_merchant_status ON orders(merchant_id,status) WHERE kind='products' AND NOT shop_anywhere")
+        if 'payment_channel' not in {row['name'] for row in db.execute('PRAGMA table_info(orders)')}:
+            db.execute("ALTER TABLE orders ADD COLUMN payment_channel TEXT NOT NULL DEFAULT ''")
         if 'order_number' not in {row['name'] for row in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN order_number INTEGER')
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS active_orders_unique_number ON orders(order_number) "
@@ -1443,6 +1445,34 @@ def store_wallet(db, shop_id):
         key = 'balance_cents' if order['status'] == 'delivered' else 'pending_cents'
         wallet[key] += store_order_cents(order, items)
     return wallet
+
+
+def store_statement(db, shop_id, month):
+    if month == 'current':
+        month = datetime.now(CAIRO).strftime('%Y-%m')
+    if not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[012])', month):
+        raise ValueError('شهر غير صالح')
+    start = datetime.fromisoformat(month+'-01').replace(tzinfo=CAIRO)
+    end = (start + timedelta(days=32)).replace(day=1)
+    bounds = [t.astimezone(timezone.utc).isoformat() for t in (start, end)]
+    entries = db.execute("""SELECT o.id, o.order_number, o.created_at, o.status, o.payment,
+        o.payment_channel, o.total, o.delivery_fee, h.combined, oi.rowid AS item_id,
+        oi.quantity, oi.requested_amount, oi.unit_price, oi.line_cents
+        FROM orders o JOIN merchant_order_pickups h ON h.order_id=o.id
+        LEFT JOIN order_items oi ON oi.order_id=o.id AND (NOT h.combined OR oi.pickup_merchant_id=h.merchant_id)
+        WHERE h.merchant_id=? AND o.kind='products' AND NOT o.shop_anywhere
+        AND o.created_at>=? AND o.created_at<?
+        AND o.status IN ('delivered','picked_up','on_way','returning','returned','delivery_failed','cancelled')
+        ORDER BY o.id DESC""", (shop_id, *bounds))
+    orders = []
+    for _, group in groupby(entries, key=lambda entry: entry['id']):
+        order = next(group)
+        items = [order, *group] if order['item_id'] is not None else []
+        cents = 0 if order['combined'] and not items else store_order_cents(order, items)
+        orders.append(dict(number=order['order_number'] or order['id'], created_at=order['created_at'],
+                           status=order['status'], cents=cents,
+                           channel='cash' if order['payment']=='cash' else order['payment_channel'] or 'unknown'))
+    return dict(month=month, orders=orders)
 
 
 def order_line_cents(unit_price, quantity):
@@ -2793,7 +2823,11 @@ class Handler(BaseHTTPRequestHandler):
             db.execute('BEGIN')
             view = parse_qs(urlparse(self.path).query).get('view', [''])[0]
             if view == 'wallet':
-                return response({'wallet': store_wallet(db, shop['id'])})
+                result = {'wallet': store_wallet(db, shop['id'])}
+                month = parse_qs(urlparse(self.path).query).get('month', [''])[0]
+                if month:
+                    result['statement'] = store_statement(db, shop['id'], month)
+                return response(result)
             historical_orders = "o.status IN ('delivered','cancelled','returned','delivery_failed')"
             current_orders = """(o.status='returning' OR
                 (o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review')) OR (
@@ -5189,7 +5223,10 @@ class Handler(BaseHTTPRequestHandler):
                         log(db,oid,'طلب المسؤول إعادة محاولة توزيع الطيارين')
                         assign(db,oid)
                     elif action == "confirm_payment" and o["payment_status"] == "pending" and o["proof"] and o["status"] == "payment_review":
-                        db.execute("UPDATE orders SET payment_status='confirmed',status='new' WHERE id=?", (oid,))
+                        channel = data.get('payment_channel', '')
+                        if channel not in ('', 'wallet', 'instapay', 'visa', 'other'):
+                            raise ValueError('طريقة دفع غير معروفة')
+                        db.execute("UPDATE orders SET payment_status='confirmed',payment_channel=?,status='new' WHERE id=?", (channel, oid))
                         log(db, oid, "أكد المسؤول وصول التحويل")
                         if o['kind']=='products' and o['merchant_id'] and not o['shop_anywhere']:
                             chat_notifications.order_update(db,oid,'confirmed')

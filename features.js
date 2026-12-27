@@ -521,6 +521,9 @@ function ledgerOrders(day){return (state.orders||[]).filter(o=>cairoTripDate(o.c
 function ledgerMoney(orders,field,predicate=()=>true){return orders.filter(predicate).reduce((sum,o)=>sum+Number(o[field]||0),0)}
 function ledgerCurrency(value){return new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)+' جنيه'}
 function openDailyOrder(id){const o=state.orders.find(x=>x.id===id);if(!o)return;closeDriverDialog('driver-trip-dialog');let dialog=document.createElement('dialog');dialog.id='driver-trip-dialog';dialog.className='admin-trip-dialog';dialog.innerHTML=`<div class="admin-trip-dialog-head"><strong>تفاصيل الطلب #${displayOrderNumber(o)}</strong><button class="secondary" onclick="closeDriverDialog('driver-trip-dialog')">إغلاق ✕</button></div><div class="admin-trip-dialog-body"><button class="driver-chat-open" onclick="openDriverChat(${o.id})">💬 عرض الرسائل (${Number(state.chat_counts?.[String(o.id)]||0)})</button>${tripDetails(o,'admin')}</div>`;document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal()}
+const shopChannels={cash:'كاش',visa:'فيزا',instapay:'إنستا باي',wallet:'محفظة إلكترونية',other:'أخرى',unknown:'تحويل غير محدد'};
+function shopChannel(o){return o.payment==='cash'?'cash':o.payment_channel||'unknown'}
+let shopPayment='';
 let shopMonth='', shopQuery='', shopChoice=0, shopFilter='', shopLimit=40;
 const shopGroups={delivered:'تم التسليم',cancelled:'ملغي',returned:'مرتجع',active:'جاري'};
 const shopMoney=new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP'});
@@ -551,10 +554,10 @@ function shopReport(merchants,orders,month){
   return [...shops.values()].sort((a,b)=>b.sales-a.sales||b.entries.length-a.entries.length||a.name.localeCompare(b.name,'ar'));
 }
 function changeShopMonth(value){
-  shopMonth=value;shopLimit=40;shopFilter='';render();
+  shopPayment='';shopMonth=value;shopLimit=40;shopFilter='';render();
 }
 function chooseShop(id){
-  shopChoice=id;shopLimit=40;shopFilter='';render();
+  shopPayment='';shopChoice=id;shopLimit=40;shopFilter='';render();
   document.getElementById('shop-report')?.scrollIntoView({block:'start'});
 }
 function adminShopLedger(){
@@ -588,13 +591,20 @@ function adminShopLedger(){
       ${shops.map(s=>`<article class="card" data-shop="${esc(normalizeAdminOrderSearch(s.name+' '+s.id))}" ${normalizeAdminOrderSearch(s.name+' '+s.id).includes(q)?'':'hidden'}>${summary(s)}<button onclick="chooseShop(${s.id})">كشف الطلبات</button></article>`).join('')}
       <p id="shop-empty" ${shops.some(s=>normalizeAdminOrderSearch(s.name+' '+s.id).includes(q))?'hidden':''}>مفيش محل مطابق.</p></div>`;
   }
-  const list=shop.entries.filter(e=>!shopFilter||e.group===shopFilter);
+  const list=shop.entries.filter(e=>(!shopFilter||e.group===shopFilter)&&(!shopPayment||shopChannel(e.order)===shopPayment));
+  const breakdown=Object.entries(shopChannels).map(([key,label])=>{
+    const paid=shop.entries.filter(e=>e.group==='delivered'&&shopChannel(e.order)===key);
+    return paid.length? `<span>${label} · ${paid.length} طلب · <b>${cash(paid.reduce((n,e)=>n+e.cents,0))}</b></span>`:'';
+  }).join('');
   return header+`<section class="card">${summary(shop)}
+    <div class="sl-line">${breakdown}</div>
+    <label>طريقة الدفع<select onchange="shopPayment=this.value;shopLimit=40;render()"><option value="">كل الطرق</option>
+    ${Object.entries(shopChannels).map(([k,v])=>`<option value="${k}" ${shopPayment===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label>الحالة<select onchange="shopFilter=this.value;shopLimit=40;render()"><option value="">كل الطلبات</option>
     ${Object.entries(shopGroups).map(([key,label])=>`<option value="${key}" ${shopFilter===key?'selected':''}>${label}</option>`).join('')}</select></label></section>
     ${list.slice(0,shopLimit).map(({order:o,cents})=>`<article class="card">
     <div class="sl-head"><strong>طلب #${displayOrderNumber(o)}</strong><span>أصناف المحل · ${cash(cents)}</span></div>
-    <div class="sl-line"><span>${esc(orderStatusLabel(o))}</span>${esc(adminOrderDateText(o.created_at))}</div>
+    <div class="sl-line"><span>${esc(orderStatusLabel(o))}</span><span>${shopChannels[shopChannel(o)]}</span>${esc(adminOrderDateText(o.created_at))}</div>
     ${adminCancelReason(o)}<button class="secondary" onclick="adminPage='admin-orders';openTrip(${Number(o.id)})">تفاصيل الطلب بالكامل</button></article>`).join('')||'<p>مفيش طلبات بالاختيار ده.</p>'}
     ${list.length>shopLimit?'<button onclick="shopLimit+=40;render()">عرض المزيد</button>':''}</div>`;
 }
