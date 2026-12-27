@@ -2838,7 +2838,7 @@ class Handler(BaseHTTPRequestHandler):
                 historical_orders = f"({historical_orders} OR o.status='returning')"
             conditions = {'current': current_orders, 'history': historical_orders}
             condition = conditions.get(view, f'({historical_orders} OR {current_orders})')
-            orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,
+            orders=rows(db,f'''SELECT o.id,o.order_number,o.status,o.total,o.delivery_fee,o.delivery_failure_reason,o.payment,o.payment_channel,
                 o.pharmacy_reply,
                 o.pharmacy_reply IS NOT NULL AND o.status IN ('medicine_review','quote_pending','payment_review','new','awaiting_driver')
                     AND h.secret IS NULL AS can_view_prescription,

@@ -1195,6 +1195,7 @@ function orderCard(order){
   status.className='order-status';
   card.append(node('h2',(order.pharmacy_reply!==null&&order.pharmacy_reply!==undefined?'روشتة #':'طلب #')+(order.order_number ?? order.id)),status,
     node('p','قيمة المنتجات '+money.format(order.products_cents/100)),
+    node('p','طريقة الدفع · '+statementPayment(order.payment==='cash'?'cash':order.payment_channel)),
     node('p','الطيار '+(order.driver_name||'لم يتم التعيين')),
     node('p','استلام الطيار '+(order.picked_up_at?dateTime.format(new Date(order.picked_up_at)):'—')),
     node('p','تسليم العميل '+(order.delivered_at?dateTime.format(new Date(order.delivered_at)):'—')));
@@ -1363,8 +1364,13 @@ function prescriptionReplyForm(order){
   return form;
 }
 const statementChannels={cash:'كاش',visa:'فيزا',instapay:'إنستا باي',wallet:'محفظة إلكترونية',other:'أخرى',unknown:'تحويل غير محدد'};
+const statementTypes={cash:'كاش',electronic:'دفع إلكتروني'};
+function statementType(o){return o.channel==='cash'?'cash':'electronic'}
+function statementPayment(channel){
+  return channel==='cash'?'كاش':'دفع إلكتروني · '+(statementChannels[channel]||statementChannels.unknown);
+}
 let statementRows=[],statementLimit=30,statementMonth='current';
-for(const [key,label] of Object.entries(statementChannels))byId('statement-channel').add(new Option(label,key));
+for(const [key,label] of Object.entries(statementTypes))byId('statement-channel').add(new Option(label,key));
 function clearStatement(){
   statementRows=[];statementLimit=30;statementMonth='current';
   byId('statement-summary').replaceChildren();
@@ -1388,19 +1394,19 @@ function renderStatement(){
   const total=rows=>money.format(rows.reduce((sum,o)=>sum+o.cents,0)/100);
   const summary=byId('statement-summary');
   summary.replaceChildren(node('strong','مبيعات الشهر · '+paid.length+' طلب · '+total(paid)));
-  for(const [key,label] of Object.entries(statementChannels)){
-    const rows=paid.filter(o=>o.channel===key);
+  for(const [key,label] of Object.entries(statementTypes)){
+    const rows=paid.filter(o=>statementType(o)===key);
     if(rows.length)summary.append(node('p',label+' · '+rows.length+' طلب · '+total(rows)));
   }
   const channel=byId('statement-channel').value;
-  const rows=statementRows.filter(o=>!channel||o.channel===channel);
+  const rows=statementRows.filter(o=>!channel||statementType(o)===channel);
   const list=byId('statement-orders');
   list.replaceChildren();
   if(!rows.length)list.append(node('p','مفيش طلبات بالاختيار ده.'));
   for(const o of rows.slice(0,statementLimit)){
     const card=node('article');
     card.append(node('strong','طلب #'+o.number+' · '+money.format(o.cents/100)),
-      node('p',statementChannels[o.channel]+' · '+statusLabels[o.status]),
+      node('p',statementPayment(o.channel)+' · '+statusLabels[o.status]),
       node('small',dateTime.format(new Date(o.created_at))));
     list.append(card);
   }
