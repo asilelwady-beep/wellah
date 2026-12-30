@@ -808,7 +808,9 @@ async function loadProfile(){
   if(sessionVersion!==version||revision!==profileRevision||signingOut)return;
   if(data.terms_accepted||(!merchantAccepted&&byId('terms-consent').hidden))setMerchantTerms(data.terms_accepted===true);
   setShopPhoto(data.image);
+  const previousCategory=merchantCategory;
   merchantCategory=data.category||'';
+  if(previousCategory!==merchantCategory&&storeProducts&&!byId('products-screen').hidden)renderProducts();
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
 async function resizePhoto(file,side){
