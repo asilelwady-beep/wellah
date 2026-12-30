@@ -767,6 +767,8 @@ def init():
         apply_verified_catalog_prices(db, 'verified-price-supplement-20261013.json.gz')
         from catalog_expansion import apply_catalog_expansion
         apply_catalog_expansion(db, ROOT, now)
+        from baraka_chip_catalog_seed import seed_baraka_chips
+        seed_baraka_chips(db, ROOT, now)
         purchase_key = 'owner-catalog-purchase-enable-20261013-v1'
         if not db.execute('SELECT 1 FROM catalog_imports WHERE key=?', (purchase_key,)).fetchone():
             db.execute("UPDATE products SET active=1 WHERE catalog_preview=1 AND price_pending=0 AND price>0 AND stock>0 AND category IN (SELECT name FROM categories WHERE active=1)")
