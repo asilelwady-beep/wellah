@@ -337,6 +337,79 @@
       "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/684715/1785244203/684715_main.jpg",
       "source": "https://www.carrefouregypt.com/mafegy/ar/chips/bigchipskettlegoldhoney-sriracha85g/p/684715",
       "section": "بيج شيبس"
+    },
+    {
+      "name": "ويندوز سناكس بالجبنة - 14 جم",
+      "section": "ويندوز",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hec/h3f/14853731287070/545266_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/root-maf-category/food-cupboard/chips-snacks/chips-puffs/corn-puffs/windows-2egp-cheese-chips-28g/p/545266"
+    },
+    {
+      "name": "ويندوز سوبر بالكاتشب - 14 جم",
+      "section": "ويندوز",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h7a/h06/15715881943070/545267_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/windows-2egp-ketchup-chips-14g/p/545267"
+    },
+    {
+      "name": "ويندوز بافس بالجبنة - 34 جم",
+      "section": "ويندوز",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf3/h9b/62279273742366/538268_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/windows-puffs-w-cheese-34g/p/538268"
+    },
+    {
+      "name": "ويندوز سناكس بالجبنة - 62 جم",
+      "section": "ويندوز",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/633463/1748773804/633463_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/windows-cheese-62g/p/633463"
+    },
+    {
+      "name": "شيتوس بافس بالجبنة - 80 جم",
+      "section": "شيتوس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/610387/1795338600/610387_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/cheetos-puffs-cheese-48g/p/610387"
+    },
+    {
+      "name": "شيتوس بافس حار نار - 27 جم",
+      "section": "شيتوس",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h64/h54/34146521514014/559679_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/cheetos-puffs-flaming-hot-25g/p/559679"
+    },
+    {
+      "name": "فلامنكو بوب ذرة بطعم الطماطم - 62-72 جم",
+      "section": "فلامنكو",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/686126/1786963200/686126_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/flamincopo-tangytomatocornpfs62-72g/p/686126"
+    },
+    {
+      "name": "فلامنكو بوب مكس بالجبنة والذرة - 62-72 جم",
+      "section": "فلامنكو",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/686124/1786963200/686124_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/flamincopop-mixcheesecorn-pfs62-72g/p/686124"
+    },
+    {
+      "name": "سناكسي بافس مقرمشة بالجبنة - 70 جم",
+      "section": "مقرمشات وسناكس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/651094/1786353000/651094_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/snaxi-puff-cheese-70g/p/651094"
+    },
+    {
+      "name": "بوبو بافس بطعم الطماطم - 50 جم",
+      "section": "مقرمشات وسناكس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/680994/1781184600/680994_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/bubu-corn-puffs-tomato-50g/p/680994"
+    },
+    {
+      "name": "بافستر بافس بطعم الطماطم - 60 جم",
+      "section": "مقرمشات وسناكس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/687051/1787758800/687051_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/puffster-tomato-60g/p/687051"
+    },
+    {
+      "name": "تايجر رقائق بطاطس مكس جبنة - 53 جم",
+      "section": "تايجر",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/653530/1749733203/653530_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/tiger-mix-cheese-53g/p/653530"
     }
-  ]
+  ],
+  "note": " Added verified brand/pack variants via Carrefour Egypt product pages, without selling prices."
 }
