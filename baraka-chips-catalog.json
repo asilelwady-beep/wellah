@@ -1,6 +1,6 @@
 {
-  "purpose": "Add chips and snacks as hidden, unpriced drafts to the unique Al Baraka supermarket; keep existing products unchanged",
-  "source_file": "منتجات_البركة_مصنفة.csv",
+  "purpose": "Maintain an idempotent sourced chips and snacks photo catalog for the unique Al Baraka grocery store; unpublished, unpriced draft items only",
+  "source_file": "منتجات_البركة_مصنفة.csv; Carrefour Egypt; Americana Foods",
   "products": [
     {
       "name": "أبو عوف بريتزلز بالشطة والليمون - 55 جم",
@@ -211,6 +211,132 @@
       "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/638341/1725271205/638341_main.jpg",
       "source": "https://www.carrefouregypt.com/mafegy/en/baked-nachos/bake-rolz-ketchup-45g/p/638341",
       "section": "بيك رولز"
+    },
+    {
+      "name": "ويندوز سناكس بطعم الجبنة",
+      "image": "https://www.americanafoods.com/wp-content/uploads/2024/06/New-Project-2024-06-06T152925.698-1.png",
+      "source": "https://www.americanafoods.com/product-category/snacks/extruded-products/windows/",
+      "section": "ويندوز"
+    },
+    {
+      "name": "ويندوز سناكس بطعم الفراخ",
+      "image": "https://www.americanafoods.com/wp-content/uploads/2024/06/New-Project-2024-06-06T154109.616-1.png",
+      "source": "https://www.americanafoods.com/product-category/snacks/extruded-products/windows/",
+      "section": "ويندوز"
+    },
+    {
+      "name": "ويندوز سناكس بطعم الكاتشب",
+      "image": "https://www.americanafoods.com/wp-content/uploads/2024/06/New-Project-2024-06-06T154500.268-1.png",
+      "source": "https://www.americanafoods.com/product-category/snacks/extruded-products/windows/",
+      "section": "ويندوز"
+    },
+    {
+      "name": "ويندوز سناكس بطعم الليمون المشطشط",
+      "image": "https://www.americanafoods.com/wp-content/uploads/2024/06/New-Project-2024-06-06T154742.688-1.png",
+      "source": "https://www.americanafoods.com/product-category/snacks/extruded-products/windows/",
+      "section": "ويندوز"
+    },
+    {
+      "name": "ويندوز سناكس بطعم الخضروات",
+      "image": "https://www.americanafoods.com/wp-content/uploads/2024/06/New-Project-2024-06-06T155122.848-1.png",
+      "source": "https://www.americanafoods.com/product-category/snacks/extruded-products/windows/",
+      "section": "ويندوز"
+    },
+    {
+      "name": "شيتوس ألوان بطعم الفلفل الحلو - 61 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/640414/1728563404/640414_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/cheetos-colors-sweet-chili-61g/p/640414",
+      "section": "شيتوس"
+    },
+    {
+      "name": "شيتوس كرانشي بالجبنة المشطشطة - 23 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2c/h63/27691507712030/511794_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/cheetos-snacks-w-chilli-cheese-23g/p/511794",
+      "section": "شيتوس"
+    },
+    {
+      "name": "شيتوس باف بوبس بطعم الجبنة الخطيرة - 61 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/678080/1795338600/678080_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/cheetos-puffs-cheesy-61g/p/678080",
+      "section": "شيتوس"
+    },
+    {
+      "name": "شيتوس هاشتاج حار نار - 29 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h4c/h86/48028776988702/605448_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/cheetos-hashtag-flamin-hot-55g/p/605448",
+      "section": "شيتوس"
+    },
+    {
+      "name": "شيتوس بافس بطعم الجبنة - عبوة عائلية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h71/h6e/27673458868254/562324_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/cheetos-puffs-cheese-143g/p/562324",
+      "section": "شيتوس"
+    },
+    {
+      "name": "شيتوس باف بوبس حار نار بالليمون - 61 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/678079/1795338600/678079_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/cheetos-puffs-hot-lemon-61g/p/678079",
+      "section": "شيتوس"
+    },
+    {
+      "name": "دوريتوس تورتيلا بطعم الفلفل الحلو - 70 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/654169/1746952803/654169_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-sweet-chili-70g/p/654169",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "دوريتوس تورتيلا ناتشو حار - 95 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/653126/1745829603/653126_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-flaming-hot-95g/p/653126",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "دوريتوس تورتيلا فلامينج هوت - 70 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/654171/1746952803/654171_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-flaming-hot-70g/p/654171",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "دوريتوس رقائق الذرة بطعم التشيكن رانش - 74 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/692455/1793891400/692455_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-chicken-ranch74g/p/692455",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "دوريتوس تورتيلا فلامينج هوت ليمون - 95 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/653127/1745829603/653127_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-flaming-hot-lemon-95g/p/653127",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "دوريتوس تورتيلا ناتشو جبنة - عبوة عائلية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5e/h87/31257716752414/562326_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/tortilla/doritos-nacho-cheese-115g/p/562326",
+      "section": "دوريتوس"
+    },
+    {
+      "name": "بيج شيبس رقائق بطاطس كلاسيكية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h8f/h95/62908167192606/629898_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/big-chips-classic-80g/p/629898",
+      "section": "بيج شيبس"
+    },
+    {
+      "name": "بيج شيبس رقائق بطاطس بالصلصة الحلوة - 53 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/646315/1756216804/646315_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/big-chips-mexican-salsa-53g/p/646315",
+      "section": "بيج شيبس"
+    },
+    {
+      "name": "بيج شيبس كتيل جولد بالفلفل المدخن - 85 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/684714/1785240600/684714_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/big-chips-kettlegoldsmoked-chili85g/p/684714",
+      "section": "بيج شيبس"
+    },
+    {
+      "name": "بيج شيبس كتيل جولد بالسيراتشا والعسل - 85 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/684715/1785244203/684715_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/bigchipskettlegoldhoney-sriracha85g/p/684715",
+      "section": "بيج شيبس"
     }
   ]
 }
