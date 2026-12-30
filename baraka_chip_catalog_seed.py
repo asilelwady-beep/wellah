@@ -11,9 +11,9 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-_IMPORT_KEY = 'baraka-sourced-chips-photos-20261230-v2'
+_IMPORT_KEY = 'baraka-sourced-chips-photos-20261230-v3'
 _TARGET_WORD = 'البركه'
-_KNOWN_SECTIONS = {'شيبسي', 'تايجر', 'شيتوس', 'بيك رولز', 'فشار', 'مقرمشات وسناكس', 'ويندوز', 'دوريتوس', 'بيج شيبس'}
+_KNOWN_SECTIONS = {'شيبسي', 'تايجر', 'شيتوس', 'بيك رولز', 'فشار', 'مقرمشات وسناكس', 'ويندوز', 'دوريتوس', 'بيج شيبس', 'فلامنكو'}
 
 
 def _name_key(value):
