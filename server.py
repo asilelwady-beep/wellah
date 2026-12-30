@@ -18,7 +18,7 @@ import sqlite3
 import zipfile
 import time
 import math
-from html import escape as xml_escape
+from html import escape as xml_escape, unescape as html_unescape
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.cookies import SimpleCookie, CookieError
@@ -38,7 +38,7 @@ from threading import BoundedSemaphore, Lock
 from wallet_controls import (CASH_LIMIT_MESSAGE, DEBT_LIMIT_MESSAGE, cash_due_cents, init_wallet_controls,
                              wallet_limits, wallet_debt_summary, wallet_dispatch_message, wallet_post,
                              unlocked, verify_owner, redact_wallet)
-from account_support import shift_window, valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer
+from account_support import shift_window, valid_image, init_features, feature_post, feature_state, normalized_username, local_egyptian_mobile, registration_mobile, complete_registration, set_recovery_answer, mail_ready, send_notice_email
 
 ROOT = Path(__file__).parent
 MERCHANT_TERMS_VERSION = "merchant-2026-12-19-v1"
@@ -2565,6 +2565,23 @@ def record_app_terms(db, user_id, version):
                (user_id, version, now()))
 
 
+def merchant_terms_email_body(shop, username, accepted_at):
+    """Include a snapshot of the accepted terms in the archived receipt."""
+    markup=(ROOT / 'store.html').read_text(encoding='utf-8')
+    match=re.search(r'<div class="terms-text" tabindex="0">([\s\S]*?)</div>\s*</dialog>',markup)
+    if not match:
+        raise ValueError('نص شروط المتجر غير متاح للأرشفة البريدية')
+    paragraph_breaks=re.sub(r'</(?:p|h3|section)>', '\n', match.group(1))
+    plain=html_unescape(re.sub(r'<[^>]+>', '', paragraph_breaks))
+    terms='\n'.join(line.strip() for line in plain.splitlines() if line.strip())
+    return (f'إيصال موافقة تاجر على شروط وأحكام ولعة\n'
+            f'اسم المتجر: {shop}\n'
+            f'اسم حساب التاجر: {username}\n'
+            f'تاريخ الموافقة (UTC): {accepted_at}\n'
+            f'إصدار الشروط: {MERCHANT_TERMS_VERSION}\n\n'
+            f'نص الشروط وقت الموافقة:\n{terms}\n')
+
+
 @lru_cache(maxsize=5)
 def app_document(path):
     # Inline the recovery code so it is available even with a weak connection.
@@ -3715,9 +3732,13 @@ class Handler(BaseHTTPRequestHandler):
                         merchant=merchant_shop(db,u['id'])
                         if not merchant:
                             return self.respond({'error':'حساب المتجر غير نشط'},403)
+                        first_merchant_terms_acceptance=not db.execute(
+                            'SELECT 1 FROM app_terms_acceptances WHERE user_id=? AND version=?',
+                            (u['id'],MERCHANT_TERMS_VERSION)).fetchone()
                         record_app_terms(db,u['id'],MERCHANT_TERMS_VERSION)
+                        accepted_at=now()
                         db.execute('INSERT INTO merchant_terms_login_receipts(user_id,merchant_id,version,accepted_at) VALUES (?,?,?,?)',
-                                   (u['id'],merchant['id'],MERCHANT_TERMS_VERSION,now()))
+                                   (u['id'],merchant['id'],MERCHANT_TERMS_VERSION,accepted_at))
                     if u['role'] in ('customer', 'driver') and not accepted_app_terms(db, u['id']):
                         terms_version = submitted_app_terms_version(data)
                         if not terms_version:
@@ -3758,6 +3779,15 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('DELETE FROM sessions WHERE token_hash=?',(previous_digest,))
                         self.set_session_cookie(STORE_COOKIE_NAME,token,STORE_SESSION_SECONDS)
                         db.commit()
+                        archive_email=os.environ.get('WALLAHA_TERMS_ARCHIVE_EMAIL','').strip()
+                        if first_merchant_terms_acceptance and archive_email and mail_ready():
+                            try:
+                                receipt=merchant_terms_email_body(merchant['name'],u['username'],accepted_at)
+                                if not send_notice_email(
+                                    archive_email,'موافقة تاجر على شروط ولعة: '+merchant['name'],receipt):
+                                    logging.warning('Merchant terms consent was saved, but email archive delivery failed')
+                            except (OSError,ValueError):
+                                logging.exception('Unable to archive merchant terms receipt via email')
                         result={'cookie_session':True,'role':u['role']}
                         if data.get('remember_session') is True:
                             result['remember_token']=token
