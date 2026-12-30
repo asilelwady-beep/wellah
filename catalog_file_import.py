@@ -15,6 +15,7 @@ MAX_COLUMNS = 64
 MAX_PDF_PAGES = 100
 HEADERS = {
     'name': {'اسم المنتج', 'الاسم', 'name', 'product name', 'product_name'},
+    'section': {'القسم داخل المتجر', 'القسم الفرعي', 'القسم', 'store_section', 'section', 'subcategory'},
     'price': {'السعر', 'سعر الكيلو', 'السعر بالجنيه', 'price'},
     'stock': {'المخزون', 'الكمية', 'stock', 'quantity'},
     'unit': {'وحدة البيع', 'الوحدة', 'unit'},
@@ -29,6 +30,15 @@ def cell_text(value):
         return ''
     text = unicodedata.normalize('NFKC', str(value)).replace('\u0640', '')
     return ' '.join(''.join(c for c in text if unicodedata.category(c) != 'Cf').split())
+
+
+def section_text(value):
+    if not isinstance(value, str):
+        raise ValueError('اكتب اسم القسم كنص')
+    result = cell_text(value)
+    if len(result) > 80 or any(unicodedata.category(c).startswith('C') for c in result):
+        raise ValueError('اسم القسم لا يتجاوز 80 حرفًا')
+    return result
 
 
 def header_positions(row):
@@ -93,7 +103,8 @@ def parse_product(row, columns):
     return product
 
 
-def products_from_tables(tables):
+def products_from_tables(tables, *, sections_only=False):
+    required = {'name', 'section'} if sections_only else {'name', 'price'}
     products = []
     names = set()
     for source, rows, inherited_columns in tables:
@@ -104,14 +115,23 @@ def products_from_tables(tables):
             if not any(cell_text(value) for value in row):
                 continue
             candidate = header_positions(row)
-            if 'name' in candidate and 'price' in candidate:
+            if required <= candidate.keys():
                 columns = candidate
                 continue
             if columns is None:
                 # A title above the header is fine.
                 continue
             try:
-                product = parse_product(row, columns)
+                if sections_only:
+                    def value(key):
+                        index = columns[key]
+                        return cell_text(row[index]) if index < len(row) else ''
+                    name, section = value('name'), section_text(value('section'))
+                    if not 1 <= len(name) <= 160 or not section:
+                        raise ValueError('اكتب اسم المنتج والقسم داخل المتجر')
+                    product = {'name':name, 'store_section':section}
+                else:
+                    product = parse_product(row, columns)
                 name_key = product['name'].casefold()
                 if name_key in names:
                     raise ValueError('اسم المنتج مكرر في الملف: ' + product['name'])
@@ -122,7 +142,8 @@ def products_from_tables(tables):
             if len(products) > MAX_PRODUCTS:
                 raise ValueError('الحد الأقصى 10000 منتج في الملف')
         if columns is None:
-            raise ValueError(f'{source} يحتاج جدول فيه عمود «اسم المنتج» وعمود «السعر»')
+            label = 'القسم داخل المتجر' if sections_only else 'السعر'
+            raise ValueError(f'{source} يحتاج جدول فيه عمود «اسم المنتج» وعمود «{label}»')
     if not products:
         raise ValueError('الملف لا يحتوي على منتجات بعد صف العناوين')
     return products
@@ -210,9 +231,11 @@ def pdf_tables(raw):
                 raise ValueError(f'{source} تحتاج جدول منتجات بنص قابل للتحديد. لو الملف صور، ارفعه بصيغة Excel')
 
 
-def parse_catalog_file(filename, encoded):
+def parse_catalog_file(filename, encoded, *, sections_only=False):
     extension = PurePath(str(filename)).suffix.lower()
     readers = {'.xlsx': xlsx_tables, '.xls': xls_tables, '.pdf': pdf_tables}
+    if sections_only and extension not in ('.xlsx','.xls'):
+        raise ValueError('تحديث الأقسام يحتاج ملف Excel')
     if extension not in readers:
         raise ValueError('اختر ملف Excel أو PDF للمنتجات')
     if not isinstance(encoded, str) or not encoded or len(encoded) > ((MAX_FILE_BYTES + 2) // 3) * 4:
@@ -226,7 +249,7 @@ def parse_catalog_file(filename, encoded):
     if extension == '.pdf' and not raw.startswith(b'%PDF-'):
         raise ValueError('الملف المرفوع ليس PDF صالحًا')
     try:
-        return products_from_tables(readers[extension](raw))
+        return products_from_tables(readers[extension](raw), sections_only=sections_only)
     except ValueError:
         raise
     except (ImportError, BadZipFile) as error:
