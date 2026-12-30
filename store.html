@@ -135,6 +135,11 @@ li { margin: .25rem 0 }
 .product-section-tabs button[aria-pressed="true"]{background:var(--orange);border-color:var(--orange);color:#fff}
 .product-section-tabs button[aria-pressed="true"]:hover{background:var(--orange-dark);color:#fff}
 .product-section-tabs .section-count{margin-inline-start:.3rem;font-size:.76rem;opacity:.85;font-variant-numeric:tabular-nums}
+.chip-draft-details{margin:0 0 .75rem;padding:.55rem .75rem;border:1px solid var(--line);border-radius:12px}
+.chip-draft-details summary{cursor:pointer;font-weight:650}
+.chip-draft-details p{font-size:.82rem;margin:.4rem 0}
+.chip-draft-options{display:flex;flex-wrap:wrap;gap:.4rem;max-height:12rem;overflow:auto}
+.chip-draft-options button{font-size:.79rem;padding:.32rem .6rem;min-height:36px}
 #products { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem }
 .product-card { display: flex; flex-direction: column; margin: 0; padding: .55rem; min-width: 0; box-shadow: 0 4px 16px #7140220b }
 .product-media { display: grid; position: relative; place-items: center; min-height: 0; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 11px; background: #fff1e8 }
@@ -308,6 +313,12 @@ li { margin: .25rem 0 }
 <section class="panel" aria-labelledby="products-title">
 <div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" disabled type="button">إضافة منتج</button><button id="import-products" hidden type="button">إضافة من ملف</button></div>
 <nav id="product-section-tabs" class="product-section-tabs" aria-label="اختصارات أقسام المنتجات" hidden></nav>
+<details id="chip-draft-details" class="chip-draft-details" hidden>
+<summary>اقتراحات لإضافة أصناف الشيبسي بأنواعها</summary>
+<p class="muted">اختار اسم الصنف ثم اكتب السعر والمخزون الصحيحين قبل الحفظ. دي اقتراحات أسماء، ومش بتضاف منتجات تلقائيًا.</p>
+<div id="chip-draft-options" class="chip-draft-options"></div>
+<p id="chip-draft-status" role="status" class="muted"></p>
+</details>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
 <form id="product-form" hidden>
 <div class="product-fields">
@@ -1545,7 +1556,7 @@ async function mutate(button,path,data){
 }
 const productPageSize=48, moreProducts=byId('more-products');
 const productSectionTabs=byId('product-section-tabs');
-const productSectionOrder=['البقالة','الأرز والمكرونة','السكر والملح','الدقيق والخميرة','الزيوت','الزبدة والسمنة','الجبن والألبان','البيض','المشروبات الغازية','العصائر','المياه المعدنية','الشاي والقهوة','المشروبات','الشيبسي والتسالي','الشوكولاتة','الكيكات','البسكويت','الويفر','الحلوى واللبان','المربى والعسل','المكسرات','الآيس كريم','الكرواسون والمعجنات','الحلويات والبسكويت','المخبوزات','المعلبات','البقوليات','العطارة والتوابل','الصلصات والصوصات','المجمدات','اللحوم والدواجن','الأسماك','الخضار','الفاكهة','الصابون والمنظفات','العناية الشخصية','الأدوات المنزلية','الأدوية','منتجات أخرى'];
+const productSectionOrder=['البقالة','الأرز والمكرونة','السكر والملح','الدقيق والخميرة','الزيوت','الزبدة والسمنة','الجبن والألبان','البيض','المشروبات الغازية','العصائر','المياه المعدنية','الشاي والقهوة','المشروبات','الشيبسي والتسالي','شيبسي','ليز','دوريتوس','شيتوس','تايجر','كرانشي','برينجلز','فلامنكو','بيك رولز','فشار','مقرمشات وسناكس','الشوكولاتة','الكيكات','البسكويت','الويفر','الحلوى واللبان','المربى والعسل','المكسرات','الآيس كريم','الكرواسون والمعجنات','الحلويات والبسكويت','المخبوزات','المعلبات','البقوليات','العطارة والتوابل','الصلصات والصوصات','المجمدات','اللحوم والدواجن','الأسماك','الخضار','الفاكهة','الصابون والمنظفات','العناية الشخصية','الأدوات المنزلية','الأدوية','منتجات أخرى'];
 const productSectionAliases={
  'سوبر ماركت':'البقالة','البقاله':'البقالة','بقالة':'البقالة',
  'الجبن':'الجبن والألبان','جبن':'الجبن والألبان','ألبان':'الجبن والألبان','الالبان':'الجبن والألبان',
@@ -1556,6 +1567,8 @@ const productSectionAliases={
  'الصابون':'الصابون والمنظفات','منظفات':'الصابون والمنظفات','المنظفات':'الصابون والمنظفات',
  'عطارة':'العطارة والتوابل','العطارة':'العطارة والتوابل','بهارات':'العطارة والتوابل',
  'مشروبات':'المشروبات','تسالي':'الشيبسي والتسالي','حلويات':'الحلويات والبسكويت',
+ 'شيبسي بأنواعه':'شيبسي','الشيبسي':'شيبسي','شيبسى':'شيبسي','Chipsy':'شيبسي','Lays':'ليز','لايز':'ليز','Doritos':'دوريتوس','Cheetos':'شيتوس','Pringles':'برينجلز',
+ 'سناكس':'مقرمشات وسناكس','مقرمشات':'مقرمشات وسناكس',
  'شوكولاتة':'الشوكولاتة','شوكولاتات':'الشوكولاتة','الشيكولاتة':'الشوكولاتة','شوكولاته':'الشوكولاتة',
  'كيك':'الكيكات','كيكات':'الكيكات','الكيك':'الكيكات','كيكة':'الكيكات',
  'بسكوت':'البسكويت','بسكويتات':'البسكويت','البسكوت':'البسكويت',
@@ -1580,6 +1593,34 @@ const refinedProductSectionRules=[
  ['البقوليات',/(?:^فول(?:\s|$)|فول مدمس|عدس|حمص|فاصوليا جافه|لوبيا|ترمس|بقوليات)/],
  ['الصلصات والصوصات',/(?:كاتشب|مايونيز|مسترده|صلصه|صوص|خل ابيض|خل تفاح|دبس رمان)/]
 ];
+const chipProductSectionRules=[
+ ['دوريتوس',/(?:دوريتوس|doritos)/],
+ ['شيتوس',/(?:شيتوس|شيتوز|cheetos)/],
+ ['ليز',/(?:ليز|لايز|lays|lay's|lay’s)/],
+ ['برينجلز',/(?:برينجلز|برنجلز|pringles)/],
+ ['تايجر',/(?:تايجر|تايغر|tiger)/],
+ ['كرانشي',/(?:كرانشي|كرنشي|crunchy)/],
+ ['فلامنكو',/(?:فلامنكو|flamenco)/],
+ ['بيك رولز',/(?:بيك رولز|بيك رول|bake rolls|bakerolls)/],
+ ['فشار',/(?:فشار|بوب كورن|popcorn)/],
+ ['شيبسي',/(?:شيبسي|شيبسى|chipsy|شيبس)/],
+ ['مقرمشات وسناكس',/(?:مقرمش|سناكس|snack|بوجلز|بوغلس|bugles|فانشوس|فوكس|سن بايتس|sunbites|تاكيز|takis)/]
+];
+const chipSubSections=new Set(chipProductSectionRules.map(([section])=>section));
+const chipDraftSuggestions={
+ 'شيبسي':['ملح','جبنة متبلة','شطة وليمون','طماطم','ملح وخل','كباب','باربكيو'],
+ 'ليز':['أصلي','جبنة','ملح وخل','باربكيو'],
+ 'دوريتوس':['ناتشو تشيز','جبنة','حار'],
+ 'شيتوس':['جبنة','كرانشي','حار'],
+ 'تايجر':['جبنة','كاتشب','شطة','باربكيو'],
+ 'كرانشي':['جبنة','شطة وليمون','حار'],
+ 'برينجلز':['أصلي','بابريكا','كريمة حامضة وبصل'],
+ 'فلامنكو':['جبنة','حار'],
+ 'بيك رولز':['جبنة','بيتزا','زيتون'],
+ 'مقرمشات وسناكس':['جبنة','شطة','كاتشب'],
+ 'فشار':['ملح','جبنة','كراميل']
+};
+function isChipSection(section){return section==='الشيبسي والتسالي'||chipSubSections.has(section)}
 const sweetProductSectionRules=[
  ['الكرواسون والمعجنات',/(?:كرواسون|كرواسان|مولتو|دونات|دونتس|سينابون|باف باستري)/],
  ['الآيس كريم',/(?:ايس كريم|ايسكريم|جيلاتي|بوظه|مثلجات)/],
@@ -1612,7 +1653,7 @@ function cleanProductSectionName(value){return String(value||'').trim().replace(
 function normalizedProductName(value){
  return String(value||'').normalize('NFKC').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLocaleLowerCase('ar-EG');
 }
-const broadStoreSections=new Set(['البقالة','المشروبات','الجبن والألبان','الحلويات والبسكويت']);
+const broadStoreSections=new Set(['البقالة','المشروبات','الجبن والألبان','الحلويات والبسكويت','الشيبسي والتسالي']);
 function productSectionFor(product){
  const defined=cleanProductSectionName(product.store_section);
  const explicit=productSectionAliases[defined]||defined;
@@ -1622,6 +1663,7 @@ function productSectionFor(product){
  if(/زبده\s+(?:الفول السوداني|فول سوداني|اللوز|لوز|الكاجو|كاجو)/.test(name))return explicit||'البقالة';
  if(/زيت\s+(?:شعر|تدليك|جسم|اطفال)/.test(name))return 'العناية الشخصية';
  for(const [section,pattern] of sweetProductSectionRules)if(pattern.test(name))return section;
+ for(const [section,pattern] of chipProductSectionRules)if(pattern.test(name))return section;
  for(const [section,pattern] of refinedProductSectionRules)if(pattern.test(name))return section;
  for(const [section,pattern] of inferredProductSectionRules)if(pattern.test(name))return section;
  if(explicit)return explicit;
@@ -1640,6 +1682,8 @@ function renderProductSectionTabs(){
  if(!storeProducts){productSectionTabs.hidden=true;productSectionTabs.replaceChildren();return;}
  const counts=new Map();
  for(const product of storeProducts){const section=productSectionFor(product);counts.set(section,(counts.get(section)||0)+1);}
+ const chipsTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isChipSection(section)?count:0),0);
+ if(chipsTotal)counts.set('الشيبسي والتسالي',chipsTotal);
  if(selectedProductSection!=='الكل'&&!counts.has(selectedProductSection))selectedProductSection='الكل';
  const names=['الكل',...productSectionOrder.filter(section=>counts.has(section)),...[...counts.keys()].filter(section=>!productSectionOrder.includes(section)).sort((a,b)=>a.localeCompare(b,'ar'))];
  const scrolled=productSectionTabs.scrollLeft;
@@ -1655,6 +1699,33 @@ function renderProductSectionTabs(){
  productSectionTabs.hidden=false;productSectionTabs.scrollLeft=scrolled;
  const choices=new Set([...productSectionOrder,...counts.keys()]);
  byId('product-section-options').replaceChildren(...[...choices].filter(section=>section!=='منتجات أخرى').map(section=>new Option(section)));
+}
+
+function renderChipDraftSuggestions(){
+ const details=byId('chip-draft-details');
+ if(pharmacyMode||!storeProducts){details.hidden=true;return}
+ details.hidden=false;
+ const container=byId('chip-draft-options');
+ if(container.childElementCount)return;
+ for(const [section,flavors] of Object.entries(chipDraftSuggestions)){
+   for(const flavor of flavors){
+     const productName=section+' '+flavor;
+     const btn=node('button',productName);
+     btn.type='button';btn.className='secondary';
+     btn.onclick=()=>{
+       if((storeProducts||[]).some(p=>normalizedProductName(p.name)===normalizedProductName(productName))){
+         byId('chip-draft-status').textContent='الصنف موجود بالفعل في منتجات المتجر؛ راجعه قبل إضافة نسخة مكررة.';
+         return;
+       }
+       byId('chip-draft-status').textContent='الاسم اتجهز. راجع الصنف وحدد سعره والمخزون قبل الحفظ.';
+       byId('add-product').click();
+       productForm.elements.namedItem('name').value=productName;
+       byId('product-section').value=section;
+       productForm.elements.namedItem('price').focus();
+     };
+     container.append(btn);
+   }
+ }
 }
 let storeProducts=null, productLimit=productPageSize;
 let productRevision='',productRequestSequence=0,productRequestsPending=0,productReadError='';
@@ -1722,8 +1793,9 @@ function stockLabel(product){
 }
 function renderProducts(append=false){
   renderProductSectionTabs();
+  renderChipDraftSuggestions();
   const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
-  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||productSectionFor(product)===selectedProductSection)&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
+  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||(selectedProductSection==='الشيبسي والتسالي'?isChipSection(productSectionFor(product)):productSectionFor(product)===selectedProductSection))&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
   const start=append?productLimit-productPageSize:0;
   const cards=items.slice(start,productLimit).map(product=>{
     const card=node('article'), actions=node('div');
