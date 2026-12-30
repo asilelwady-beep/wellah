@@ -11,9 +11,9 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-_IMPORT_KEY = 'baraka-sourced-chips-photos-20261230-v1'
+_IMPORT_KEY = 'baraka-sourced-chips-photos-20261230-v2'
 _TARGET_WORD = 'البركه'
-_KNOWN_SECTIONS = {'شيبسي', 'تايجر', 'شيتوس', 'بيك رولز', 'فشار', 'مقرمشات وسناكس'}
+_KNOWN_SECTIONS = {'شيبسي', 'تايجر', 'شيتوس', 'بيك رولز', 'فشار', 'مقرمشات وسناكس', 'ويندوز', 'دوريتوس', 'بيج شيبس'}
 
 
 def _name_key(value):
@@ -54,8 +54,12 @@ def seed_baraka_chips(db, root, now):
             name, image, source, section = (item.get(k) for k in ('name','image','source','section'))
             key = _name_key(name)
             if (not isinstance(name, str) or not 1 <= len(name) <= 160 or key in seen
-                or not isinstance(image, str) or not image.startswith('https://cdn.mafrservices.com/')
-                or not isinstance(source, str) or not source.startswith('https://www.carrefouregypt.com/')
+                or not isinstance(image, str) or not (
+                    image.startswith('https://cdn.mafrservices.com/') or
+                    image.startswith('https://www.americanafoods.com/wp-content/uploads/'))
+                or not isinstance(source, str) or not (
+                    source.startswith('https://www.carrefouregypt.com/') or
+                    source.startswith('https://www.americanafoods.com/product-category/snacks/'))
                 or section not in _KNOWN_SECTIONS):
                 raise ValueError('Invalid or repeated catalog product')
             checked.append((name,image,source,section,key))
@@ -81,6 +85,7 @@ def seed_baraka_chips(db, root, now):
 
         added = photos = duplicates = 0
         for name,image,source,section,key in checked:
+            credit = 'Americana Foods' if source.startswith('https://www.americanafoods.com/') else 'Carrefour Egypt'
             matches = existing.get(key, [])
             if len(matches) > 1:
                 duplicates += 1
@@ -92,8 +97,8 @@ def seed_baraka_chips(db, root, now):
                     duplicates += 1
                     continue
                 db.execute(
-                    "UPDATE products SET image=?,image_credit='Carrefour Egypt' WHERE id=? AND merchant_id=? AND deleted=0",
-                    (image,product['id'],shop['id'])
+                    "UPDATE products SET image=?,image_credit=? WHERE id=? AND merchant_id=? AND deleted=0",
+                    (image,credit,product['id'],shop['id'])
                 )
                 pid = product['id']
                 photos += 1
@@ -101,8 +106,8 @@ def seed_baraka_chips(db, root, now):
                 pid = db.execute("""INSERT INTO products(
                     name,category,store_section,price,stock,active,price_pending,
                     merchant_id,image,image_credit,catalog_preview
-                ) VALUES(?,?,?,0,0,0,1,?,?,'Carrefour Egypt',0)""",
-                (name,shop['category'],section,shop['id'],image)).lastrowid
+                ) VALUES(?,?,?,0,0,0,1,?,?,?,0)""",
+                (name,shop['category'],section,shop['id'],image,credit)).lastrowid
                 added += 1
                 existing[key] = [{'id':pid,'name':name,'image':image}]
             db.execute(
