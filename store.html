@@ -39,6 +39,9 @@ article, details, #login {
 #login { max-width: 27rem; margin: 2rem auto; padding: 1.35rem }
 #login h2 { font-size: 1.44rem; margin-bottom: .6rem }
 #login button { width: 100%; margin-top: .35rem }
+#login .login-terms-choice{display:flex;align-items:flex-start;gap:.65rem;cursor:pointer;margin:.8rem 0 .4rem;font-size:.91rem;line-height:1.55}
+#login .login-terms-choice input{width:22px;height:22px;min-height:22px;flex:none;margin:.14rem 0 0}
+#login .login-terms-note{font-size:.79rem;margin-bottom:.35rem}
 label { display: grid; gap: .35rem; margin-block: .65rem; font-weight: 650 }
 input, button { font: inherit; border: 1px solid var(--line); border-radius: 11px; min-height: 44px; padding: .52rem .68rem }
 input { width: 100%; color: var(--ink); background: #fffdfa }
@@ -224,8 +227,10 @@ li { margin: .25rem 0 }
 <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr"></label>
 <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
 <label id="password-option" hidden style="width:fit-content;cursor:pointer"><input id="password-visibility" type="checkbox" style="width:20px;height:20px;vertical-align:middle;margin:0 0 0 6px">إظهار كلمة المرور</label>
-<button>دخول</button>
-<button type="button" class="secondary" data-merchant-terms aria-haspopup="dialog" aria-controls="merchant-terms">الشروط والأحكام</button>
+<label class="login-terms-choice"><input id="login-terms-check" name="terms_accepted" type="checkbox" required autocomplete="off"><span>أنا مفوّض عن المتجر، وقرأت وأوافق على الشروط والأحكام.</span></label>
+<p class="muted login-terms-note">الموافقة مطلوبة عند تسجيل الدخول، ويتم حفظ تاريخها وإصدار الشروط.</p>
+<button type="submit">دخول</button>
+<button type="button" class="secondary" data-merchant-terms aria-haspopup="dialog" aria-controls="merchant-terms">قراءة الشروط والأحكام</button>
 </form>
 <main id="dashboard" hidden>
 <button id="profile-toggle" aria-controls="account-screen">
@@ -1819,7 +1824,7 @@ login.onsubmit=async event=>{
   try{
     const credentials=new FormData(login);
     await sessionRemoval;
-    const result=await request('login',{phone:credentials.get('username'),password:credentials.get('password'),expected_role:'merchant',cookie_session:true,remember_session:true});
+    const result=await request('login',{phone:credentials.get('username'),password:credentials.get('password'),expected_role:'merchant',cookie_session:true,remember_session:true,merchant_terms_accepted:credentials.get('terms_accepted')==='on',terms_version:termsVersion});
     login.reset();
     savedSession=result.remember_token||'';
     if(savedSession)await rememberSession(savedSession);
