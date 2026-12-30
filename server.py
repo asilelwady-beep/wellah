@@ -390,6 +390,14 @@ def init():
             version TEXT NOT NULL, accepted_at TEXT NOT NULL,
             PRIMARY KEY (user_id, version)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS merchant_terms_login_receipts (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+            version TEXT NOT NULL,
+            accepted_at TEXT NOT NULL
+        )""")
+        db.execute('CREATE INDEX IF NOT EXISTS merchant_terms_login_lookup ON merchant_terms_login_receipts(merchant_id,accepted_at)')
         init_features(db)
         init_wallet_controls(db)
         db.execute('CREATE TABLE IF NOT EXISTS staff_members (user_id INTEGER PRIMARY KEY REFERENCES users(id), permissions TEXT NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id))')
@@ -3701,6 +3709,15 @@ class Handler(BaseHTTPRequestHandler):
                         if u['role'] != expected_role:
                             label={'customer':'عميل','driver':'طيار','admin':'مسؤول','merchant':'متجر'}[expected_role]
                             return self.respond({'error':'هذا التطبيق يحتاج حساب '+label+'؛ الحساب الذي أدخلته من نوع مختلف'},403)
+                    if u['role']=='merchant':
+                        if data.get('merchant_terms_accepted') is not True or data.get('terms_version')!=MERCHANT_TERMS_VERSION:
+                            return self.respond({'error':'اقرأ شروط وأحكام المتجر وحدد مربع الموافقة قبل تسجيل الدخول'},403)
+                        merchant=merchant_shop(db,u['id'])
+                        if not merchant:
+                            return self.respond({'error':'حساب المتجر غير نشط'},403)
+                        record_app_terms(db,u['id'],MERCHANT_TERMS_VERSION)
+                        db.execute('INSERT INTO merchant_terms_login_receipts(user_id,merchant_id,version,accepted_at) VALUES (?,?,?,?)',
+                                   (u['id'],merchant['id'],MERCHANT_TERMS_VERSION,now()))
                     if u['role'] in ('customer', 'driver') and not accepted_app_terms(db, u['id']):
                         terms_version = submitted_app_terms_version(data)
                         if not terms_version:
