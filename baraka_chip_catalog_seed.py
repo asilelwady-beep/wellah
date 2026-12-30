@@ -1,0 +1,121 @@
+"""One-off, idempotent chip-photo catalog for the uniquely named Al Baraka grocery store.
+
+Only inserts unpublished, zero-stock, unpriced products or fills genuinely missing
+photos on exactly matching existing names. Never changes an existing selling
+price, inventory balance, visibility, or a merchant-supplied photograph.
+"""
+import json
+import logging
+import re
+import sqlite3
+import unicodedata
+from pathlib import Path
+
+_IMPORT_KEY = 'baraka-sourced-chips-photos-20261230-v1'
+_TARGET_WORD = 'البركه'
+_KNOWN_SECTIONS = {'شيبسي', 'تايجر', 'شيتوس', 'بيك رولز', 'فشار', 'مقرمشات وسناكس'}
+
+
+def _name_key(value):
+    value = unicodedata.normalize('NFKC', str(value or '')).casefold()
+    value = value.translate(str.maketrans({'أ':'ا','إ':'ا','آ':'ا','ى':'ي','ة':'ه','ـ':''}))
+    value = re.sub(r'[\u064b-\u065f\u0670]', '', value)
+    return ' '.join(re.sub(r'[^a-z0-9\u0621-\u064a]+', ' ', value).split())
+
+
+def seed_baraka_chips(db, root, now):
+    manifest_path = Path(root) / 'baraka-chips-catalog.json'
+    if not manifest_path.is_file():
+        return
+    if db.execute('SELECT 1 FROM catalog_imports WHERE key=?', (_IMPORT_KEY,)).fetchone():
+        return
+
+    shops = []
+    for row in db.execute("SELECT id,name,category FROM merchants WHERE deleted=0"):
+        name, category = _name_key(row['name']), _name_key(row['category'])
+        if _TARGET_WORD in name.split() and ('سوبر' in category or 'بقال' in category):
+            shops.append(row)
+    if len(shops) > 1:
+        shops = [shop for shop in shops if _name_key(shop['name']) == _TARGET_WORD]
+    if len(shops) != 1:
+        logging.warning('Baraka chips import skipped: expected one matching supermarket, found %s', len(shops))
+        return
+    shop = shops[0]
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        products = manifest['products']
+        if not isinstance(products, list) or not 1 <= len(products) <= 250:
+            raise ValueError('Invalid product catalog size')
+        checked, seen = [], set()
+        for item in products:
+            if not isinstance(item, dict):
+                raise ValueError('Invalid catalog row')
+            name, image, source, section = (item.get(k) for k in ('name','image','source','section'))
+            key = _name_key(name)
+            if (not isinstance(name, str) or not 1 <= len(name) <= 160 or key in seen
+                or not isinstance(image, str) or not image.startswith('https://cdn.mafrservices.com/')
+                or not isinstance(source, str) or not source.startswith('https://www.carrefouregypt.com/')
+                or section not in _KNOWN_SECTIONS):
+                raise ValueError('Invalid or repeated catalog product')
+            checked.append((name,image,source,section,key))
+            seen.add(key)
+    except (OSError, TypeError, KeyError, ValueError, json.JSONDecodeError):
+        logging.exception('Baraka chip photo catalog validation failed')
+        return
+
+    db.execute('SAVEPOINT seed_baraka_chips')
+    try:
+        db.execute("""CREATE TABLE IF NOT EXISTS baraka_chip_catalog_sources (
+            product_id INTEGER PRIMARY KEY REFERENCES products(id),
+            source_url TEXT NOT NULL,
+            image_url TEXT NOT NULL,
+            recorded_at TEXT NOT NULL
+        )""")
+        existing = {}
+        for product in db.execute(
+            'SELECT id,name,image FROM products WHERE merchant_id=? AND deleted=0',
+            (shop['id'],)
+        ):
+            existing.setdefault(_name_key(product['name']), []).append(product)
+
+        added = photos = duplicates = 0
+        for name,image,source,section,key in checked:
+            matches = existing.get(key, [])
+            if len(matches) > 1:
+                duplicates += 1
+                continue
+            if len(matches) == 1:
+                product = matches[0]
+                prior = product['image'] or ''
+                if prior and not prior.startswith('/product-illustration/'):
+                    duplicates += 1
+                    continue
+                db.execute(
+                    "UPDATE products SET image=?,image_credit='Carrefour Egypt' WHERE id=? AND merchant_id=? AND deleted=0",
+                    (image,product['id'],shop['id'])
+                )
+                pid = product['id']
+                photos += 1
+            else:
+                pid = db.execute("""INSERT INTO products(
+                    name,category,store_section,price,stock,active,price_pending,
+                    merchant_id,image,image_credit,catalog_preview
+                ) VALUES(?,?,?,0,0,0,1,?,?,'Carrefour Egypt',0)""",
+                (name,shop['category'],section,shop['id'],image)).lastrowid
+                added += 1
+                existing[key] = [{'id':pid,'name':name,'image':image}]
+            db.execute(
+                'INSERT OR REPLACE INTO baraka_chip_catalog_sources VALUES (?,?,?,?)',
+                (pid,source,image,now())
+            )
+        db.execute('INSERT INTO catalog_imports(key,imported_at) VALUES (?,?)', (_IMPORT_KEY,now()))
+        db.execute('RELEASE SAVEPOINT seed_baraka_chips')
+        logging.warning(
+            'Baraka chip catalog applied to shop %s (%s): added %s hidden drafts, added %s missing photos, skipped %s existing',
+            shop['name'],shop['id'],added,photos,duplicates
+        )
+    except (sqlite3.Error, ValueError, TypeError):
+        db.execute('ROLLBACK TO SAVEPOINT seed_baraka_chips')
+        db.execute('RELEASE SAVEPOINT seed_baraka_chips')
+        logging.exception('Baraka chip catalog transaction rolled back; application can continue')
