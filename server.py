@@ -31,7 +31,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from itertools import groupby
 import chat_notifications
-from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file
+from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file, section_text
 from contextlib import contextmanager, nullcontext
 from queue import LifoQueue, Empty
 from threading import BoundedSemaphore, Lock
@@ -423,6 +423,8 @@ def init():
             db.execute('ALTER TABLE products ADD COLUMN min_weight_grams INTEGER NOT NULL DEFAULT 0 CHECK(min_weight_grams BETWEEN 0 AND 100000000)')
         if 'sale_step_grams' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute('ALTER TABLE products ADD COLUMN sale_step_grams INTEGER CHECK(sale_step_grams BETWEEN 0 AND 100000)')
+        if 'store_section' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
+            db.execute("ALTER TABLE products ADD COLUMN store_section TEXT NOT NULL DEFAULT ''")
         if 'image_credit' not in {x['name'] for x in db.execute('PRAGMA table_info(products)')}:
             db.execute("ALTER TABLE products ADD COLUMN image_credit TEXT NOT NULL DEFAULT ''")
         if 'line_cents' not in {x['name'] for x in db.execute('PRAGMA table_info(order_items)')}:
@@ -2400,7 +2402,7 @@ def publish_banner_offers(handler, db, data):
 
 
 def preview_catalog(db, product_ids=None):
-    query="SELECT p.id,p.name,p.category,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
+    query="SELECT p.id,p.name,p.category,p.store_section,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
     params=()
     if product_ids is not None:
         if not product_ids:return []
@@ -3462,7 +3464,10 @@ class Handler(BaseHTTPRequestHandler):
         shop = select_shop()
         if not shop:
             raise ValueError('اختر محلًا نشطًا للاستيراد')
-        products = parse_catalog_file(data.get('filename'), data.get('file'))
+        sections_only = data.get('sections_only') is True
+        if sections_only and (user['role'] != 'admin' or user['staff_permissions'] is not None):
+            return self.respond({'error':'تحديث الأقسام للمسؤول الرئيسي فقط'},403)
+        products = parse_catalog_file(data.get('filename'), data.get('file'), sections_only=sections_only)
         if action == 'confirm':
             db.execute('BEGIN IMMEDIATE')
             current = select_shop()
@@ -3475,9 +3480,27 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('قسم المتجر غير متاح حاليًا')
 
         existing = {}
-        for row in db.execute('SELECT id,name,image FROM products WHERE merchant_id=? AND deleted=0',
+        for row in db.execute('SELECT id,name,image,store_section FROM products WHERE merchant_id=? AND deleted=0',
                               (shop['id'],)):
             existing.setdefault(cell_text(row['name']).casefold(), []).append(row)
+        if sections_only:
+            updates = []
+            for product in products:
+                matches = existing.get(product['name'].casefold(), [])
+                if len(matches) != 1:
+                    raise ValueError('لازم يكون اسم المنتج موجود مرة واحدة في المحل: ' + product['name'])
+                match = matches[0]
+                product['previous_section'] = match['store_section']
+                product['section_update'] = match['store_section'] != product['store_section']
+                if product['section_update']:
+                    updates.append((product['store_section'], match['id'], shop['id']))
+            if action == 'confirm':
+                db.executemany('UPDATE products SET store_section=? WHERE id=? AND merchant_id=? AND deleted=0', updates)
+                db.commit()
+            return self.respond({'shop':shop['name'], 'total':len(products), 'section_updates':len(updates),
+                                 'sections_only':True, 'new':0, 'published':0, 'hidden':0, 'photo_updates':0,
+                                 'skipped':len(products)-len(updates),
+                                 'sample':products[:20] if action=='preview' else []})
         photo_updates = []
         for product in products:
             matches = existing.get(product['name'].casefold(), [])
@@ -4394,8 +4417,9 @@ class Handler(BaseHTTPRequestHandler):
                     if not merchant or not (draft or merchant['active']): raise ValueError('حدد موقع المخزن مرة واحدة من قسم المحلات، أو اختر محلًا نشطًا من نفس القسم')
                     image=str(data.get('image',''))
                     if image and not valid_image(image,1_500_000): raise ValueError('صورة المنتج يجب أن تكون PNG أو JPEG أو WebP وحجمها صغير')
-                    db.execute("INSERT INTO products(name,category,price,stock,image,requires_prescription,merchant_id,active) VALUES (?,?,?,?,?,?,?,?)",
-                               (name,category,price,stock,image,int(bool(data.get('requires_prescription')) and category=='أدوية'),merchant_id,int(not draft)))
+                    section=section_text(data.get('store_section',''))
+                    db.execute("INSERT INTO products(name,category,price,stock,image,requires_prescription,merchant_id,active,store_section) VALUES (?,?,?,?,?,?,?,?,?)",
+                               (name,category,price,stock,image,int(bool(data.get('requires_prescription')) and category=='أدوية'),merchant_id,int(not draft),section))
                 elif path == '/api/product/delete':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     cur=db.execute('UPDATE products SET active=0,catalog_preview=0 WHERE id=?',(int(data['id']),))
@@ -4434,6 +4458,28 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError('استرجع قسم المنتج أولًا')
                         db.execute('UPDATE products SET deleted=0,active=0,catalog_preview=0 WHERE id=?',(product_id,))
                     return self.respond({'ok':True,'id':product_id})
+                elif path == '/api/product/appearance':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'تعديل الصور والأقسام للمسؤول الرئيسي فقط'},403)
+                    product_id=int(data.get('id') or 0)
+                    merchant_id=int(data.get('merchant_id') or 0)
+                    section=section_text(data.get('store_section',''))
+                    image=data.get('image')
+                    if 'image' in data and not valid_image(image,800_000):
+                        raise ValueError('اختر صورة PNG أو JPEG أو WebP صالحة')
+                    db.execute('BEGIN IMMEDIATE')
+                    old=db.execute('SELECT id FROM products WHERE id=? AND merchant_id=? AND deleted=0',
+                                   (product_id,merchant_id)).fetchone()
+                    if not old:
+                        raise ValueError('المنتج غير موجود في المحل المحدد')
+                    if 'image' in data:
+                        db.execute("UPDATE products SET store_section=?, image=?, image_credit='' WHERE id=? AND merchant_id=?",
+                                   (section,image,product_id,merchant_id))
+                    else:
+                        db.execute('UPDATE products SET store_section=? WHERE id=? AND merchant_id=?',
+                                   (section,product_id,merchant_id))
+                    db.commit()
+                    return self.respond({'ok':True,'id':product_id,'store_section':section})
                 elif path == '/api/product/update':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     old=db.execute('SELECT category,sale_step_grams FROM products WHERE id=? AND deleted=0',(int(data['id']),)).fetchone()
