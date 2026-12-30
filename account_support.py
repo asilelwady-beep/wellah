@@ -108,6 +108,45 @@ def send_code(email, code):
         raise ValueError('تعذر إرسال رمز التأكيد. حاول لاحقًا') from None
 
 
+
+def send_notice_email(recipient, subject, body):
+    """Send a plain-text transactional notice using the existing configured mail provider."""
+    if not mail_ready() or not isinstance(recipient, str):
+        return False
+    recipient=recipient.strip()
+    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', recipient) or len(recipient)>254:
+        return False
+    if os.environ.get('RESEND_API_KEY') and os.environ.get('WALLAHA_EMAIL_FROM'):
+        payload={'from':os.environ['WALLAHA_EMAIL_FROM'], 'to':[recipient],
+                 'subject':subject, 'text':body}
+        req=Request('https://api.resend.com/emails',data=json.dumps(payload).encode(),
+                    headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],
+                             'Content-Type':'application/json','User-Agent':'Wellah/1.0'})
+        try:
+            with urlopen(req,timeout=10) as response:
+                reply=json.load(response)
+            return isinstance(reply,dict) and bool(reply.get('id'))
+        except (OSError,ValueError):
+            return False
+    msg=EmailMessage()
+    msg['Subject']=subject
+    msg['From']=os.environ['WALLAHA_SMTP_FROM']
+    msg['To']=recipient
+    msg.set_content(body)
+    port=int(os.environ.get('WALLAHA_SMTP_PORT','587'))
+    try:
+        cls=smtplib.SMTP_SSL if port==465 else smtplib.SMTP
+        with cls(os.environ['WALLAHA_SMTP_HOST'],port,timeout=10) as smtp:
+            if port!=465:
+                smtp.starttls(context=ssl.create_default_context())
+            if os.environ.get('WALLAHA_SMTP_USER'):
+                smtp.login(os.environ['WALLAHA_SMTP_USER'],os.environ.get('WALLAHA_SMTP_PASSWORD',''))
+            smtp.send_message(msg)
+        return True
+    except (OSError,smtplib.SMTPException):
+        return False
+
+
 def local_egyptian_mobile(value):
     digits=str(value).translate(str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789'))
     compact=re.sub(r'[\s()-]', '', digits)
