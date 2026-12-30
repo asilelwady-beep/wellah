@@ -126,6 +126,12 @@ li { margin: .25rem 0 }
 .product-photo-field legend { padding: 0; margin-bottom: .45rem; font-weight: 700 }
 .product-photo-field .actions { justify-content: flex-start; margin-bottom: .55rem }
 #product-preview { display:block; width:96px; height:96px; object-fit:contain; border:1px solid var(--line); border-radius:12px; background:white; margin-bottom:.6rem }
+.product-section-tabs{display:flex;gap:.45rem;overflow-x:auto;overflow-y:hidden;padding:.2rem 0 .7rem;margin:0 0 .35rem;scrollbar-width:thin;overscroll-behavior-inline:contain}
+.product-section-tabs button{flex:0 0 auto;min-height:39px;padding:.35rem .8rem;border-radius:100px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:.84rem;white-space:nowrap}
+.product-section-tabs button:hover{background:var(--orange-light);color:var(--orange-dark)}
+.product-section-tabs button[aria-pressed="true"]{background:var(--orange);border-color:var(--orange);color:#fff}
+.product-section-tabs button[aria-pressed="true"]:hover{background:var(--orange-dark);color:#fff}
+.product-section-tabs .section-count{margin-inline-start:.3rem;font-size:.76rem;opacity:.85;font-variant-numeric:tabular-nums}
 #products { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem }
 .product-card { display: flex; flex-direction: column; margin: 0; padding: .55rem; min-width: 0; box-shadow: 0 4px 16px #7140220b }
 .product-media { display: grid; position: relative; place-items: center; min-height: 0; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 11px; background: #fff1e8 }
@@ -296,10 +302,12 @@ li { margin: .25rem 0 }
 <section id="products-screen" hidden>
 <section class="panel" aria-labelledby="products-title">
 <div class="actions section-heading"><h2 id="products-title">المنتجات</h2><button id="add-product" disabled type="button">إضافة منتج</button><button id="import-products" hidden type="button">إضافة من ملف</button></div>
+<nav id="product-section-tabs" class="product-section-tabs" aria-label="اختصارات أقسام المنتجات" hidden></nav>
 <label class="search-label">بحث في المنتجات<input id="product-search" type="search" placeholder="اكتب اسم المنتج"></label>
 <form id="product-form" hidden>
 <div class="product-fields">
 <label>اسم المنتج<input name="name" required maxlength="160"></label>
+<label>القسم داخل المتجر<input id="product-section" name="store_section" list="product-section-options" maxlength="80" placeholder="مثلاً الجبن والألبان"><datalist id="product-section-options"></datalist></label>
 <label>طريقة البيع<select name="sale-mode" id="product-sale-mode">
 <option value="piece">بالقطعة أو العبوة</option>
 <option value="weight">بالوزن</option>
@@ -800,6 +808,7 @@ async function loadProfile(){
   if(sessionVersion!==version||revision!==profileRevision||signingOut)return;
   if(data.terms_accepted||(!merchantAccepted&&byId('terms-consent').hidden))setMerchantTerms(data.terms_accepted===true);
   setShopPhoto(data.image);
+  merchantCategory=data.category||'';
   byId('shop-info').textContent=[data.category,data.area,data.address,data.username].filter(Boolean).join(' · ');
 }
 async function resizePhoto(file,side){
@@ -1026,7 +1035,7 @@ const legacySaleMode=saleMode.querySelector('[value="legacy"]');
 const weightMinimum=productForm.elements.namedItem('weight-minimum');
 const stripCount=productForm.elements.namedItem('strips');
 const boxPrice=productForm.elements.namedItem('price');
-let pharmacyMode=false;
+let pharmacyMode=false,merchantCategory='';
 function configurePharmacy(enabled){
   pharmacyMode=enabled;
   const weight=saleMode.querySelector('[value="weight"]'), strips=saleMode.querySelector('[value="strips"]');
@@ -1165,6 +1174,7 @@ function clearSession(){
   orderViewSnapshots.clear();orderViewLoads.clear();
   showHistory('delivered');
   configurePharmacy(false);
+  merchantCategory='';selectedProductSection='الكل';
   byId('add-product').disabled=byId('import-products').hidden=true;
   productRevision='';storeProducts=null;productLimit=productPageSize;renderOfferOptions();
   byId('product-status').textContent='';resetProductForm();productSearch.value='';renderProducts();
@@ -1527,6 +1537,76 @@ async function mutate(button,path,data){
   finally{button.disabled=false}
 }
 const productPageSize=48, moreProducts=byId('more-products');
+const productSectionTabs=byId('product-section-tabs');
+const productSectionOrder=['البقالة','الجبن والألبان','الصابون والمنظفات','المشروبات','الشيبسي والتسالي','الحلويات والبسكويت','العطارة والتوابل','المعلبات','المجمدات','اللحوم والدواجن','الأسماك','الخضار','الفاكهة','المخبوزات','العناية الشخصية','الأدوات المنزلية','الأدوية','منتجات أخرى'];
+const productSectionAliases={
+ 'سوبر ماركت':'البقالة','البقاله':'البقالة','بقالة':'البقالة',
+ 'الجبن':'الجبن والألبان','جبن':'الجبن والألبان','ألبان':'الجبن والألبان','الالبان':'الجبن والألبان',
+ 'الصابون':'الصابون والمنظفات','منظفات':'الصابون والمنظفات','المنظفات':'الصابون والمنظفات',
+ 'عطارة':'العطارة والتوابل','العطارة':'العطارة والتوابل','بهارات':'العطارة والتوابل',
+ 'مشروبات':'المشروبات','تسالي':'الشيبسي والتسالي','حلويات':'الحلويات والبسكويت',
+ 'معلبات':'المعلبات','مجمدات':'المجمدات','فاكهة':'الفاكهة','خضار':'الخضار',
+ 'مخبوزات':'المخبوزات','عناية شخصية':'العناية الشخصية','ادوات منزلية':'الأدوات المنزلية',
+ 'ادوية':'الأدوية','أدوية':'الأدوية'
+};
+const inferredProductSectionRules=[
+ ['الصابون والمنظفات',/(?:مسحوق|منظف|كلور|اريال|برسيل|تايد|فيري|داوني|ديتول|صابون|سائل اطباق|ملمع|معطر جو|معطر ملابس|مطهر|مناديل|اسفنجه تنظيف|سلك مواعين)/],
+ ['العناية الشخصية',/(?:شامبو|بلسم|كريم شعر|مزيل عرق|معجون اسنان|فرشاه اسنان|حفاضات|بامبرز|غسول وجه|صن بلوك|لوشن)/],
+ ['الجبن والألبان',/(?:جبن|جبنه|لبن|حليب|زبادي|رايب|قشطه|زبده|كريمه طبخ|مثلثات|دومتي|عبور لاند)/],
+ ['الخضار',/(?:طماطم|خيار|باذنجان|بطاطس|بطاطا|بصل|ثوم|جزر|كوسه|ملوخيه|بسله|فلفل رومي|فلفل الوان|كرنب|قرنبيط|خس|جرجير|بقدونس|كزبره خضراء|سبانخ)/],
+ ['الفاكهة',/(?:تفاح|موز|برتقال|يوسفي|مانجو|فراوله|رمان|جوافه|بلح|تمر|عنب|بطيخ|شمام|خوخ|كمثري|اناناس|كيوي)/],
+ ['المشروبات',/(?:بيبسي|كوكاكولا|كوكا كولا|سفن اب|سبرايت|ميرندا|فانتا|عصير|مشروب|مياه معدنيه|مياه شرب|شويبس|نسكافيه|قهوه)/],
+ ['الشيبسي والتسالي',/(?:شيبسي|شيبس|مقرمش|تايجر|دوريتوس|شيتوس|فشار|تسالي|سناكس|برينجلز|لب سوري)/],
+ ['الحلويات والبسكويت',/(?:بسكوت|بسكويت|ويفر|كيك|شوكولاته|بونبون|حلوي|حلاوه|مربي|عسل|كرواسون)/],
+ ['المجمدات',/(?:مجمد|فروزن|ناجتس|برجر|استربس|ستربس|بطاطس نصف مقليه|ايس كريم)/],
+ ['اللحوم والدواجن',/(?:لحمه|لحوم|دجاج|فراخ|بانيه|كفته|سجق|لانشون|بسطرمه|سوسيس)/],
+ ['الأسماك',/(?:سمك|جمبري|تونه طازجه|سردين طازج|كاليماري)/],
+ ['المخبوزات',/(?:عيش|خبز|توست|فينو|بقسماط|باتيه|معجنات)/],
+ ['العطارة والتوابل',/(?:بهارات|كمون|كركم|قرفه|فلفل اسود|زنجبيل|قرنفل|يانسون|نعناع ناشف|حبه البركه)/],
+ ['المعلبات',/(?:تونه|سردين معلب|ذره معلبه|فاصوليا معلبه|معلبات)/],
+ ['الأدوات المنزلية',/(?:اكياس قمامه|اكياس فريزر|ورق فويل|ورق زبده|اكواب بلاستيك|اطباق بلاستيك|ادوات منزليه)/]
+];
+function cleanProductSectionName(value){return String(value||'').trim().replace(/\s+/g,' ')}
+function normalizedProductName(value){
+ return String(value||'').normalize('NFKC').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLocaleLowerCase('ar-EG');
+}
+function productSectionFor(product){
+ const defined=cleanProductSectionName(product.store_section);
+ if(defined)return productSectionAliases[defined]||defined;
+ if(pharmacyMode)return 'الأدوية';
+ const name=normalizedProductName(product.name);
+ for(const [section,pattern] of inferredProductSectionRules)if(pattern.test(name))return section;
+ const kind=normalizedProductName(merchantCategory);
+ if(kind.includes('منظفات'))return 'الصابون والمنظفات';
+ if(kind.includes('فاكه'))return 'الفاكهة';
+ if(kind.includes('خضار'))return 'الخضار';
+ if(kind.includes('صيدلي')||kind.includes('ادويه'))return 'الأدوية';
+ if(kind.includes('مخبز'))return 'المخبوزات';
+ if(kind.includes('عطاره'))return 'العطارة والتوابل';
+ if(kind.includes('لحوم'))return 'اللحوم والدواجن';
+ return kind.includes('سوبر')||kind.includes('بقال')?'البقالة':'منتجات أخرى';
+}
+let selectedProductSection='الكل';
+function renderProductSectionTabs(){
+ if(!storeProducts){productSectionTabs.hidden=true;productSectionTabs.replaceChildren();return;}
+ const counts=new Map();
+ for(const product of storeProducts){const section=productSectionFor(product);counts.set(section,(counts.get(section)||0)+1);}
+ if(selectedProductSection!=='الكل'&&!counts.has(selectedProductSection))selectedProductSection='الكل';
+ const names=['الكل',...productSectionOrder.filter(section=>counts.has(section)),...[...counts.keys()].filter(section=>!productSectionOrder.includes(section)).sort((a,b)=>a.localeCompare(b,'ar'))];
+ const scrolled=productSectionTabs.scrollLeft;
+ productSectionTabs.replaceChildren(...names.map(section=>{
+   const btn=node('button');
+   btn.type='button';btn.setAttribute('aria-pressed',String(section===selectedProductSection));
+   btn.append(document.createTextNode(section));
+   const count=node('span',number.format(section==='الكل'?storeProducts.length:counts.get(section)));
+   count.className='section-count';btn.append(count);
+   btn.onclick=()=>{if(selectedProductSection===section)return;selectedProductSection=section;productLimit=productPageSize;renderProducts();};
+   return btn;
+ }));
+ productSectionTabs.hidden=false;productSectionTabs.scrollLeft=scrolled;
+ const choices=new Set([...productSectionOrder,...counts.keys()]);
+ byId('product-section-options').replaceChildren(...[...choices].filter(section=>section!=='منتجات أخرى').map(section=>new Option(section)));
+}
 let storeProducts=null, productLimit=productPageSize;
 let productRevision='',productRequestSequence=0,productRequestsPending=0,productReadError='';
 async function loadProducts(conditional=false){
@@ -1592,8 +1672,9 @@ function stockLabel(product){
   return stock;
 }
 function renderProducts(append=false){
+  renderProductSectionTabs();
   const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
-  const items=(storeProducts||[]).filter(product=>!query||product.name.toLocaleLowerCase('ar-EG').includes(query));
+  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||productSectionFor(product)===selectedProductSection)&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
   const start=append?productLimit-productPageSize:0;
   const cards=items.slice(start,productLimit).map(product=>{
     const card=node('article'), actions=node('div');
@@ -1642,6 +1723,7 @@ function renderProducts(append=false){
       previewProductImage(product.image);
       productForm.hidden=false;
       for(const field of ['name','price','stock'])productForm.elements.namedItem(field).value=product[field];
+      byId('product-section').value=cleanProductSectionName(product.store_section)||productSectionFor(product);
       legacySaleMode.hidden=!(product.sold_by_weight&&product.sale_step_grams==null);
       saleMode.value=legacySaleMode.hidden?(product.sale_step_grams>0?'weight':'piece'):'legacy';
       if(pharmacyMode){
@@ -1671,12 +1753,12 @@ function renderProducts(append=false){
   });
   if(!append)products.replaceChildren();
   products.append(...cards);
-  if(storeProducts&&!query&&!items.length){
+  if(storeProducts&&!query&&selectedProductSection==='الكل'&&!items.length){
     const empty=node('p','مفيش منتجات في المتجر حالياً.');
     empty.className='empty';
     products.append(empty);
   }
-  byId('no-product-matches').hidden=!storeProducts||!query||items.length>0;
+  byId('no-product-matches').hidden=!storeProducts||(!query&&selectedProductSection==='الكل')||items.length>0;
   moreProducts.hidden=items.length<=productLimit;
 }
 productSearch.addEventListener('input',()=>{productLimit=productPageSize;renderProducts()});
@@ -1699,6 +1781,7 @@ byId('import-products').onclick=()=>openCatalogFileImport({
 byId('add-product').onclick=()=>{
   resetProductForm();
   productForm.hidden=false;
+  byId('product-section').value=selectedProductSection==='الكل'?'':selectedProductSection;
   byId('cancel-edit').hidden=false;
   productForm.elements.namedItem('name').focus();
 };
@@ -1707,7 +1790,8 @@ productForm.onsubmit=event=>{
   if(saveProduct.disabled)return;
   const fields=new FormData(productForm);
   const data={action:editingProduct===null?'add':'edit',id:editingProduct,
-              name:fields.get('name'),price:fields.get('price'),stock:fields.get('stock')};
+              name:fields.get('name'),price:fields.get('price'),stock:fields.get('stock'),
+              store_section:fields.get('store_section')};
   if(!saleMode.disabled&&saleMode.value!=='legacy'){
     data.min_weight_grams=saleMode.value==='weight'?Number(weightMinimum.value):0;
     data.sale_step_grams=saleMode.value==='weight'?1:0;
