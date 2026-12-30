@@ -3474,22 +3474,36 @@ class Handler(BaseHTTPRequestHandler):
         if not db.execute('SELECT 1 FROM categories WHERE name=? AND active=1 AND deleted=0', (category,)).fetchone():
             raise ValueError('قسم المتجر غير متاح حاليًا')
 
-        existing = {cell_text(row['name']).casefold() for row in db.execute(
-            'SELECT name FROM products WHERE merchant_id=? AND deleted=0', (shop['id'],))}
+        existing = {}
+        for row in db.execute('SELECT id,name,image FROM products WHERE merchant_id=? AND deleted=0',
+                              (shop['id'],)):
+            existing.setdefault(cell_text(row['name']).casefold(), []).append(row)
+        photo_updates = []
         for product in products:
-            product['duplicate'] = product['name'].casefold() in existing
+            matches = existing.get(product['name'].casefold(), [])
+            product['duplicate'] = bool(matches)
             product['active'] = product['stock'] >= (product['sale_step_grams'] / 1000 or 1)
+            # A repeated import can repair a missing image, without changing existing
+            # product prices, stock, activity, or images supplied by the merchant.
+            if len(matches) == 1 and product.get('image'):
+                match = matches[0]
+                if not match['image'] or match['image'] == f"/product-illustration/{match['id']}.svg":
+                    product['photo_update'] = True
+                    photo_updates.append((product['image'], 'Carrefour Egypt', match['id'], shop['id']))
 
         new = [product for product in products if not product['duplicate']]
         published = sum(product['active'] for product in new)
         if action == 'confirm':
-            db.executemany('''INSERT INTO products(name,category,price,stock,active,merchant_id,sale_step_grams)
-                VALUES(?,?,?,?,?,?,?)''', [(p['name'], category, p['price'], p['stock'], int(p['active']),
-                                           shop['id'], p['sale_step_grams']) for p in new])
+            db.executemany('''INSERT INTO products(name,category,price,stock,active,merchant_id,sale_step_grams,image,image_credit)
+                VALUES(?,?,?,?,?,?,?,?,?)''', [(p['name'], category, p['price'], p['stock'], int(p['active']),
+                                           shop['id'], p['sale_step_grams'], p.get('image', ''),
+                                           'Carrefour Egypt' if p.get('image') else '') for p in new])
+            db.executemany('UPDATE products SET image=?,image_credit=? WHERE id=? AND merchant_id=? AND deleted=0', photo_updates)
             db.commit()
         return self.respond({'shop': shop['name'], 'total': len(products), 'new': len(new),
                              'published': published, 'hidden': len(new) - published,
-                             'skipped': len(products) - len(new),
+                             'photo_updates': len(photo_updates),
+                             'skipped': len(products) - len(new) - len(photo_updates),
                              'sample': products[:20] if action == 'preview' else []})
 
     def replace_store_product_drafts(self, db, data):
