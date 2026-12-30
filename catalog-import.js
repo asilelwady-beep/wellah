@@ -17,13 +17,13 @@ window.openCatalogFileImport = function ({request, merchants = [], merchantId, a
       </label>
       <p class="muted">Excel أو PDF فيه جدول بنص قابل للتحديد، حتى ٥ ميجابايت. في Excel حط المنتجات في أول ورقة.</p>
       <details><summary>الأعمدة المطلوبة</summary>
-        <p>اكتب «اسم المنتج» و«السعر». ممكن تضيف «المخزون» و«وحدة البيع» (قطعة أو كيلو) و«زيادة الوزن بالجرام».</p>
+        <p>اكتب «اسم المنتج» و«السعر». ممكن تضيف «المخزون» و«وحدة البيع» (قطعة أو كيلو) و«زيادة الوزن بالجرام» و«رابط الصورة» (رابط صورة مباشر من مصدر الكتالوج المدعوم).</p>
         <p>لو الوحدة كيلو، اكتب سعر الكيلو والمخزون بالكيلو. لو سيبت زيادة الوزن فاضية، العميل يقدر يكتب الوزن بالجرام. المنتجات من غير مخزون كافي تُحفظ مخفية.</p>
       </details>
       <button type="submit" data-preview>معاينة الملف</button>
       <div data-status role="status" aria-live="polite"></div>
       <div data-table></div>
-      <button type="button" data-confirm hidden>إضافة المنتجات</button>
+      <button type="button" data-confirm hidden>تأكيد الإضافة والتحديث</button>
     </form>`;
   const form = dialog.querySelector('form');
   const shop = form.elements.shop;
@@ -67,7 +67,7 @@ window.openCatalogFileImport = function ({request, merchants = [], merchantId, a
     const number = new Intl.NumberFormat('ar-EG');
     const table = document.createElement('table');
     const headings = table.createTHead().insertRow();
-    for (const label of ['المنتج', 'السعر', 'المخزون', 'الحالة']) {
+    for (const label of ['الصورة', 'المنتج', 'السعر', 'المخزون', 'الحالة']) {
       const cell = document.createElement('th');
       cell.scope = 'col';
       cell.textContent = label;
@@ -76,10 +76,24 @@ window.openCatalogFileImport = function ({request, merchants = [], merchantId, a
     const body = table.createTBody();
     for (const product of result.sample) {
       const row = body.insertRow();
+      const photoCell = row.insertCell();
+      if (product.image) {
+        const photo = document.createElement('img');
+        photo.alt = product.name;
+        photo.width = 48;
+        photo.height = 48;
+        photo.style.objectFit = 'contain';
+        photo.referrerPolicy = 'no-referrer';
+        photo.src = product.image;
+        photo.addEventListener('error', () => { photoCell.textContent = 'الصورة غير متاحة'; }, {once: true});
+        photoCell.append(photo);
+      } else {
+        photoCell.textContent = '—';
+      }
       const weighted = product.sale_step_grams > 0;
       const values = [product.name, number.format(product.price) + (weighted ? ' ج / كجم' : ' ج / قطعة'),
         number.format(product.stock) + (weighted ? ' كجم' : ' قطعة'),
-        product.duplicate ? 'موجود بالفعل' : product.active ? 'هيظهر للعميل' : 'هيتحفظ مخفي'];
+        product.photo_update ? 'تحديث الصورة فقط' : product.duplicate ? 'موجود بالفعل' : product.active ? 'هيظهر للعميل' : 'هيتحفظ مخفي'];
       for (const value of values) row.insertCell().textContent = value;
     }
     tableBox.replaceChildren(table);
@@ -88,11 +102,11 @@ window.openCatalogFileImport = function ({request, merchants = [], merchantId, a
       more.textContent = 'المعاينة بتعرض أول ' + number.format(result.sample.length) + ' منتج. الإضافة تشمل الدفعة كلها.';
       tableBox.append(more);
     }
-    confirm.hidden = result.new === 0;
+    confirm.hidden = result.new === 0 && !result.photo_updates;
   }
 
   function summary(result) {
-    return `${result.shop} · ${result.published} ظاهر للعميل · ${result.hidden} مخفي · ${result.skipped} موجود بالفعل`;
+    return `${result.shop} · ${result.published} ظاهر للعميل · ${result.hidden} مخفي · ${result.photo_updates || 0} تحديث صورة · ${result.skipped} موجود بالفعل`;
   }
 
   form.onsubmit = async event => {
@@ -138,7 +152,7 @@ window.openCatalogFileImport = function ({request, merchants = [], merchantId, a
       clearPreview();
       form.reset();
       if (merchantId != null) shop.value = String(merchantId);
-      status.textContent = 'تمت إضافة ' + result.new + ' منتج · ' + summary(result);
+      status.textContent = 'تمت إضافة ' + result.new + ' منتج وتحديث ' + (result.photo_updates || 0) + ' صورة · ' + summary(result);
       Promise.resolve().then(afterImport).catch(() => {});
     } catch (error) {
       status.textContent = error.message;

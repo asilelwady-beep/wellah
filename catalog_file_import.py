@@ -19,6 +19,7 @@ HEADERS = {
     'stock': {'المخزون', 'الكمية', 'stock', 'quantity'},
     'unit': {'وحدة البيع', 'الوحدة', 'unit'},
     'step': {'زيادة الوزن بالجرام', 'weight_step_g', 'sale_step_grams'},
+    'image': {'رابط الصورة', 'صورة المنتج', 'الصورة', 'image_url', 'image url', 'image', 'photo_url'},
 }
 DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬', '01234567890123456789.,')
 
@@ -49,6 +50,15 @@ def decimal_value(value, label, maximum, places):
     return number
 
 
+# Allow only direct product photographs from the supported catalog image CDN.
+# No request is made to user-supplied URLs on the server.
+PRODUCT_PHOTO_URL = re.compile(
+    r'https://cdn[.]mafrservices[.]com/(?:sys-master-root/h[0-9a-f]+/h[0-9a-f]+/[0-9]+/[0-9]+_main'
+    r'|pim-content/EGY/media/product/([0-9]+)/[0-9]+/\1_main)[.](?:jpg|jpeg|png)'
+    r'(?:[?]im=Resize=\(300,300\))?'
+)
+
+
 def parse_product(row, columns):
     def value(key):
         index = columns.get(key, len(row))
@@ -74,7 +84,13 @@ def parse_product(row, columns):
     if price <= 0:
         raise ValueError('السعر لازم يكون أكبر من صفر')
     stock = decimal_value(value('stock') or '0', 'اكتب المخزون بعدد قطع صحيح أو بالكيلو بدقة جرام', 9_999_999, 3 if weighted else 0)
-    return {'name': name, 'price': float(price), 'stock': float(stock), 'sale_step_grams': step}
+    product = {'name': name, 'price': float(price), 'stock': float(stock), 'sale_step_grams': step}
+    image = value('image')
+    if image:
+        if len(image) > 1024 or not PRODUCT_PHOTO_URL.fullmatch(image):
+            raise ValueError('رابط الصورة غير مدعوم؛ استخدم رابط صورة منتج مباشر من مصدر الكتالوج المدعوم')
+        product['image'] = image
+    return product
 
 
 def products_from_tables(tables):
