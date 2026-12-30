@@ -1,0 +1,216 @@
+{
+  "purpose": "Add chips and snacks as hidden, unpriced drafts to the unique Al Baraka supermarket; keep existing products unchanged",
+  "source_file": "منتجات_البركة_مصنفة.csv",
+  "products": [
+    {
+      "name": "أبو عوف بريتزلز بالشطة والليمون - 55 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/he2/hd3/49654274129950/613588_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/abu-auf-pretzels-chili-lemon-60g/p/613588",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "أبو عوف بريتزلز بطعم الجبنة - 250 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hbd/h6b/64598675947550/635550_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/abu-auf-pretzels-cheese-200g/p/635550",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "أبو عوف بريتزلز بطعم الملح البحري - 250 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2e/h72/64598678143006/635553_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/abu-auf-pretzels-sea-salt-200g/p/635553",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "بطاطس شيبسي رو كرنكل بطعم طماطم بيستو - 75 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/665774/1765881003/665774_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/raw-crinkle-tomato-pesto75g/p/665774",
+      "section": "شيبسي"
+    },
+    {
+      "name": "تايجر اكسلانس رقائق بطاطس بالفلفل الحلو - 58 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h3f/h42/62908098052126/629888_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/tiger-excellence-sweet-chili-58g/p/629888",
+      "section": "تايجر"
+    },
+    {
+      "name": "تايجر اكسلانس رقائق بطاطس بالكزبرة والليمون - 58 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hc4/h38/62908166537246/629889_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/tiger-excellence-lime-coriander-58g/p/629889",
+      "section": "تايجر"
+    },
+    {
+      "name": "حاج عرفة بروتين رينجز سناكس بطعم الجبنة - 60 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h79/h09/61743448096798/626687_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/hajarafa-protein-rings-cheese-60g/p/626687",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "حاج عرفة بروتين رينجز سناكس بطعم الفلفل الحلو - 60 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h33/h63/61743447506974/626689_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/hajarafa-protein-rings-sw-chili60g/p/626689",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "حاج عرفة بروتين رينجز سناكس بطعم الكريمة الحامضة - 60 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h63/h5c/61743447703582/626688_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/hajarafa-prot-rings-sour-cream60g/p/626688",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "حلقات الشوفان لينو بطعم الطماطم - 30 جرام",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/671611/1770205200/671611_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/lino-tomato-snacks30g/p/671611",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "رقائق بطاطس تايجر  مقلية بنكهة أضلاع اللحم المتبلة برايم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/681943/1782304800/681943_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/tiger-kettlecoked-prime-glazed-ribs/p/681943",
+      "section": "تايجر"
+    },
+    {
+      "name": "شرائح خبز الشوفان المحمصة لينو بطعم البصل والكريمة الحامضة - 30 جرام",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/671609/1770205200/671609_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/lino-snacks-bites-onion-cream30g/p/671609",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "لينو حلقات الشوفان بالروبيان - 60 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hec/h44/27008285278238/537587_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/lino-oat-snacks-shrimps-60g/p/537587",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "أبو عوف بافس خضار بالشمندر والأعشاب - 40 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/685300/1785746400/685300_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/abu-auf-snacks-beetroot-herbs-40g/p/685300",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "أبو عوف سناكس بروتين بالبصل والكريمة المتبلة - 60 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h99/h0e/49654272589854/613572_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/abu-auf-puffs-onion-s-cream-60g/p/613572",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "باف كورن شيكا بطعم الفلفل الأحمر الحار - 60 جرام",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/649099/1740042004/649099_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/chicka-puffcorn-red-hot-pepper-60g/p/649099",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "باف كورن شيكا بطعم الليمون - 60 جرام",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/649100/1740042004/649100_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/chicka-puffcorn-twisted-lemon-60g/p/649100",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "بروتين بافس لينو سناكس مع الطماطم - 30 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/669683/1772016600/669683_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/corn-puffs/lino-snacks-protein-puffs-tomato30g/p/669683",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "كيك أرز هالو بحبة البركة - 15 قطعة",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/680877/1781181605/680877_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/crisps/halo-rice-cake-black-seed-15-pieces/p/680877",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "أبو عوف فشار بالكراميل والقرفة - 100 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha9/h2e/47164602810398/603723_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/pop-corn/abu-auf-popcorn-caramel-cinnam100g/p/603723",
+      "section": "فشار"
+    },
+    {
+      "name": "حاج عرفة فشار بالكراميل والشوكولاتة - 100 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5b/h45/61851774812190/626685_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/pop-corn/hajarafa-popcorn-choco-caramel-100g/p/626685",
+      "section": "فشار"
+    },
+    {
+      "name": "حاج عرفة فشار بطعم الكراميل المملح - 100 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5c/h7e/61743449931806/626684_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/pop-corn/hajarafa-popcorn-salted-caramel100g/p/626684",
+      "section": "فشار"
+    },
+    {
+      "name": "فشار أبو عوف بنكهة كاندي كرانش - 80 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/681258/1781692200/681258_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/pop-corn/abu-auf-popcorn-fruts80g/p/681258",
+      "section": "فشار"
+    },
+    {
+      "name": "دوبيلا مقرمشات الأرز - طعم الجبنة المتبلة - 35 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/he4/h61/44310894149662/598344_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/puffs/dobella-rice-cracker-s-cheese-35g/p/598344",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "دوبيلا مقرمشات الأرز - طعم ملح الهيمالايا - 35 جرام",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h1c/h08/44310895165470/598342_main.jpg?im=Resize=(300,300)",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/puffs/dobella-rice-cracker-himal-salt35g/p/598342",
+      "section": "مقرمشات وسناكس"
+    },
+    {
+      "name": "شيبسي بطاطس ملح - 105 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h94/h5f/63869225271326/633424_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/chipsy-potato-salt-105g/p/633424",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس شطة وليمون - 105 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h1f/h66/63869223698462/633423_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/chips/chipsy-potato-chili-lemon-105g/p/633423",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس جبنة - 105 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h1f/hb8/63869227892766/633427_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/chipsy-potato-cheese-105g/p/633427",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس طماطم - 105 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h03/hc2/63869226024990/633425_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/chips/chipsy-potato-tomato-105g/p/633425",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس فلفل حلو - 140 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/638121/1724760604/638121_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/chips/chipsy-sweet-chili-140g/p/638121",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس كباب - 105 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hba/hd3/63869226582046/633428_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/chips/chipsy-potato-kebab-105g/p/633428",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس فراخ بالأعشاب - 42 جم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hb4/h57/64533579595806/626924_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/chips/chipsy-chicken-42g/p/626924",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيبسي بطاطس جبنة وبصل - 140 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/638119/1724760604/638119_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/chips/chipsy-cheese-onion-140g/p/638119",
+      "section": "شيبسي"
+    },
+    {
+      "name": "شيتوس بافس جبنة - 75 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/673928/1773216600/673928_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/corn-puffs/cheetos-puffs-cheese-143g/p/562324",
+      "section": "شيتوس"
+    },
+    {
+      "name": "بيك رولز كاتشب - 45 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/638341/1725271205/638341_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/baked-nachos/bake-rolz-ketchup-45g/p/638341",
+      "section": "بيك رولز"
+    }
+  ]
+}
