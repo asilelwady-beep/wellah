@@ -2803,7 +2803,7 @@ class Handler(BaseHTTPRequestHandler):
                 known = parse_qs(urlparse(self.path).query).get('revision', [''])[0]
                 if revision == known:
                     return response({'revision':revision,'unchanged':True})
-                items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,
+                items=rows(db, """SELECT p.id,p.name,p.price,p.stock,p.active,p.image,p.merchant_id,p.category,p.store_section,
                     p.requires_prescription,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.strips_per_box,p.offer_pack,
                     c.active AND NOT c.deleted AS category_active
                     FROM products p LEFT JOIN categories c ON c.name=p.category
@@ -3912,16 +3912,17 @@ class Handler(BaseHTTPRequestHandler):
                                     WHERE i.product_id=? AND o.status NOT IN ('delivered','cancelled','returning','returned')
                                     AND COALESCE(i.stock_quantity,i.quantity)>0 LIMIT 1""",(existing['id'],)).fetchone()):
                                 raise ValueError('في طلبات جارية للمنتج. كمّلها قبل تغيير وحدة البيع')
+                        section=section_text(data.get('store_section',existing['store_section'] if existing else ''))
                         image=data.get('image')
                         if 'image' in data and (not valid_image(image,800_000) or not image.startswith('data:image/jpeg;base64,')):
                             raise ValueError('اختر صورة صالحة للمنتج')
                         if existing:
                             db.execute("""UPDATE products SET name=?,price=?,stock=?,price_pending=0,
-                                image=COALESCE(?,image),sale_step_grams=?,min_weight_grams=?,strips_per_box=? WHERE id=?""",
-                                (name,str(price),str(stock),image,step,minimum,strips,existing['id']))
+                                image=COALESCE(?,image),sale_step_grams=?,min_weight_grams=?,strips_per_box=?,store_section=? WHERE id=?""",
+                                (name,str(price),str(stock),image,step,minimum,strips,section,existing['id']))
                         else:
-                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams,min_weight_grams,strips_per_box)
-                                VALUES (?,?,?,?,1,?,?,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step,minimum,strips))
+                            db.execute("""INSERT INTO products(name,category,price,stock,active,merchant_id,image,sale_step_grams,min_weight_grams,strips_per_box,store_section)
+                                VALUES (?,?,?,?,1,?,?,?,?,?,?)""",(name,shop['category'],str(price),str(stock),shop['id'],image or '',step,minimum,strips,section))
                     elif action in ('hide','publish','archive'):
                         product=db.execute('SELECT id,price,price_pending FROM products WHERE merchant_id=? AND id=? AND deleted=0',
                                            (shop['id'],int(data['id']))).fetchone()
