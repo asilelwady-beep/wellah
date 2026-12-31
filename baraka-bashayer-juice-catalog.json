@@ -1,0 +1,97 @@
+{
+  "description": "Carrefour Egypt sourced, name and photo matched Bashayer drink packs for Al Baraka supermarket; each new entry unpublished, price=0 and stock=0.",
+  "manufacturer": "Sakr Group",
+  "source_website": "https://sakrgroup.net/brands/bashayer/",
+  "products": [
+    {
+      "name": "عصير بشاير مانجو - 200 مل",
+      "flavor": "مانجو",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383050",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf6/h95/14539457953822/383050_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/kids-juice/bashayer-mango-juice-200m/p/383050"
+    },
+    {
+      "name": "عصير بشاير جوافة - 200 مل",
+      "flavor": "جوافة",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383051",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h23/h47/14539458183198/383051_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-guava-juice-200m/p/383051"
+    },
+    {
+      "name": "عصير بشاير تفاح - 200 مل",
+      "flavor": "تفاح",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383052",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2e/h36/14539458674718/383052_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-apple-juice-200m/p/383052"
+    },
+    {
+      "name": "عصير بشاير أناناس - 200 مل",
+      "flavor": "أناناس",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383053",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h56/ha7/14539457429534/383053_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/concentrate-fruit-juice/bashayer-pineapple-juice-200m/p/383053"
+    },
+    {
+      "name": "عصير بشاير برتقال - 200 مل",
+      "flavor": "برتقال",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383054",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h84/ha3/14539457560606/383054_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-orange-juice-200m/p/383054"
+    },
+    {
+      "name": "عصير بشاير كوكتيل - 200 مل",
+      "flavor": "كوكتيل",
+      "size_ml": 200,
+      "section": "العصائر",
+      "product_id": "383055",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hfd/h57/15085183008798/383055_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/concentrate-fruit-juice/bashayer-cocktail-juice-200m/p/383055"
+    },
+    {
+      "name": "عصير بشاير مانجو - 1 لتر",
+      "flavor": "مانجو",
+      "size_ml": 1000,
+      "section": "العصائر",
+      "product_id": "468650",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h8c/h2f/14539466997790/468650_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-mango-juice-1l/p/468650"
+    },
+    {
+      "name": "عصير بشاير جوافة - 1 لتر",
+      "flavor": "جوافة",
+      "size_ml": 1000,
+      "section": "العصائر",
+      "product_id": "468651",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h71/h3d/14539466571806/468651_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-guava-juice-1l/p/468651"
+    },
+    {
+      "name": "عصير بشاير برتقال - 1 لتر",
+      "flavor": "برتقال",
+      "size_ml": 1000,
+      "section": "العصائر",
+      "product_id": "468653",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h6e/he1/13802376560670/468653_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/concentrate-fruit-juice/bashayer-orange-juice-1l/p/468653"
+    },
+    {
+      "name": "عصير بشاير كوكتيل - 1 لتر",
+      "flavor": "كوكتيل",
+      "size_ml": 1000,
+      "section": "العصائر",
+      "product_id": "468654",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h40/hb1/14539465293854/468654_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/concentrate-fruit-juice/bashayer-cocktail-juice-1l/p/468654"
+    }
+  ]
+}
