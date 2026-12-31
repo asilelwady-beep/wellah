@@ -1,5 +1,5 @@
 {
-  "title": "Al Baraka: Friday & Gersey sourced ice cream packaging photo catalog",
+  "title": "Al Baraka: Friday, Gersey and Kimo Cono ice cream, sourced packaging photos",
   "rules": "New products MUST be unpublished, price_pending=1, price=0 and stock=0. Do not alter existing product prices, quantities or customer visibility. No guessed pack sizes. Product image must depict exact brand/product.",
   "origin": "Friday retail product photos Alkhan Mart; Gersey manufacturer product photos Ice Food Egypt",
   "products": [
@@ -122,6 +122,54 @@
       "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Gersey-Chocolate.png",
       "source": "https://icefoodeg.com/product/استيك-جيرسي-شيكولاته-gersey-chocolate/",
       "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "كيمو كونو آيس كريم فانيليا - 105 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://img.ananinja.com/media/bra-public-files/services-admin/files/4f632ace-daec-4d2b-8b4c-bf3ab0a2bd1b",
+      "source": "https://ananinja.com/sa/en/product/nestle-kimo-cono-ice-cream-vanilla-105-ml-19376517",
+      "image_credit": "Ninja"
+    },
+    {
+      "name": "كيمو كونو آيس كريم شوكولاتة وفانيليا - 105 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/684ef14e25afc69618fa286d.jpg",
+      "source": "https://www.talabat.com/ar/egypt/talabat-mart/product/كيمو-كونو-فانيليا-وشوكولاتة-ايس-كريم-105-مل/s/900305",
+      "image_credit": "Talabat"
+    },
+    {
+      "name": "كيمو كونو آيس كريم سوبر شوكولاتة - 105 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/684ef14e25afc69618fa286a.jpg",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/nestle-kimo-cono-super-chocolate-ice-cream-105ml/s/917231",
+      "image_credit": "Talabat"
+    },
+    {
+      "name": "كيمو كونو آيس كريم شوكولاتة بالبندق - 105 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/67d2d0779b137dbd86c93e70.jfif",
+      "source": "https://www.talabat.com/ar/egypt/talabat-mart/product/آيس-كريم-كيمو-كونو-بنكهة-الشوكولاتة-والبندق-105-مل/s/930270",
+      "image_credit": "Talabat"
+    },
+    {
+      "name": "كيمو كونو آيس كريم بسكويت مكرمل وقرفة - 105 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://metro-website-images.s3.eu-west-1.amazonaws.com/products/DE01128.jpg",
+      "source": "https://www.metro-markets.com/ar/product/Kimo-Cono-Bisc%26Cinnamon-105Ml/44344",
+      "image_credit": "Metro Markets"
+    },
+    {
+      "name": "كيمو كونو آيس كريم سانداي - 100 مل",
+      "brand": "كيمو كونو",
+      "store_section": "الآيس كريم",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hb5/h1a/33915886075934/581612_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/cones/kimcon-sundastra-sauce12-100ml/p/581612",
+      "image_credit": "Carrefour Egypt"
     }
   ]
 }
