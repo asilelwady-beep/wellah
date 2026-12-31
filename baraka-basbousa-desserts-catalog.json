@@ -1,0 +1,126 @@
+{
+  "title": "Al Baraka verified basbousa and dessert mixes",
+  "import_key": "baraka-basbousa-desserts-20261231-v1",
+  "rules": "Al Baraka supermarket only; hidden price-pending and zero-stock drafts; never overwrite existing prices, stock, publication or valid images. Source-pack images require merchant review of usage rights before publishing.",
+  "products": [
+    {
+      "name": "دريم خليط بسبوسة - 400 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://cstore-egy.com/media/catalog/product/cache/3cd832d008bbaa82d4cd47fd54a6136a/_/4/_400__4.jpg",
+      "source": "https://cstore-egy.com/maadi_store_ar/dream-basbousa-400g.html",
+      "credit": "C Store Egypt"
+    },
+    {
+      "name": "حلو الشام بسبوسة بجوز الهند - 380 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3731/f132874154982528972300-1.png",
+      "source": "https://www.osmanmarket.com/p/3731",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "حلو الشام بسبوسة بالقشطة - 400 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://ik.imagekit.io/tijarahub/images/detailed/38/TijaraHub__1__tupf-0p.jpg",
+      "source": "https://tijarahub.com/ar/food-and-beverage/food-items/cooking-and-baking-ingredients/baking-mixes/basbosa-with-cream-400-gm-wholesale-holw-elsham/",
+      "credit": "TijaraHub"
+    },
+    {
+      "name": "حلو الشام بسبوسة بالبندق - 440 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h8c/hb2/10065818845214/48396_main.jpg_480Wx480H",
+      "source": "https://supermarket.kanbkam.com/eg/ar/holw-elsham-basbousa-with-hazelnut-440gm-CE48396",
+      "credit": "KanBkam Carrefour archive"
+    },
+    {
+      "name": "5 مينتس بسبوسة بالمكسرات - 400 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2f/he7/32699412643870/424141_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/ready-mixes/5minutes-basbusa-with-nuts-370gm/p/424141",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "5 مينتس بسبوسة بالقشطة - 425 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/681363e5b27e8ed3a1a05ce4.jpg",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/5-minutes-basbousa-with-cream-425g/s/916939",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "حبوبة بسبوسة بجوز الهند - 380 جم",
+      "section": "خلطات البسبوسة",
+      "image": "https://mcprod.spinneys-egypt.com/media/catalog/product/cache/74c1057f7991b4edb2bc7bdaa94de933/7/1/71hteadl_ql._ac_uf894_1000_ql80_.jpg",
+      "source": "https://spinneys-egypt.com/en/haboba-basbousa-coconut-380g",
+      "credit": "Spinneys Egypt"
+    },
+    {
+      "name": "دوبيلا دقيق سميد البسبوسة - 1 كجم",
+      "section": "سميد ومستلزمات البسبوسة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/896/f132824779628874234006-1.png",
+      "source": "https://www.osmanmarket.com/p/896",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "سنبلة الفرات سميد البسبوسة - 1 كجم",
+      "section": "سميد ومستلزمات البسبوسة",
+      "image": "https://elforatfood.com/_next/image?q=100&url=https%3A%2F%2Fcms.elforatfood.com%2Fassets%2Ff5415c6e-e6f1-4a4a-ae37-78fec89d33ec%3Ffit%3Doutside%26width%3D600%26height%3D600%26quality%3D100%26format%3Dwebp&w=1920",
+      "source": "https://elforatfood.com/ar/categories/flour-products/semolina-basbousa",
+      "credit": "Sonbolat Elforat official"
+    },
+    {
+      "name": "دريم خليط أم علي - 200 جم",
+      "section": "أم علي والمهلبية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/674/f132829275640583235316-1.png",
+      "source": "https://www.osmanmarket.com/p/674",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "حلو الشام أم علي - 140 جم",
+      "section": "أم علي والمهلبية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/7587/f132986544374018732112-1.png",
+      "source": "https://www.osmanmarket.com/p/7587",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "حلو الشام مهلبية بالحليب - 80 جم",
+      "section": "أم علي والمهلبية",
+      "image": "https://market.hypermousa.com/25609-large_default/hlw-alsham-mhlbyh-hlyb-80-gram.jpg",
+      "source": "https://market.hypermousa.com/en/%D9%85%D8%B3%D8%AA%D9%84%D8%B2%D9%85%D8%A7%D8%AA-%D8%A7%D9%84%D8%AD%D9%84%D9%88%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%85%D8%B9%D8%A8%D8%A7%D9%87/3591-hlw-alsham-mhlbyh-hlyb-80-gram.html",
+      "credit": "Hyper Mousa"
+    },
+    {
+      "name": "حلو الشام مهلبية بالمشمش - 80 جم",
+      "section": "أم علي والمهلبية",
+      "image": "https://halalo.co.uk/images/detailed/69/url_uploaded_file_177240255469a4b77b6f923.webp",
+      "source": "https://halalo.co.uk/halal-butcheries/desserts-and-oriental-sweets/holw-el-sham-mehalabia-apricot-mix/",
+      "credit": "Halalo"
+    },
+    {
+      "name": "5 مينتس خليط بلح الشام - 200 جم",
+      "section": "خلطات الحلويات الشرقية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h30/h7a/32699411562526/424146_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/ready-mixes/5minutes-balah-elsham-200g/p/424146",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رافيز خليط بلح الشام - 400 جم",
+      "section": "خلطات الحلويات الشرقية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hcc/hc0/48236959039518/607143_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/ready-mixes/raphy-s-balah-el-sham-400g/p/607143",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دريم خليط فادج كيك - 500 جم",
+      "section": "خلطات الكيك",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h58/he5/14596047077406/543414_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ready-mixes/dreem-fudge-cake-mix-500g/p/543414",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "السنبلة عجينة كنافة - 450 جم",
+      "section": "الكنافة والجلاش",
+      "image": "https://metro-website-images.s3.eu-west-1.amazonaws.com/products/DB00567.jpg",
+      "source": "https://www.metro-markets.com/ar/product/Sunbulah-Konafah-Dough---450g/10563",
+      "credit": "Metro Markets"
+    }
+  ]
+}
