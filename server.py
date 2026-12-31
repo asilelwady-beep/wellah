@@ -5458,6 +5458,7 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError('لم يكتمل عرض السعر من المندوب')
                             db.execute("UPDATE orders SET quote_accepted=1,status='assigned' WHERE id=?",(oid,))
                             log(db,oid,'وافق العميل على سعر المنتجات؛ يستطيع المندوب الشراء الآن')
+                            db.commit()
                             return self.respond({'ok':True,'status':'assigned'})
                         db.execute("UPDATE orders SET quote_accepted=1,status=? WHERE id=?",('payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'وافق العميل على السعر')
