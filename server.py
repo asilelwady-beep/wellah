@@ -3251,7 +3251,7 @@ class Handler(BaseHTTPRequestHandler):
                     'merchants': customer_merchants(db),
                     'store_groups': [] if temporary_market.enabled(db) else store_groups(db, public=True),
                     'temporary_market_mode': temporary_market.enabled(db),
-                    'products': customer_products(db),
+                    'products': temporary_market.catalogue(db) if temporary_market.enabled(db) else customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 AND key NOT GLOB "ride_*" ORDER BY rowid'),
                 })
         if path in APP_PAGES:
