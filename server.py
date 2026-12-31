@@ -31,6 +31,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from itertools import groupby
 import chat_notifications
+import temporary_market
 from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file, section_text
 from contextlib import contextmanager, nullcontext
 from queue import LifoQueue, Empty
@@ -416,6 +417,8 @@ def init():
             db.execute("UPDATE settings SET value='' WHERE key='per_km_rate'")
         seed_parcel_rate(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES ('quote_secret',?)",(secrets.token_hex(32),))
+        # Reversible; no merchant or product is deleted or repriced in storage.
+        db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES ('temporary_market_mode','1')")
         for commission_key in ('products','delivery','custom',*RIDE_RATE_KEYS.values()):
             db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",('commission_'+commission_key,'0'))
         for ride_key in RIDE_RATE_KEYS.values():
@@ -542,6 +545,11 @@ def init():
         if 'quote_accepted' not in {x['name'] for x in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN quote_accepted INTEGER DEFAULT 0')
             db.execute("UPDATE orders SET quote_accepted=1 WHERE kind='products' OR status NOT IN ('awaiting_quote','payment_review')")
+        order_columns={x['name'] for x in db.execute('PRAGMA table_info(orders)')}
+        if 'temporary_market' not in order_columns:
+            db.execute('ALTER TABLE orders ADD COLUMN temporary_market INTEGER NOT NULL DEFAULT 0')
+        if 'products_quote' not in order_columns:
+            db.execute('ALTER TABLE orders ADD COLUMN products_quote REAL')
         for table,column,definition in [('products','requires_prescription','INTEGER DEFAULT 0'),('orders','client_request_id','TEXT'),('orders','prescription',"TEXT DEFAULT ''"),('orders','prescription_only','INTEGER NOT NULL DEFAULT 0'),('orders','pharmacy_reply','TEXT'),('orders','medicine_review','INTEGER DEFAULT 0'),('orders','cash_collected','INTEGER DEFAULT 0'),('orders','cash_settled','INTEGER DEFAULT 0')]:
             if column not in {x['name'] for x in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
@@ -1581,7 +1589,7 @@ def assign(db, oid):
     query = """SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
         EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
-            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+            AND x.status IN ('offered','assigned','quote_pending','ready','picked_up','on_way','returning'))
         AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
         AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND unixepoch(s.started_at)+3600*(s.duration_hours+s.extra_hours)>? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
     params = (oid,int(time.time()),oid,oid,int(time.time()),int(time.time()),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
@@ -1973,6 +1981,8 @@ def refresh_packed_stock(previous_key, updates):
 
 def customer_catalog_state(db, known_revision='', *, packed=False):
     revision=db.execute('SELECT revision FROM admin_catalog_revision WHERE id=1').fetchone()['revision']
+    if temporary_market.enabled(db):
+        revision=str(revision)+'-temporary-market-v1'
     result={'customer_catalog_revision':revision,'customer_catalog_unchanged':revision==known_revision,'customer_live_revision':db.execute('SELECT version FROM customer_live_state WHERE id=1').fetchone()['version']}
     if revision==known_revision:return result
     global _customer_catalog_cache, _packed_products_cache
@@ -2072,6 +2082,8 @@ def save_store_discount(db, shop, data):
 
 
 def customer_products(db, ids=None):
+    if temporary_market.enabled(db):
+        return []
     query = """SELECT p.* FROM products p JOIN merchants m ON m.id=p.merchant_id
         JOIN categories c ON c.name=p.category
         WHERE p.deleted=0 AND p.active=1 AND p.stock>0 AND m.active=1 AND c.active=1"""
@@ -2081,6 +2093,8 @@ def customer_products(db, ids=None):
 
 
 def customer_merchants(db):
+    if temporary_market.enabled(db):
+        return []
     shops = rows(db, '''SELECT m.*, EXISTS (
         SELECT 1 FROM merchant_accounts a JOIN users u ON u.id=a.user_id
         WHERE a.merchant_id=m.id AND u.role='merchant' AND NOT u.disabled
@@ -2100,6 +2114,11 @@ def customer_merchants(db):
 
 
 def load_customer_catalog(db):
+    if temporary_market.enabled(db):
+        products=temporary_market.catalogue(db)
+        return dict(products=[],draft_catalog=products,draft_catalog_ids=[p['id'] for p in products],
+                    categories=temporary_market.public_categories(db),merchants=[],store_groups=[],
+                    temporary_market_mode=True)
     products=customer_products(db)
     draft=apply_customer_product_prices(db,preview_catalog(db))
     ids={p['id'] for p in products}
@@ -2448,6 +2467,8 @@ def publish_banner_offers(handler, db, data):
 
 
 def preview_catalog(db, product_ids=None):
+    if temporary_market.enabled(db):
+        return temporary_market.catalogue(db, product_ids)
     query="SELECT p.id,p.name,p.category,p.store_section,p.price,p.price_pending,p.price_basis_weight_kg,p.sale_step_grams,p.min_weight_grams,p.stock,p.active,p.merchant_id,p.catalog_preview,p.requires_prescription,CASE WHEN p.image<>'' THEN p.image ELSE '/product-illustration/' || p.id || '.svg' END AS image FROM products p JOIN categories c ON c.name=p.category WHERE p.deleted=0 AND p.catalog_preview=1 AND c.active=1 ORDER BY CASE WHEN p.price_pending=0 AND p.price>0 THEN 0 ELSE 1 END,CASE WHEN p.image<>'' AND (p.name LIKE '%لانشون%فراخ%بالوزن' OR p.name LIKE '%لانشون%دجاج%بالوزن') THEN 0 WHEN p.image<>'' AND (p.name LIKE '%لانشون%بالوزن' OR p.name LIKE '%سلامي%بالوزن') THEN 1 WHEN p.name IN ('ثوم بلدي طازج','ثوم صيني طازج') THEN 2 ELSE 3 END,(p.image LIKE '/product-photo-%') DESC,c.sort_order,p.category,p.id"
     params=()
     if product_ids is not None:
@@ -2820,6 +2841,8 @@ class Handler(BaseHTTPRequestHandler):
             user=self.user(db)
             if not user: return response({'error':'سجّل الدخول أولًا'},401)
             if user['role']!='merchant': return response({'error':'خاص بحساب المتجر'},403)
+            if temporary_market.enabled(db):
+                return response({'error':'تطبيق المتجر متوقف مؤقتًا لحين التعاقد مع المحلات؛ بياناته محفوظة.'},503)
             shop=merchant_shop(db,user['id'])
             if not shop: return response({'error':'حساب المتجر غير نشط'},403)
             if path.endswith('/order-alerts'):
@@ -3224,9 +3247,10 @@ class Handler(BaseHTTPRequestHandler):
                     'draft_catalog': apply_customer_product_prices(db,preview_catalog(db)),
                     'areas': AREAS,
                     'area_fees': {x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')},
-                    'categories': rows(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
+                    'categories': temporary_market.public_categories(db) if temporary_market.enabled(db) else rows(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name'),
                     'merchants': customer_merchants(db),
-                    'store_groups': store_groups(db, public=True),
+                    'store_groups': [] if temporary_market.enabled(db) else store_groups(db, public=True),
+                    'temporary_market_mode': temporary_market.enabled(db),
                     'products': customer_products(db),
                     'services': rows(db, 'SELECT * FROM services WHERE active=1 AND key NOT GLOB "ride_*" ORDER BY rowid'),
                 })
@@ -3451,7 +3475,13 @@ class Handler(BaseHTTPRequestHandler):
                         o.pop('driver_earning_cents',None);o.pop('driver_earning_paid',None)
             profile=db.execute('SELECT id,name,phone,photo,area,vehicle_type,available,break_until,lat,lon,location_at,gps_accuracy,identity_blocked_shift FROM drivers WHERE user_id=?',(user['id'],)).fetchone() if user['role']=='driver' else None
             wallets={str(d['id']):driver_wallet(db,d['id']) for d in db.execute('SELECT id FROM drivers')} if user['role']=='admin' and unlocked(self,db) else {}
-            view={**feature_state(db,user),"draft_catalog":apply_customer_product_prices(db,preview_catalog(db)) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name") if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else customer_merchants(db) if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else customer_products(db) if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
+            view={**feature_state(db,user),"draft_catalog":apply_customer_product_prices(db,preview_catalog(db)) if user['role']=='customer' and not compact_customer else [],"driver_profile":dict(profile) if profile else None,"wallet_unlocked":unlocked(self,db) if user['role']=='admin' else False,"driver_wallet":redact_wallet(driver_wallet(db,profile['id'])) if profile else None,"driver_wallets":wallets,"user":dict(user),"areas": AREAS,"area_fees":{x['area']:x['fee'] for x in db.execute('SELECT * FROM area_fees')} if user['role']!='driver' else {}, "categories": [] if user['role']=='admin' or compact_customer else (temporary_market.public_categories(db) if temporary_market.enabled(db) else rows(db,"SELECT * FROM categories WHERE active=1 ORDER BY sort_order,name")) if user['role']=='customer' else [], "merchants":[] if user['role']=='admin' or compact_customer else customer_merchants(db) if user['role']=='customer' else [], "products": [] if user['role']=='admin' or compact_customer else customer_products(db) if user['role']=='customer' else [], "services":rows(db,"SELECT * FROM services ORDER BY rowid") if user['role']!='driver' else [], "drivers": rows(db, "SELECT d.*,u.username,u.disabled,u.email FROM drivers d JOIN users u ON u.id=d.user_id ORDER BY d.id") if user['role']=='admin' else [], "orders": orders, "daily_stats": admin_daily_stats(db) if user["role"]=="admin" else None, "settings": {x["key"]: x["value"] for x in db.execute("SELECT * FROM settings WHERE key<>'quote_secret'")} if user['role']!='driver' else {}, "privacy_policy_url": (db.execute("SELECT value FROM settings WHERE key='privacy_policy_url'").fetchone() or [''])[0]}
+            if user['role']=='customer':
+                view['temporary_market_mode']=temporary_market.enabled(db)
+                if not compact_customer and view['temporary_market_mode']:
+                    view['draft_catalog']=temporary_market.catalogue(db)
+                    view['products']=[]
+                    view['store_groups']=[]
             if profile:
                 view['driver_announcements']=rows(db, """SELECT a.id,a.body,a.created_at,i.read_at
                     FROM driver_announcement_inbox i JOIN driver_announcements a ON a.id=i.announcement_id
@@ -3699,6 +3729,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             with self.request_db(path) as db:
                 actor=self.user(db)
+                if path.startswith('/api/store/') and temporary_market.enabled(db):
+                    return self.respond({'error':'تطبيق المتجر متوقف مؤقتًا لحين التعاقد مع المحلات؛ بياناته محفوظة.'},503)
                 if actor and actor['staff_permissions'] is not None:
                     readable=path=='/api/admin/activity' and staff_access(actor,'admin-activity') or path=='/api/admin/chat/archive' and (staff_access(actor,'admin-orders') or staff_access(actor,'admin-driver-list'))
                     if not readable and path not in ('/api/logout','/api/change-password','/api/login','/api/admin/login'):
@@ -4264,7 +4296,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not valid_image(selfie,1_500_000): raise ValueError('التقط صورة وجه حديثة بالكاميرا')
                         db.execute('UPDATE driver_shifts SET second_selfie=?,second_photo_at=? WHERE id=?',(selfie,now(),active['id']))
                         return self.respond({'ok':True})
-                    if db.execute("SELECT 1 FROM orders WHERE driver_id=? AND status IN ('assigned','ready','picked_up','on_way','returning')",(did,)).fetchone(): raise ValueError('أكمل الطلب الجاري قبل إنهاء الشيفت')
+                    if db.execute("SELECT 1 FROM orders WHERE driver_id=? AND status IN ('assigned','quote_pending','ready','picked_up','on_way','returning')",(did,)).fetchone(): raise ValueError('أكمل الطلب الجاري قبل إنهاء الشيفت')
                     db.execute('UPDATE driver_shifts SET ended_at=? WHERE driver_id=? AND ended_at IS NULL',(now(),did))
                     db.execute('UPDATE drivers SET available=0,break_until=0 WHERE id=?',(did,))
                     for offer in db.execute("SELECT id FROM orders WHERE driver_id=? AND status='offered'",(did,)).fetchall():
