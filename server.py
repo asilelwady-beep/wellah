@@ -807,6 +807,8 @@ def init():
         clone_baraka_to_baqala(db, now)
         if 'pilot_pricing' not in {c['name'] for c in db.execute('PRAGMA table_info(orders)')}:
             db.execute('ALTER TABLE orders ADD COLUMN pilot_pricing INTEGER NOT NULL DEFAULT 0')
+        if 'pilot_base_total' not in {c['name'] for c in db.execute('PRAGMA table_info(orders)')}:
+            db.execute('ALTER TABLE orders ADD COLUMN pilot_base_total REAL')
         from courier_pilot import activate_courier_supermarket
         activate_courier_supermarket(db, now)
         purchase_key = 'owner-catalog-purchase-enable-20261013-v1'
@@ -1585,7 +1587,7 @@ def assign(db, oid):
     query = """SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
         EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
-            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+            AND (x.status IN ('offered','assigned','ready','picked_up','on_way','returning') OR (x.status='quote_pending' AND x.pilot_pricing=1)))
         AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
         AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND unixepoch(s.started_at)+3600*(s.duration_hours+s.extra_hours)>? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
     params = (oid,int(time.time()),oid,oid,int(time.time()),int(time.time()),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
@@ -1656,7 +1658,7 @@ def refresh_offers(db):
             return
         if not db.execute('''SELECT 1 FROM drivers d WHERE d.available=1 AND d.break_until<=?
                 AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.driver_id=d.id
-                    AND o.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+                    AND (o.status IN ('offered','assigned','ready','picked_up','on_way','returning') OR (o.status='quote_pending' AND o.pilot_pricing=1)))
                 LIMIT 1''',(clock,)).fetchone():
             return
     if not db.in_transaction:
@@ -5255,6 +5257,8 @@ class Handler(BaseHTTPRequestHandler):
                         chat_notifications.order_update(db,oid,'request')
                     elif status=='new' and merchant and not shop_anywhere and not shops:
                         chat_notifications.order_update(db,oid,'order')
+                    if pilot_mode and kind=='products':
+                        db.execute('UPDATE orders SET pilot_base_total=total WHERE id=?',(oid,))
                     if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
                     db.commit()
@@ -5395,7 +5399,7 @@ class Handler(BaseHTTPRequestHandler):
                         if (not purchase.is_finite() or purchase<=0 or purchase>100000
                             or purchase!=purchase.quantize(Decimal('0.01'))):
                             raise ValueError('اكتب سعر مشتريات أكبر من صفر وبحد أقصى منزلتين عشريتين')
-                        final_total=(purchase+Decimal(str(o['total']))).quantize(Decimal('0.01'))
+                        final_total=(purchase+Decimal(str(o['pilot_base_total'] if o['pilot_base_total'] is not None else o['total']))).quantize(Decimal('0.01'))
                         db.execute("""UPDATE orders SET total=?,status='quote_pending',quote_accepted=0,
                             commission_locked=0,commission_cents=0,driver_earning_cents=0
                             WHERE id=?""",(float(final_total),oid))
@@ -5466,13 +5470,18 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET status='assigned',offer_until=NULL WHERE id=?",(oid,))
                         log(db,oid,'قبل المندوب الطلب ويتجه للمحل')
                     elif (action=='decline_offer' and o['status']=='offered') or (
-                        action=='withdraw_order' and o['status'] in ('assigned','ready')
+                        action=='withdraw_order' and (o['status'] in ('assigned','ready') or (o['pilot_pricing'] and o['status']=='quote_pending'))
                     ):
                         db.execute('INSERT OR IGNORE INTO order_declines VALUES (?,?)',(oid,o['driver_id']))
                         db.execute('INSERT INTO order_offer_timeouts(order_id,driver_id,retry_after) VALUES (?,?,?) ON CONFLICT(order_id,driver_id) DO UPDATE SET retry_after=excluded.retry_after',(oid,o['driver_id'],int(time.time())+30))
                         if action=='withdraw_order':
                             watch_cancelled_trip(db,o,'driver_withdrawal')
-                            db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?",(oid,))
+                            if o['pilot_pricing'] and not o['quote_accepted']:
+                                db.execute("""UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL,
+                                    total=COALESCE(pilot_base_total,delivery_fee),quote_accepted=0,
+                                    commission_locked=0,commission_cents=0,driver_earning_cents=0 WHERE id=?""",(oid,))
+                            else:
+                                db.execute("UPDATE orders SET driver_id=NULL,status='awaiting_driver',offer_until=NULL WHERE id=?",(oid,))
                         log(db,oid,'اعتذر المندوب عن الطلب')
                         assign(db,oid)
                     elif action in ('returning','delivery_failed') and o['status'] in ('picked_up','on_way') and (
