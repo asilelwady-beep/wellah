@@ -1,0 +1,41 @@
+name: Temporary market safety checks
+on:
+  push:
+    branches:
+      - feature/temporary-market-driver-quotation-20261231
+  pull_request:
+    paths:
+      - server.py
+      - temporary_market.py
+      - index.html
+      - tests/test_temporary_market.py
+      - .github/workflows/temporary-market-checks.yml
+jobs:
+  syntax-and-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python syntax
+        run: python -m py_compile server.py temporary_market.py
+      - name: Temporary catalogue isolation tests
+        run: python -m unittest discover -s tests -p test_temporary_market.py -v
+      - name: JavaScript syntax in customer and driver screens
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const vm = require('vm');
+          const html = fs.readFileSync('index.html','utf8');
+          const scripts = [...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/g)]
+            .map(m => m[1]).filter(s => s.trim());
+          for (const [index, script] of scripts.entries()) {
+            new vm.Script(script, {filename: 'index.html:inline-script-'+index});
+          }
+          if (!scripts.length) throw new Error('No inline scripts found');
+          console.log('Validated '+scripts.length+' inline scripts');
+          NODE
