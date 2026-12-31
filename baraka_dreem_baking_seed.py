@@ -6,15 +6,22 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-dreem-baking-20261231-v1'
+IMPORT_KEY = 'baraka-dreem-baking-20261231-v2'
 SECTIONS = {'البيكنج بودر والفانيليا','مستلزمات الحلويات','الكريم شانتيه',
             'الجيلي والكريم كراميل','خلطات الكيك','بودر الآيس كريم'}
 IMAGE_PREFIXES = ('https://www.osmanmarket.com/us/136/pidwebp600/',
                   'https://mcprod.spinneys-egypt.com/media/catalog/product/',
-                  'https://cdn.mafrservices.com/sys-master-root/')
+                  'https://cdn.mafrservices.com/sys-master-root/',
+                  'https://cdnprod.mafretailproxy.com/sys-master-root/',
+                  'https://talabat.dhmedia.io/image/',
+                  'https://images.deliveryhero.io/image/',
+                  'https://egifood.com/wp-content/uploads/')
 SOURCE_PREFIXES = ('https://www.osmanmarket.com/p/',
                    'https://spinneys-egypt.com/ar/product/',
-                   'https://www.carrefouregypt.com/mafegy/')
+                   'https://www.carrefouregypt.com/mafegy/',
+                   'https://www.talabat.com/ar/egypt/',
+                   'https://www.talabat.com/egypt/',
+                   'https://egifood.com/shop/')
 
 def _name_key(value):
     value = unicodedata.normalize('NFKC', str(value or '')).casefold()
@@ -46,7 +53,7 @@ def seed_baraka_dreem_baking(db, root, now):
         if manifest.get('import_key') != IMPORT_KEY:
             raise ValueError('Mismatched catalog version')
         entries = manifest['products']
-        if not isinstance(entries, list) or not 1 <= len(entries) <= 75:
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 100:
             raise ValueError('Bad product count')
         verified = []
         names = set()

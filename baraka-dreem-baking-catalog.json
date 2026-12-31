@@ -1,7 +1,7 @@
 {
-  "title": "Al Baraka Dreem baking powder vanilla and desserts catalogue",
-  "import_key": "baraka-dreem-baking-20261231-v1",
-  "rules": "Only Al Baraka supermarket. New products hidden unpriced zero stock; never overwrite published product, price, existing image or inventory. Real item images paired with source page.",
+  "title": "Al Baraka Dreem and Holw El Sham desserts and baking verified photo catalogue",
+  "import_key": "baraka-dreem-baking-20261231-v2",
+  "rules": "Reseed non-destructively; Al Baraka only, new products hidden zero price/stock until merchant review; preserve existing images, quantities, prices, publication.",
   "products": [
     {
       "name": "دريم بيكنج بودر - 16 جم",
@@ -268,6 +268,83 @@
       "image": "https://cdn.mafrservices.com/sys-master-root/hf4/h15/62110170120222/28734_main.jpg",
       "source": "https://www.carrefouregypt.com/mafegy/ar/baking-soda-rising-agents-shortenings/cook-s-baking-powder-16gr/p/28734",
       "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دريم جيلي كريز وكولا - 85 جم",
+      "section": "الجيلي والكريم كراميل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h37/ha0/14595899293726/469983_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/jellies/dreem-jelly-cherry-cola-flavor-85g/p/469983",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دريم جيلي كريز - 70 جم",
+      "section": "الجيلي والكريم كراميل",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/636/f132829243981302428236-1.webp",
+      "source": "https://www.osmanmarket.com/p/636",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "دريم جيلي مشمش - 70 جم",
+      "section": "الجيلي والكريم كراميل",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h1f/h6b/14596520345630/26530_1.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/jellies/dreem-jelly-apricot-70-g/p/26530",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دريم جيلي أناناس - 70 جم",
+      "section": "الجيلي والكريم كراميل",
+      "image": "https://talabat.dhmedia.io/image/talabat-nv/Kuwait/Enrichment/6223001085034.jpg?size=520",
+      "source": "https://www.talabat.com/ar/egypt/talabat-mart/product/دريم-جيلى-اناناس-70-جم/s/916051",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "دريم جيلي فراولة - 70 جم",
+      "section": "الجيلي والكريم كراميل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h71/h2f/14595736862750/26529_1.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/jellies/dreem-jelly-strawberry-70g/p/26529",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دريم خليط كيك جوز الهند - 400 جم",
+      "section": "خلطات الكيك",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h9a/h62/14595915251742/498547_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ready-mixes/dreem-cake-mix-coconut-400g/p/498547",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "حلو الشام خليط كيك فانيليا - 400 جم",
+      "section": "خلطات الكيك",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/6736ce629b009e2afe5c7c26.jpg",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/holw-el-sham-vanilla-cake-400-gm/s/906854",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "حلو الشام خليط كيك شوكولاتة - 400 جم",
+      "section": "خلطات الكيك",
+      "image": "https://images.deliveryhero.io/image/product-information-management/6736ce629b009e2afe5c7c28.jpg",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/حلو-الشام-كيك-شيكولاتة-400-جم/s/903850",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "حلو الشام خليط كيك برتقال - 400 جم",
+      "section": "خلطات الكيك",
+      "image": "https://images.deliveryhero.io/image/darkstores-eg/EGY_6223000421376.JPG",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/holw-el-sham-orange-cake-400-gm/s/906855",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "حلو الشام كريم شانتيه - 40 جم",
+      "section": "الكريم شانتيه",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/681e29d64b9b53f2e578a9cc.jpg",
+      "source": "https://www.talabat.com/ar/egypt/talabat-mart/product/حلو-الشام-كريم-شانتيه-ظرف-40-جم/s/903859",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "حلو الشام بيكنج بودر - 16 جم",
+      "section": "البيكنج بودر والفانيليا",
+      "image": "https://egifood.com/wp-content/uploads/2023/10/Untitled-design-2023-10-29T225544.553.png",
+      "source": "https://egifood.com/shop/bakery-fresh/holw-el-sham-baking-powder/",
+      "credit": "EGIFood"
     }
   ]
 }
