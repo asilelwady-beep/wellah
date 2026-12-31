@@ -1,4 +1,4 @@
-"""One-off, idempotent Friday and Gersey ice cream photo catalog for Al Baraka grocery store.
+"""One-off, idempotent Friday, Gersey and Kimo Cono ice cream photo catalog for Al Baraka grocery store.
 
 Only inserts unpublished, zero-stock, unpriced products or fills genuinely missing
 photos on exactly matching existing names. Never changes an existing selling
@@ -11,7 +11,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-_IMPORT_KEY = 'al-baraka-friday-gersey-icecream-20261231-v1'
+_IMPORT_KEY = 'al-baraka-friday-gersey-kimo-cono-icecream-20261231-v2'
 _TARGET_WORD = 'البركه'
 _KNOWN_SECTIONS = {'الآيس كريم'}
 
@@ -66,19 +66,30 @@ def seed_baraka_icecream(db, root, now):
             if (not isinstance(name, str) or not 1 <= len(name) <= 160 or key in seen
                 or not isinstance(image, str) or not (
                     image.startswith('https://alkhan-mart.com/images/thumbs/') or
-                    image.startswith('https://icefoodeg.com/wp-content/uploads/'))
+                    image.startswith('https://icefoodeg.com/wp-content/uploads/') or
+                    image.startswith('https://talabat.dhmedia.io/image/product-information-management/') or
+                    image.startswith('https://metro-website-images.s3.eu-west-1.amazonaws.com/products/') or
+                    image.startswith('https://cdn.mafrservices.com/sys-master-root/') or
+                    image.startswith('https://img.ananinja.com/media/bra-public-files/services-admin/files/'))
                 or not isinstance(source, str) or not (
                     source.startswith('https://alkhan-mart.com/') or
-                    source.startswith('https://icefoodeg.com/product/'))
+                    source.startswith('https://icefoodeg.com/product/') or
+                    source.startswith('https://www.talabat.com/') or
+                    source.startswith('https://www.metro-markets.com/ar/product/') or
+                    source.startswith('https://www.carrefouregypt.com/mafegy/ar/cones/') or
+                    source.startswith('https://ananinja.com/sa/en/product/'))
                 or section not in _KNOWN_SECTIONS
-                or brand not in ('فرايداي','جيرسي')
+                or brand not in ('فرايداي','جيرسي','كيمو كونو')
                 or (brand == 'جيرسي') != image.startswith('https://icefoodeg.com/')
-                or not re.search(r'\.(?:jpg|jpeg|png|webp)$', image, re.IGNORECASE)):
+                or (brand == 'فرايداي') != image.startswith('https://alkhan-mart.com/')
+                or (brand == 'كيمو كونو') != (('كيمو' in _name_key(name)) and ('كونو' in _name_key(name)))
+                or not (re.search(r'\.(?:jpg|jpeg|png|webp|jfif)$', image, re.IGNORECASE)
+                        or image.startswith('https://img.ananinja.com/media/bra-public-files/services-admin/files/'))):):
                 raise ValueError('Invalid or repeated catalog product')
             checked.append((name,image,source,section,key))
             seen.add(key)
     except (OSError, TypeError, KeyError, ValueError, json.JSONDecodeError):
-        logging.exception('Baraka Friday/Gersey ice cream photo catalog validation failed')
+        logging.exception('Baraka ice cream product photo catalog validation failed')
         return
 
     db.execute('SAVEPOINT seed_baraka_icecream')
@@ -101,7 +112,11 @@ def seed_baraka_icecream(db, root, now):
 
         added = photos = duplicates = 0
         for name,image,source,section,key in checked:
-            credit = 'Ice Food Egypt' if image.startswith('https://icefoodeg.com/') else 'Alkhan Mart'
+            credit = ('Ice Food Egypt' if image.startswith('https://icefoodeg.com/') else
+                      'Alkhan Mart' if image.startswith('https://alkhan-mart.com/') else
+                      'Talabat' if image.startswith('https://talabat.dhmedia.io/') else
+                      'Metro Markets' if image.startswith('https://metro-website-images.') else
+                      'Carrefour Egypt' if image.startswith('https://cdn.mafrservices.com/') else 'Ninja')
             matches = existing.get(key, [])
             if len(matches) > 1:
                 duplicates += 1
@@ -137,7 +152,7 @@ def seed_baraka_icecream(db, root, now):
         db.execute('INSERT INTO catalog_imports(key,imported_at) VALUES (?,?)', (_IMPORT_KEY,now()))
         db.execute('RELEASE SAVEPOINT seed_baraka_icecream')
         logging.warning(
-            'Baraka Friday/Gersey ice cream catalog applied to shop %s (%s): added %s hidden drafts, added %s missing photos, skipped %s existing',
+            'Baraka Friday/Gersey/Kimo Cono ice cream catalog applied to shop %s (%s): added %s hidden drafts, added %s missing photos, skipped %s existing',
             shop['name'],shop['id'],added,photos,duplicates
         )
     except (sqlite3.Error, ValueError, TypeError):
