@@ -1,0 +1,336 @@
+{
+  "title": "Al Baraka verified baby diaper SKUs by size, pack count and style",
+  "import_key": "baraka-baby-diapers-20261231-v1",
+  "rules": "Only Al Baraka supermarket; new hidden 0-price 0-stock drafts. Never alter existing product price, stock, image, active status or records; each exact brand/variant/size/count unique; merchant must confirm retailer photos and usage rights before publication.",
+  "products": [
+    {
+      "name": "بامبرز بيبي دراي حفاضات أطفال مقاس 1 - 60 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2348/f132839672995087648062-1.png",
+      "source": "https://www.osmanmarket.com/p/2348",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بامبرز بيبي دراي حفاضات أطفال مقاس 2 - 60 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2351/f132899101340587483119-1.png",
+      "source": "https://www.osmanmarket.com/p/2351",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بامبرز بيبي دراي حفاضات أطفال مقاس 3 - 58 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/458121/1763368204/458121_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/c/pampers-diaper-m-s3-58d/p/458121",
+      "credit": "Carrefour Egypt",
+      "sku": "458121"
+    },
+    {
+      "name": "بامبرز بيبي دراي حفاضات أطفال مقاس 4 - 58 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2355/f132830992800217714162-1.png",
+      "source": "https://www.osmanmarket.com/p/2355",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بامبرز بيبي دراي حفاضات أطفال مقاس 5 - 58 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2352/f132830991429989342154-1.png",
+      "source": "https://www.osmanmarket.com/p/2352",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بامبرز بانتس حفاضات أطفال مقاس 6 - 48 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بانتس",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2346/f132830990695357323150-1.png",
+      "source": "https://www.osmanmarket.com/p/2346",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بامبرز بريميوم إكسترا كير حفاضات أطفال مقاس 2 - 70 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595171/1763370004/595171_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/c/pampers-a-pom7-s2-70-mp/p/595171",
+      "credit": "Carrefour Egypt",
+      "sku": "595171"
+    },
+    {
+      "name": "بامبرز بريميوم إكسترا كير حفاضات أطفال مقاس 3 - 84 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595177/1763368204/595177_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/pampers-diapers-tape-premium-3-84d/p/595177",
+      "credit": "Carrefour Egypt",
+      "sku": "595177"
+    },
+    {
+      "name": "بامبرز بريميوم إكسترا كير حفاضات أطفال مقاس 4 - 80 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595178/1763368204/595178_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/pampers-diapers-tape-premium-4-80d/p/595178",
+      "credit": "Carrefour Egypt",
+      "sku": "595178"
+    },
+    {
+      "name": "بامبرز بريميوم إكسترا كير حفاضات أطفال مقاس 5 - 68 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595179/1763368204/595179_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/pampers-diapers-tape-premium-5-68d/p/595179",
+      "credit": "Carrefour Egypt",
+      "sku": "595179"
+    },
+    {
+      "name": "بامبرز بريميوم إكسترا كير حفاضات أطفال مقاس 6 - 48 حفاضة",
+      "brand": "بامبرز",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/603626/1763368204/603626_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/pampers-diapers-tape-premium-6-48d/p/603626",
+      "credit": "Carrefour Egypt",
+      "sku": "603626"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 1 - 60 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/8571/f133001121526895770135-1.png",
+      "source": "https://www.osmanmarket.com/p/8571",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 2 - 60 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/6195/f132830993492537313166-1.png",
+      "source": "https://www.osmanmarket.com/p/6195",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 3 - 58 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/5427/f132858553566257583138-1.png",
+      "source": "https://www.osmanmarket.com/p/5427",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 4 - 58 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4215/f132830992099657644158-1.png",
+      "source": "https://www.osmanmarket.com/p/4215",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 5 - 58 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4214/f132830985787466608128-1.png",
+      "source": "https://www.osmanmarket.com/p/4214",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس حفاضات أطفال مقاس 6 - 48 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/6197/f132830989364401197144-1.png",
+      "source": "https://www.osmanmarket.com/p/6197",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس بريميوم أكسجين حفاضات أطفال مقاس 4 - 56 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/15345/f133916026230765408116-1.png",
+      "source": "https://www.osmanmarket.com/p/15345",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مولفيكس بريميوم أكسجين حفاضات أطفال مقاس 4 - 76 حفاضة",
+      "brand": "مولفيكس",
+      "section": "حفاضات الأطفال بريميوم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/661875/1761734404/661875_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/molfix-diaper-pr-oxygen-maxi-76/p/661875",
+      "credit": "Carrefour Egypt",
+      "sku": "661875"
+    },
+    {
+      "name": "بيبي جوي حفاضات أطفال مضغوطة مقاس 2 - 60 حفاضة",
+      "brand": "بيبي جوي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/10131/f134068129038741148133-1.png",
+      "source": "https://www.osmanmarket.com/p/10131",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بيبي جوي حفاضات أطفال مقاس 3 - 58 حفاضة",
+      "brand": "بيبي جوي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4011/f132830987389298227136-1.png",
+      "source": "https://www.osmanmarket.com/p/4011",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بيبي جوي حفاضات أطفال مقاس 4 - 58 حفاضة",
+      "brand": "بيبي جوي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3707/f132830986996575765134-1.png",
+      "source": "https://www.osmanmarket.com/p/3707",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "بيبي جوي حفاضات أطفال مقاس 5 - 58 حفاضة",
+      "brand": "بيبي جوي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3706/f132830986625304529132-1.png",
+      "source": "https://www.osmanmarket.com/p/3706",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "فاين بيبي حفاضات أطفال مقاس 5 - 58 حفاضة",
+      "brand": "فاين بيبي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/10298/f133504805421468691112-1.png",
+      "source": "https://www.osmanmarket.com/p/10298",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "فاين بيبي حفاضات أطفال مقاس 2 - 58 حفاضة",
+      "brand": "فاين بيبي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/596001/1754560803/596001_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/c/fine-baby-diaper-doublelock-s-58/p/596001",
+      "credit": "Carrefour Egypt",
+      "sku": "596001"
+    },
+    {
+      "name": "فاين بيبي حفاضات أطفال مقاس 3 - 80 حفاضة",
+      "brand": "فاين بيبي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/596006/1754560803/596006_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/fine-baby-diaper-double-lock-m-80/p/596006",
+      "credit": "Carrefour Egypt",
+      "sku": "596006"
+    },
+    {
+      "name": "فاين بيبي حفاضات أطفال مقاس 4 - 58 حفاضة",
+      "brand": "فاين بيبي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/596003/1754560803/596003_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/fine-baby-diaper-doublelock-l-58/p/596003",
+      "credit": "Carrefour Egypt",
+      "sku": "596003"
+    },
+    {
+      "name": "فاين بيبي حفاضات أطفال مقاس 5 - 76 حفاضة",
+      "brand": "فاين بيبي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/596008/1754562603/596008_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/fine-baby-diaper-doublelock-max76/p/596008",
+      "credit": "Carrefour Egypt",
+      "sku": "596008"
+    },
+    {
+      "name": "بي بم ناتشورال حفاضات أطفال مقاس 1 - 38 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf3/hca/32185295536158/590827_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/bebem-natural-e-ear-nborn-38/p/590827",
+      "credit": "Carrefour Egypt",
+      "sku": "590827"
+    },
+    {
+      "name": "بي بم ناتشورال حفاضات أطفال مقاس 3 - 58 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h88/h7f/47467543167006/603344_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/bebem-ntrl-e-ear-midi-58/p/603344",
+      "credit": "Carrefour Egypt",
+      "sku": "603344"
+    },
+    {
+      "name": "بي بم ناتشورال حفاضات أطفال مقاس 3 - 80 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h31/hf1/47130046332958/603350_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/bebem-natural-e-ear-midi-80/p/603350",
+      "credit": "Carrefour Egypt",
+      "sku": "603350"
+    },
+    {
+      "name": "بي بم ناتشورال بانتس مقاس 3 - 58 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال بانتس",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha9/h97/47130047709214/603347_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-pants/bebem-ntrl-pants-midi-58/p/603347",
+      "credit": "Carrefour Egypt",
+      "sku": "603347"
+    },
+    {
+      "name": "بي بم ناتشورال حفاضات أطفال مقاس 4 - 58 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://oxygenpharmacyeg.com/cdn/shop/files/images_65b72089-1168-4572-85c4-b3b00707a068.jpg?v=1791113916&width=720",
+      "source": "https://oxygenpharmacyeg.com/products/bebem-natural-hypoallergenic-maxi-baby-diapers-with-bamboo-extract-size-4-7-18kg-latex-free-parabens-free-perfume-free-58-per-pack",
+      "credit": "Oxygen Pharmacy Egypt"
+    },
+    {
+      "name": "بي بم ناتشورال حفاضات أطفال مقاس 5 - 58 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://oxygenpharmacyeg.com/cdn/shop/files/images_a0c42ccb-59be-49f6-bb1f-1076206ea562.jpg?v=1791114103&width=720",
+      "source": "https://oxygenpharmacyeg.com/products/bebem-natural-hypoallergenic-junior-baby-diapers-with-bamboo-extract-size-5-11-25kg-latex-free-parabens-free-perfume-free-58-per-pack",
+      "credit": "Oxygen Pharmacy Egypt"
+    },
+    {
+      "name": "بي بم ناتشورال بانتس مقاس 4 - 56 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال بانتس",
+      "image": "https://oxygenpharmacyeg.com/cdn/shop/files/images_f9eaee3b-39c5-47b0-910c-d5daec8f1210.jpg?v=1798336192&width=720",
+      "source": "https://oxygenpharmacyeg.com/products/bebem-natural-pants-size-4-56-pcs",
+      "credit": "Oxygen Pharmacy Egypt"
+    },
+    {
+      "name": "بي بم ناتشورال بانتس مقاس 5 - 56 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال بانتس",
+      "image": "https://oxygenpharmacyeg.com/cdn/shop/files/images_5008a8da-196a-48e7-a847-428f0a2e0d56.jpg?v=1798336270&width=720",
+      "source": "https://oxygenpharmacyeg.com/products/bebem-natural-pants-size-5-56-pcs",
+      "credit": "Oxygen Pharmacy Egypt"
+    },
+    {
+      "name": "بي بم ناتشورال بانتس مقاس 6 - 46 حفاضة",
+      "brand": "بي بم",
+      "section": "حفاضات الأطفال بانتس",
+      "image": "https://oxygenpharmacyeg.com/cdn/shop/files/1_org_zoom_fff089ef-cd00-4700-ade6-806409a982c1.webp?v=1798336488&width=720",
+      "source": "https://oxygenpharmacyeg.com/products/bebem-natural-pants-size-6-46-pcs",
+      "credit": "Oxygen Pharmacy Egypt"
+    },
+    {
+      "name": "بيبي فلاي حفاضات أطفال مقاس 3 - 40 حفاضة",
+      "brand": "بيبي فلاي",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/669235/1768904046/669235_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/baby-fly-diapers-size-3-40-d/p/669235",
+      "credit": "Carrefour Egypt",
+      "sku": "669235"
+    },
+    {
+      "name": "هابيز حفاضات أطفال مقاس 3 - 58 حفاضة",
+      "brand": "هابيز",
+      "section": "حفاضات الأطفال العادية",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/653547/1747558803/653547_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/baby-diapers/happies-medium-58d/p/653547",
+      "credit": "Carrefour Egypt",
+      "sku": "653547"
+    }
+  ]
+}
