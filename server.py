@@ -769,6 +769,8 @@ def init():
         apply_catalog_expansion(db, ROOT, now)
         from baraka_chip_catalog_seed import seed_baraka_chips
         seed_baraka_chips(db, ROOT, now)
+        from baraka_fox_chips_seed import seed_baraka_fox_chips
+        seed_baraka_fox_chips(db, ROOT, now)
         from baraka_juices_milk_catalog_seed import seed_baraka_juices_milk
         seed_baraka_juices_milk(db, ROOT, now)
         from baraka_energy_drinks_catalog_seed import seed_baraka_energy_drinks
