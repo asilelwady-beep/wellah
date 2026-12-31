@@ -84,7 +84,7 @@ def seed_baraka_icecream(db, root, now):
                 or (brand == 'فرايداي') != image.startswith('https://alkhan-mart.com/')
                 or (brand == 'كيمو كونو') != (('كيمو' in _name_key(name)) and ('كونو' in _name_key(name)))
                 or not (re.search(r'\.(?:jpg|jpeg|png|webp|jfif)$', image, re.IGNORECASE)
-                        or image.startswith('https://img.ananinja.com/media/bra-public-files/services-admin/files/'))):):
+                        or image.startswith('https://img.ananinja.com/media/bra-public-files/services-admin/files/'))):
                 raise ValueError('Invalid or repeated catalog product')
             checked.append((name,image,source,section,key))
             seen.add(key)
