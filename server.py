@@ -779,6 +779,8 @@ def init():
         seed_baraka_dreem_baking(db, ROOT, now)
         from baraka_yogurt_seed import seed_baraka_yogurt
         seed_baraka_yogurt(db, ROOT, now)
+        from baraka_laundry_soap_seed import seed_baraka_laundry_soap
+        seed_baraka_laundry_soap(db, ROOT, now)
         from baraka_basbousa_desserts_seed import seed_baraka_basbousa_desserts
         seed_baraka_basbousa_desserts(db, ROOT, now)
         from baraka_juices_milk_catalog_seed import seed_baraka_juices_milk
