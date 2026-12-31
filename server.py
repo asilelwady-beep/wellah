@@ -2333,6 +2333,8 @@ def published_banner_offers(db):
         if item.get('merchant_id'):
             merchant = db.execute('SELECT * FROM merchants WHERE id=?', (item['merchant_id'],)).fetchone()
             product = db.execute('SELECT * FROM products WHERE id=?', (item.get('product_id',0),)).fetchone()
+            if not merchant or not merchant['active'] or merchant['deleted']:
+                continue
             store_available = bool(merchant and merchant['active'] and not merchant['deleted']
                 and merchant['category'] not in ('أدوية','صيدلية','صيدليات','الصيدلية'))
             category = db.execute('SELECT active,deleted FROM categories WHERE name=?',
@@ -5379,6 +5381,9 @@ class Handler(BaseHTTPRequestHandler):
                         log(db,oid,'الطيار استلم الطلب من المتجر بمسح QR وهو في الطريق للتسليم')
                         db.commit()
                         return self.respond({'ok':True})
+                    if o['pilot_pricing'] and not o['quote_accepted'] and action in (
+                            'picked_up','on_way','delivered','store_qr_pickup','admin_deliver'):
+                        raise ValueError('لا يمكن استلام أو تسليم الطلب قبل اعتماد العميل لسعر المشتريات')
                     if action=='driver_price':
                         if (not o['pilot_pricing'] or o['status']!='assigned'
                             or o['quote_accepted'] or o['driver_id']!=d['id']):
@@ -5390,11 +5395,12 @@ class Handler(BaseHTTPRequestHandler):
                         if (not purchase.is_finite() or purchase<=0 or purchase>100000
                             or purchase!=purchase.quantize(Decimal('0.01'))):
                             raise ValueError('اكتب سعر مشتريات أكبر من صفر وبحد أقصى منزلتين عشريتين')
-                        final_total=(purchase+Decimal(str(o['delivery_fee']))).quantize(Decimal('0.01'))
+                        final_total=(purchase+Decimal(str(o['total']))).quantize(Decimal('0.01'))
                         db.execute("""UPDATE orders SET total=?,status='quote_pending',quote_accepted=0,
                             commission_locked=0,commission_cents=0,driver_earning_cents=0
                             WHERE id=?""",(float(final_total),oid))
                         log(db,oid,f'الطيار حدد سعر المنتجات {purchase} جنيه، في انتظار موافقة العميل قبل الشراء')
+                        chat_notifications.order_update(db,oid,'price')
                     elif action == 'retry_dispatch' and user['role']=='admin' and o['status']=='awaiting_driver' and o['payment_status']=='confirmed' and (o['kind']=='products' or o['quote_accepted']):
                         db.execute('DELETE FROM order_declines WHERE order_id=?',(oid,))
                         db.execute('DELETE FROM order_offer_timeouts WHERE order_id=?',(oid,))
