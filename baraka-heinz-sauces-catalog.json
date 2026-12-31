@@ -1,0 +1,175 @@
+{
+  "title": "Al Baraka Heinz Egyptian and international sauces, condiments and ketchup",
+  "import_key": "baraka-heinz-sauces-20261231-v1",
+  "rules": "Only Al Baraka supermarket; new product records are hidden, price-pending, zero stock until merchant reviews size, image and usage rights. Preserve all existing product prices, stock, active flag and valid images; image source records retained.",
+  "products": [
+    {
+      "name": "هاينز كاتشب طماطم - 125 جم",
+      "brand": "هاينز",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/639824/1747661403/639824_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/heinz-ketchup-doy-pack125g/p/639824",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز كاتشب طماطم - 285 جم",
+      "brand": "هاينز",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/414323/1759305605/414323_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/heinz-ketchup-285g/p/414323",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز كاتشب حار - 285 جم",
+      "brand": "هاينز",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hb0/he4/45288129101854/440531_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/hot-sauces/heinz-hot-ketchup-285g/p/440531",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز مايونيز أصلي - 125 جم",
+      "brand": "هاينز",
+      "section": "المايونيز",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/639822/1728369604/639822_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/mayonnaise/heinz-mayonnaise-doy-pack125g/p/639822",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز مايونيز كلاسيك برطمان - 310 جم",
+      "brand": "هاينز",
+      "section": "المايونيز",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h65/h1b/15085620625438/557296_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/mayonnaise/heinz-mayonnaise-310g-dis-5le/p/557296",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز مستردة كيس - 125 جم",
+      "brand": "هاينز",
+      "section": "المستردة",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/66de9fa31eebcb604e685464.jpg",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/heinz-mustard-125g/s/926877",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "هاينز مستردة زجاجة - 235 جم",
+      "brand": "هاينز",
+      "section": "المستردة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hb8/h8a/15070389829662/18303_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/mustard/heinz-mustard-squeeze-235g/p/18303",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز صوص باربكيو - 125 جم",
+      "brand": "هاينز",
+      "section": "صوصات وتتبيلات",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/639825/1750687203/639825_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/bbq-sauces/heinz-bbq-sauce-doy-pack125g/p/639825",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز صوص باربكيو بريميوم - 300 جم",
+      "brand": "هاينز",
+      "section": "صوصات وتتبيلات",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hd3/h63/27007812272158/396620_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/bbq-sauces/heinz-barbeque-sauce-300g/p/396620",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز كاتشب بالمايونيز - 285 جم",
+      "brand": "هاينز",
+      "section": "صوصات وتتبيلات",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h82/h2d/11132278013982/432078_main.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/en/mayochup/heinz-ketchup-mayonnaise-285g/p/432078",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز صلصة طماطم - 360 جم",
+      "brand": "هاينز",
+      "section": "صلصة الطماطم",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h20/hfd/14952267186206/18299_main.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/en/tomato-paste/heinz-tomato-paste-360g/p/18299",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز صوص حار - 165 مل",
+      "brand": "هاينز",
+      "section": "صوصات وتتبيلات",
+      "image": "https://cdn.taw9eel.com/media/catalog/product/cache/1/image/519x/9df78eab33525d08d6e5fb8d27136e95/k/f/kfca127-en_3.jpg",
+      "source": "https://www.taw9eel.com/en/heinz-hot-sauce-165-ml-1-3.html",
+      "credit": "Taw9eel"
+    },
+    {
+      "name": "هاينز خل طبيعي - 1 لتر",
+      "brand": "هاينز",
+      "section": "الخل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/he6/h82/15224987156510/18318_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/white-vinegars/heinz-vinegar-1l/p/18318",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "ديكسي ميلز كاتشب - 265 جم",
+      "brand": "ديكسي ميلز",
+      "section": "الكاتشب",
+      "image": "https://dixie-mills.com/images/thumbs/0000354_ketchup-265-gm_510.jpeg",
+      "source": "https://dixie-mills.com/en/ketchup-265-gram",
+      "credit": "Dixie Mills official"
+    },
+    {
+      "name": "ديكسي ميلز مايونيز كلاسيك - 250 مل",
+      "brand": "ديكسي ميلز",
+      "section": "المايونيز",
+      "image": "https://dixie-mills.com/images/thumbs/0000313_mayonnaise-classic-250-ml.jpeg",
+      "source": "https://dixie-mills.com/en/mayonnaise-classic-250-ml",
+      "credit": "Dixie Mills official"
+    },
+    {
+      "name": "ديكسي ميلز مايونيز لايت - 250 مل",
+      "brand": "ديكسي ميلز",
+      "section": "المايونيز",
+      "image": "https://www.dixie-mills.com/images/thumbs/0000358_light-mayonnaise-250-ml.jpeg",
+      "source": "https://www.dixie-mills.com/en/light-mayonnaise",
+      "credit": "Dixie Mills official"
+    },
+    {
+      "name": "ديكسي ميلز مستردة - 250 مل",
+      "brand": "ديكسي ميلز",
+      "section": "المستردة",
+      "image": "https://dixie-mills.com/images/thumbs/0000355_mustard-250-ml_510.jpeg",
+      "source": "https://dixie-mills.com/en/mustard-250-ml",
+      "credit": "Dixie Mills official"
+    },
+    {
+      "name": "ديكسي ميلز مستردة بالعسل - 275 جم",
+      "brand": "ديكسي ميلز",
+      "section": "المستردة",
+      "image": "https://www.dixie-mills.com/images/thumbs/0000353_honey-mustard-275-gram.jpeg",
+      "source": "https://www.dixie-mills.com/ar/مسترد-بالعسل-34-كجم",
+      "credit": "Dixie Mills official"
+    },
+    {
+      "name": "أيلو كاتشب بارد - 400 جم",
+      "brand": "أيلو",
+      "section": "الكاتشب",
+      "image": "https://www.riccostores.com/image/cache/catalog/bt_product/Ilou/%20%D8%A7%D9%8A%D9%84%D9%88-800x923.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/ilou-ketchup-400-g/p/509037",
+      "credit": "Ricco Stores photo, Carrefour Egypt SKU"
+    },
+    {
+      "name": "أيلو مايونيز كلاسيك - 200 جم",
+      "brand": "أيلو",
+      "section": "المايونيز",
+      "image": "https://www.riccostores.com/image/cache/catalog/bt_product/Ilou/Mayo%20Classic-800x923.jpg",
+      "source": "https://www.riccostores.com/مايونيز-كلاسيك-٢٥٠-جرام-ايلو",
+      "credit": "Ricco Stores"
+    },
+    {
+      "name": "أمريكان جاردن كاتشب - 397 جم",
+      "brand": "أمريكان جاردن",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h8b/h8a/27007511560222/236226_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/aamerican-garden-ketchup-425-g/p/236226",
+      "credit": "Carrefour Egypt"
+    }
+  ]
+}
