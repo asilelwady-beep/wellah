@@ -1,0 +1,207 @@
+{
+  "title": "Al Baraka small laundry detergent sachets and all common hand dishwashing liquids",
+  "import_key": "baraka-laundry-sachets-dishwash-20261231-v1",
+  "rules": "Al Baraka merchant only. Add new branded variants as hidden price-pending zero-stock drafts with source images. Preserve all current item prices, stock, visibility and images. Supplier photos require merchant verification and rights review prior to publishing.",
+  "products": [
+    {
+      "name": "أوكسي مسحوق غسيل يدوي لافندر - كيس 110 جم",
+      "section": "أكياس ومساحيق غسيل صغيرة",
+      "brand": "أوكسي",
+      "image": "https://alkhan-mart.com/images/thumbs/0003940_-110-_450.jpeg",
+      "source": "https://alkhan-mart.com/اوكسي-مسحوق-غسيل-برائحة-اللافندر-110-جرام",
+      "credit": "Alkhan Mart"
+    },
+    {
+      "name": "أوكسي مسحوق غسيل يدوي لافندر - كيس 170 جم",
+      "section": "أكياس ومساحيق غسيل صغيرة",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h0a/h73/49964754993182/612221_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/top-load/oxi-h-s-powder-lavender-375-gm/p/612221",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أوكسي جل غسيل للغسالات العادية - كيس 50 جم",
+      "section": "جل غسيل الملابس أكياس",
+      "brand": "أوكسي",
+      "image": "https://market.hypermousa.com/35697-large_default/اوكسى-جيل-غسالات-عاديه-50-جرام-اوكسى.jpg",
+      "source": "https://market.hypermousa.com/en/مسحوق-جيل/16532-اوكسى-جيل-غسالات-عاديه-50-جرام-اوكسى.html",
+      "credit": "Hyper Mousa"
+    },
+    {
+      "name": "أريال مسحوق غسيل يدوي - كيس 45 جم",
+      "section": "أكياس ومساحيق غسيل صغيرة",
+      "brand": "أريال",
+      "image": "https://gomla-eg.com/image/cache/catalog/products/191.png-550x550h.png.webp",
+      "source": "https://gomla-eg.com/اريال-2ج-45جم-%2A32-كيس",
+      "credit": "Gomla Egypt"
+    },
+    {
+      "name": "أريال مسحوق غسيل نصف أوتوماتيك العطر الأصلي - كيس البركة صغير",
+      "section": "أكياس ومساحيق غسيل صغيرة",
+      "brand": "أريال",
+      "image": "https://shamel-store.net/storage/app/public/product/thumbnail/2024-02-02-65bcda1b263ac.webp",
+      "source": "https://shamel-store.net/product/kys-aryal-5-gnyh-4YKWsk",
+      "credit": "Shamel Store"
+    },
+    {
+      "name": "برسيل مسحوق غسيل يدوي - كيس 100 جم",
+      "section": "أكياس ومساحيق غسيل صغيرة",
+      "brand": "برسيل",
+      "image": "https://images-na.ssl-images-amazon.com/images/I/71JF3DM6YMS._AC_SL500_.jpg",
+      "source": "https://www.kanbkam.com/eg/ar/persil-powder-detergent-100-gm-B098PGSV64",
+      "credit": "Kanbkam historical product image"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق بالليمون - كيس 350 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hc4/h4e/10499913351198/471541_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-dishwash-liquid-350gm/p/471541",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق ليمون أخضر - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf0/h81/10499910795294/489584_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-green-lemon-600ml/p/489584",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق بالتفاح 5 في 1 - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h88/h7e/10499910696990/489587_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-apple-5in1-600m/p/489587",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق بالبلسم - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hc9/h7a/10499910565918/489588_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-balsam-5in1-600m/p/489588",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل أطباق بريميوم مركز - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hcc/h82/10135209738270/523462_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-dishwash-liquid-premium600ml/p/523462",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق بالليمون الأخضر - 980 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h4f/hb4/11888663298078/530940_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/pril-liquid-green-lemon-980g-poff/p/530940",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق عبوة اقتصادية - 2.5 كجم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hd7/hbb/10499912269854/459572_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/pril-dishwash-liquid-2-5l-p-off/p/459572",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بريل سائل غسيل الأطباق ليمون أخضر + هايجين - 2 × 600 مل",
+      "section": "عروض غسيل الأطباق",
+      "brand": "بريل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hee/h80/14596268359710/554457_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/pril-600-green-pril-600-hygiene/p/554457",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "فيري سائل غسيل الأطباق ليمون - 620 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيري",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/577812/1757327405/577812_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/fairy-ultra-dishwashing-lemon620ml/p/577812",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "فيري سائل غسيل الأطباق ليمون - 420 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيري",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/575773/1757327405/575773_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/fairy-ultra-dishwashing-lemon420ml/p/575773",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "فيري سائل غسيل الأطباق أصلي - 420 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيري",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h8a/h77/27056026517534/575774_main.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/fairy-ultra-dishwashing-orignal420m/p/575774",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "فيبا بلس سائل غسيل الأطباق مضاد للبكتيريا - 600 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيبا",
+      "image": "https://assets.kenzz.com/products/483492/001_adco-6223000232132.jpeg",
+      "source": "https://kenzz.com/product/26ESNZDRGD7G/فيبا-بلس-منظف-اطباق-انتي-بكتريا-600-جم",
+      "credit": "Kenzz Egypt"
+    },
+    {
+      "name": "فيبا بلس سائل غسيل الأطباق بالبلسم - 600 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيبا",
+      "image": "https://assets.kenzz.com/products/483492/001_adco-6223000232170.jpeg",
+      "source": "https://kenzz.com/product/DWNMDJ9VYFDN/فيبا-بلس-منظف-اطباق-بلسم-600-جم",
+      "credit": "Kenzz Egypt"
+    },
+    {
+      "name": "فيبا بلس سائل غسيل الأطباق بالأوكسجين - 600 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيبا",
+      "image": "https://assets.kenzz.com/products/483492/001_adco-6223000232507.jpeg",
+      "source": "https://kenzz.com/product/SN54BHM3ENSF/فيبا-بلس-منظف-اطباق-أوكسي-600-جم",
+      "credit": "Kenzz Egypt"
+    },
+    {
+      "name": "فيبا بلس سائل غسيل الأطباق أصلي - 600 جم",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيبا",
+      "image": "https://assets.kenzz.com/products/483492/001_adco-6223000234662.jpeg",
+      "source": "https://kenzz.com/product/MMUNSLAJ8MSB/فيبا-بلس-منظف-اطباق-اوريجنال-600-جم",
+      "credit": "Kenzz Egypt"
+    },
+    {
+      "name": "فيبا سائل غسيل الأطباق برائحة التفاح - 730 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "فيبا",
+      "image": "https://www.filloffer.com/storage/resized_ahr0chm6ly9hc2hpywutynvja2v0lnmzlmv1lxdlc3qtmy5hbwf6b25hd3muy29tl3byb2r1y3rzlze4ntgtzxgtmc5qcgc%3D.jpg",
+      "source": "https://www.filloffer.com/markets/kheir-zaman/kheir-zaman-march-offers/fyba-sayl-tnthyf-alatbak-brayh-altfah-730-ml",
+      "credit": "Filloffer"
+    },
+    {
+      "name": "أوكسي سائل غسيل الأطباق ليمون أخضر - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/671546/1770202800/671546_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/oxi-d-w-l-gre-lemon-600-ml-2le/p/671546",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أوكسي سائل غسيل الأطباق ليمون أخضر ونعناع - 600 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/648401/1739095203/648401_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/oxi-dish-plus-lemon-ment-600-ml/p/648401",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أوكسي سائل غسيل الأطباق ليمون أصفر - كيس 350 مل",
+      "section": "سائل غسيل الأطباق",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/634688/1748167203/634688_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/oxi-d-w-l-yellow-lemon-350-ml/p/634688",
+      "credit": "Carrefour Egypt"
+    }
+  ]
+}
