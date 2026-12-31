@@ -86,10 +86,11 @@ def activate_courier_supermarket(db, now):
             name = normalize(shop['name'])
             if shop['id'] == destination:
                 continue
-            if (shop['id'] in (15, 16) or
-                name in ('البركه', 'محل البركه', 'متجر البركه',
-                         'سوبر ماركت البركه', 'البقاله الجديده',
-                         'مده', 'متجر مده', 'المده')):
+            if (name in ('البركه', 'محل البركه', 'متجر البركه',
+                        'سوبر ماركت البركه', 'البقاله الجديده',
+                        'مده', 'متجر مده', 'المده')
+                or (shop['id'] == 15 and 'بقال' in name and 'جديد' in name)
+                or shop['id'] == baraka['id']):
                 hidden.append(shop)
         for shop in [target] + hidden:
             db.execute('INSERT INTO courier_pilot_merchant_backup VALUES (?,?,?,?)',
