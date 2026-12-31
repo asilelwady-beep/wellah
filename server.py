@@ -5327,7 +5327,7 @@ class Handler(BaseHTTPRequestHandler):
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
                     elif action=='customer_cancel':
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
-                    elif action in ('accept_offer','decline_offer','withdraw_order','picked_up','store_qr_pickup','on_way','delivered','returning','returned','delivery_failed'):
+                    elif action in ('accept_offer','decline_offer','withdraw_order','picked_up','store_qr_pickup','on_way','delivered','returning','returned','delivery_failed','driver_price'):
                         d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                         if user['role']!='driver' or not d or o['driver_id']!=d['id']: return self.respond({'error':'غير مصرح'},403)
                         if action=='accept_offer':
@@ -5337,6 +5337,8 @@ class Handler(BaseHTTPRequestHandler):
                             if not shift or datetime.fromisoformat(shift['started_at']).timestamp()+3600*(shift['duration_hours']+shift['extra_hours'])<=time.time(): raise ValueError('ابدأ الشيفت بصورة وجه حديثة قبل قبول طلب جديد')
                             if datetime.fromisoformat(shift['started_at']).timestamp()+21600<=time.time() and not shift['second_selfie']: raise ValueError('التقط صورة الشيفت الثانية قبل قبول طلب جديد')
                     elif user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
+                    if o['temporary_market'] and not o['quote_accepted'] and action in ('picked_up','store_qr_pickup','on_way','ready','delivered','admin_deliver'):
+                        raise ValueError('انتظر موافقة العميل على سعر المنتجات قبل الشراء أو الاستلام')
                     manual_delivery = action=='admin_deliver'
                     if manual_delivery:
                         if user['role']!='admin' or user['staff_permissions'] is not None:
@@ -5428,6 +5430,16 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET medicine_review=0,status=? WHERE id=?",('awaiting_quote' if o['prescription_only'] else 'payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'راجع المسؤول طلب الأدوية')
                         if o['payment']=='cash' and not o['prescription_only']: assign(db,oid)
+                    elif action == 'driver_price' and o['temporary_market'] and o['kind']=='products' and not o['quote_accepted'] and o['status']=='assigned':
+                        try:
+                            amount=Decimal(str(data.get('amount','')))
+                        except (InvalidOperation,ValueError):
+                            raise ValueError('اكتب سعر المنتجات الصحيح')
+                        if not amount.is_finite() or not 0<amount<=100000 or amount!=amount.quantize(Decimal('0.01')):
+                            raise ValueError('اكتب سعر المنتجات الفعلي بالجنيه وبحد أقصى منزلتين عشريتين')
+                        total=(Decimal(str(o['total']))+amount).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
+                        db.execute("UPDATE orders SET products_quote=?,total=?,status='quote_pending' WHERE id=?",(float(amount),float(total),oid))
+                        log(db,oid,f'حدد المندوب سعر المنتجات {amount} جنيه وينتظر موافقة العميل')
                     elif action == "price" and o['pharmacy_reply'] is None and (o["kind"] != "products" or o['prescription_only']) and o["status"] in ('awaiting_quote','quote_pending'):
                         try:
                             amount=Decimal(str(data.get('amount','')))
@@ -5441,6 +5453,12 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET total=?,delivery_fee=?,original_delivery_fee=?,status='quote_pending',quote_accepted=0 WHERE id=?", (float(amount),float(delivery_amount),float(delivery_amount),oid))
                         log(db, oid, "حدد المسؤول سعر الخدمة وينتظر موافقة العميل")
                     elif action == 'accept_quote' and o['status']=='quote_pending':
+                        if o['temporary_market']:
+                            if not o['driver_id'] or o['products_quote'] is None:
+                                raise ValueError('لم يكتمل عرض السعر من المندوب')
+                            db.execute("UPDATE orders SET quote_accepted=1,status='assigned' WHERE id=?",(oid,))
+                            log(db,oid,'وافق العميل على سعر المنتجات؛ يستطيع المندوب الشراء الآن')
+                            return self.respond({'ok':True,'status':'assigned'})
                         db.execute("UPDATE orders SET quote_accepted=1,status=? WHERE id=?",('payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'وافق العميل على السعر')
                         if o['pharmacy_reply'] is not None:
