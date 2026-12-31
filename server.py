@@ -30,6 +30,7 @@ from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, InvalidOperation
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from itertools import groupby
+from driver_purchase_mode import apply_driver_purchase_rollout, driver_purchase_merchant_id, is_driver_purchase_order
 import chat_notifications
 from catalog_file_import import MAX_FILE_BYTES, cell_text, parse_catalog_file, section_text
 from contextlib import contextmanager, nullcontext
@@ -805,6 +806,7 @@ def init():
         seed_baraka_mega_icecream(db, ROOT, now)
         from clone_baraka_to_baqala import clone_baraka_to_baqala
         clone_baraka_to_baqala(db, now)
+        apply_driver_purchase_rollout(db, now)
         purchase_key = 'owner-catalog-purchase-enable-20261013-v1'
         if not db.execute('SELECT 1 FROM catalog_imports WHERE key=?', (purchase_key,)).fetchone():
             db.execute("UPDATE products SET active=1 WHERE catalog_preview=1 AND price_pending=0 AND price>0 AND stock>0 AND category IN (SELECT name FROM categories WHERE active=1)")
@@ -1419,6 +1421,8 @@ def dispatch_driver_has_fresh_gps(driver):
 
 
 def merchant_shop(db, user_id):
+    if db.execute("SELECT value FROM settings WHERE key='merchant_app_paused'").fetchone() == ('1',):
+        return None
     return db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent,m.product_discount_ids FROM merchants m
         JOIN merchant_accounts a ON a.merchant_id=m.id
         WHERE a.user_id=? AND m.active=1 AND m.deleted=0''',(user_id,)).fetchone()
@@ -1581,7 +1585,7 @@ def assign(db, oid):
     query = """SELECT d.id,d.lat,d.lon,d.location_at,d.area,d.vehicle_type,d.featured,d.cash_limit_cents,d.debt_limit_cents,d.debt_grace_cents,
         EXISTS (SELECT 1 FROM order_declines x WHERE x.order_id=? AND x.driver_id=d.id) AS declined FROM drivers d JOIN users du ON du.id=d.user_id WHERE du.disabled=0 AND d.identity_blocked_shift IS NULL AND d.available=1 AND d.break_until<=?
         AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.driver_id=d.id AND x.id<>?
-            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning'))
+            AND x.status IN ('offered','assigned','ready','picked_up','on_way','returning','quote_pending'))
         AND NOT EXISTS (SELECT 1 FROM order_offer_timeouts t WHERE t.order_id=? AND t.driver_id=d.id AND t.retry_after>?)
         AND EXISTS (SELECT 1 FROM driver_shifts s WHERE s.driver_id=d.id AND s.ended_at IS NULL AND unixepoch(s.started_at)+3600*(s.duration_hours+s.extra_hours)>? AND (s.started_at>? OR s.second_selfie IS NOT NULL))"""
     params = (oid,int(time.time()),oid,oid,int(time.time()),int(time.time()),datetime.fromtimestamp(time.time()-21600,timezone.utc).isoformat(timespec='seconds'))
@@ -2515,9 +2519,9 @@ def staff_access(user, section):
     if user['role'] != 'admin': return False
     return user['staff_permissions'] is None or section in json.loads(user['staff_permissions'])
 
-TRACKABLE_ORDER_STATUSES = ('assigned', 'ready', 'picked_up', 'on_way', 'returning')
+TRACKABLE_ORDER_STATUSES = ('assigned', 'ready', 'quote_pending', 'picked_up', 'on_way', 'returning')
 DRIVER_OFFER_FIELDS = ('id', 'status', 'kind', 'area', 'vehicle', 'offer_until',
-                       'delivery_fee', 'original_delivery_fee', 'shop_anywhere')
+                       'delivery_fee', 'original_delivery_fee', 'shop_anywhere', 'driver_purchase')
 
 
 def add_offer_pickups(db, offers):
@@ -3382,6 +3386,7 @@ class Handler(BaseHTTPRequestHandler):
             if user['role']=='driver':
                 add_offer_pickups(db, (order for order in orders if order['status']=='offered'))
             for i, o in enumerate(orders):
+                o['driver_purchase'] = is_driver_purchase_order(db, o)
                 if user['role']=='driver' and o['status']=='offered':
                     orders[i]={key:o[key] for key in DRIVER_OFFER_FIELDS}
                     if o.get('pickup_label'):
@@ -5076,6 +5081,9 @@ class Handler(BaseHTTPRequestHandler):
                     if kind == "products":
                         merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1 AND NOT deleted',(int(data.get('merchant_id') or 0),)).fetchone()
                         if not merchant and not catalog_order: raise ValueError('اختر محلًا أو صيدلية متاحة')
+                        driver_purchase = bool(merchant and merchant['id'] == driver_purchase_merchant_id(db))
+                        if driver_purchase and payment != 'cash':
+                            raise ValueError('طلبات متجر ولعة تُسعَّر بعد الطلب وتُدفع نقدًا بعد الموافقة')
                         order_time = datetime.now(CAIRO)
                         require_open_merchant(merchant, order_time)
                         if prescription_only:
@@ -5090,7 +5098,7 @@ class Handler(BaseHTTPRequestHandler):
                             medicine_review = requires_prescription = True
                         elif merchant and merchant['category'] in HEALTH_CATEGORIES:
                             raise ValueError(HEALTH_DISABLED_MESSAGE)
-                        shop_anywhere=catalog_order or bool(data.get('shop_anywhere'))
+                        shop_anywhere=catalog_order or bool(data.get('shop_anywhere')) or driver_purchase
                         if shop_anywhere and not catalog_order and merchant['category']!='سوبر ماركت': raise ValueError('الشراء من أي متجر متاح للسوبر ماركت فقط')
                         product_discounts = merchant_product_discounts(db)
                         allowed_merchants = pickup_ids or ({merchant['id']} if merchant else set())
@@ -5099,6 +5107,8 @@ class Handler(BaseHTTPRequestHandler):
                             requested_amount = it.get('spend_amount')
                             p = catalog_order_product(db, it["product_id"], 0.01 if requested_amount is not None else qty)[0] if catalog_order else db.execute("SELECT * FROM products WHERE id=? AND active=1", (it["product_id"],)).fetchone()
                             if not p: raise ValueError('المنتج غير متاح')
+                            if driver_purchase and (p['merchant_id'] != merchant['id'] or p['price'] != 0 or not p['price_pending']):
+                                raise ValueError('هذا المنتج غير متاح لطلب التسعير من متجر ولعة')
                             if health_catalog_item(p): raise ValueError(HEALTH_DISABLED_MESSAGE)
                             if catalog_order and p['merchant_id']:
                                 require_open_merchant(db.execute('SELECT name,opens_at,closes_at FROM merchants WHERE id=?',
@@ -5181,7 +5191,7 @@ class Handler(BaseHTTPRequestHandler):
                     ps = "confirmed" if payment == "cash" else "pending"
                     status = "awaiting_quote" if kind != "products" else ("medicine_review" if medicine_review else ("new" if payment == "cash" else "payment_review"))
                     order_number = new_order_number(db)
-                    cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
+                    cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' and not driver_purchase else 0, now()))
                     oid = cur.lastrowid
                     if shops:
                         db.execute('UPDATE orders SET extra_pickup_cents=? WHERE id=?',(km_quote['extra_pickup_cents'],oid))
@@ -5283,7 +5293,7 @@ class Handler(BaseHTTPRequestHandler):
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
                     elif action=='customer_cancel':
                         if user['role']!='customer' or o['user_id']!=user['id']: return self.respond({'error':'غير مصرح'},403)
-                    elif action in ('accept_offer','decline_offer','withdraw_order','picked_up','store_qr_pickup','on_way','delivered','returning','returned','delivery_failed'):
+                    elif action in ('accept_offer','decline_offer','withdraw_order','picked_up','store_qr_pickup','on_way','delivered','returning','returned','delivery_failed','driver_price'):
                         d=db.execute('SELECT id FROM drivers WHERE user_id=?',(user['id'],)).fetchone()
                         if user['role']!='driver' or not d or o['driver_id']!=d['id']: return self.respond({'error':'غير مصرح'},403)
                         if action=='accept_offer':
@@ -5384,6 +5394,20 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET medicine_review=0,status=? WHERE id=?",('awaiting_quote' if o['prescription_only'] else 'payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'راجع المسؤول طلب الأدوية')
                         if o['payment']=='cash' and not o['prescription_only']: assign(db,oid)
+                    elif action == 'driver_price' and is_driver_purchase_order(db,o) and o['status']=='assigned' and not o['quote_accepted']:
+                        try:
+                            amount=Decimal(str(data.get('amount','')))
+                        except (ValueError, InvalidOperation):
+                            raise ValueError('اكتب سعر شراء المنتجات الصحيح')
+                        if not amount.is_finite() or not 0 < amount <= 100000 or amount != amount.quantize(Decimal('0.01')):
+                            raise ValueError('سعر المنتجات لازم يكون أكبر من صفر وبحد أقصى منزلتين عشريتين')
+                        total = amount + Decimal(str(o['delivery_fee']))
+                        db.execute("UPDATE orders SET total=?,status='quote_pending',quote_accepted=0,commission_locked=0 WHERE id=?",(float(total),oid))
+                        driver=db.execute('SELECT vehicle_type FROM drivers WHERE id=?',(o['driver_id'],)).fetchone()
+                        priced={**dict(o),'total':float(total)}
+                        percent,share,net=order_commission_split(db,priced,driver['vehicle_type'] if driver else '')
+                        db.execute('UPDATE orders SET commission_percent=?,commission_cents=?,driver_earning_cents=?,commission_locked=1 WHERE id=?',(percent,share,net,oid))
+                        log(db,oid,f'الطيار حدد سعر المنتجات {amount} جنيه؛ في انتظار موافقة العميل قبل الشراء')
                     elif action == "price" and o['pharmacy_reply'] is None and (o["kind"] != "products" or o['prescription_only']) and o["status"] in ('awaiting_quote','quote_pending'):
                         try:
                             amount=Decimal(str(data.get('amount','')))
@@ -5397,11 +5421,15 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("UPDATE orders SET total=?,delivery_fee=?,original_delivery_fee=?,status='quote_pending',quote_accepted=0 WHERE id=?", (float(amount),float(delivery_amount),float(delivery_amount),oid))
                         log(db, oid, "حدد المسؤول سعر الخدمة وينتظر موافقة العميل")
                     elif action == 'accept_quote' and o['status']=='quote_pending':
-                        db.execute("UPDATE orders SET quote_accepted=1,status=? WHERE id=?",('payment_review' if o['payment']=='wallet' else 'new',oid))
+                        if is_driver_purchase_order(db,o):
+                            if not o['driver_id']: raise ValueError('الطيار غير متاح؛ راجع خدمة العملاء')
+                            db.execute("UPDATE orders SET quote_accepted=1,status='assigned' WHERE id=?",(oid,))
+                        else:
+                            db.execute("UPDATE orders SET quote_accepted=1,status=? WHERE id=?",('payment_review' if o['payment']=='wallet' else 'new',oid))
                         log(db,oid,'وافق العميل على السعر')
                         if o['pharmacy_reply'] is not None:
                             chat_notifications.order_update(db,oid,'payment' if o['payment']=='wallet' else 'approved')
-                        if o['payment']=='cash':
+                        if o['payment']=='cash' and not is_driver_purchase_order(db,o):
                             db.execute('UPDATE orders SET quote_accepted=1 WHERE id=?',(oid,))
                             assign(db,oid)
                     elif action == 'decline_quote' and o['status']=='quote_pending':
@@ -5498,6 +5526,8 @@ class Handler(BaseHTTPRequestHandler):
                         pickup_photo=str(data.get('pickup_photo',''))
                         delivery_photo='' if manual_delivery else str(data.get('delivery_photo',''))
                         if action=='picked_up':
+                            if is_driver_purchase_order(db,o) and not o['quote_accepted']:
+                                raise ValueError('لازم العميل يوافق على سعر المنتجات قبل الشراء والاستلام')
                             if db.execute('SELECT 1 FROM merchant_handoffs WHERE order_id=?',(oid,)).fetchone():
                                 raise ValueError('امسح رمز QR من تطبيق المتجر لتأكيد الاستلام')
                         if action=='picked_up' and not valid_image(pickup_photo,1_000_000): raise ValueError('ارفع صورة واضحة لمكان استلام الطلب')
