@@ -1556,10 +1556,10 @@ async function mutate(button,path,data){
 }
 const productPageSize=48, moreProducts=byId('more-products');
 const productSectionTabs=byId('product-section-tabs');
-const productSectionOrder=['البقالة','الأرز والمكرونة','السكر والملح','الدقيق والخميرة','الزيوت','الزبدة والسمنة','الجبن والألبان','البيض','المشروبات الغازية','مشروبات الطاقة','العصائر','المياه المعدنية','الشاي والقهوة','المشروبات','الشيبسي والتسالي','شيبسي','فوكس','ويندوز','ليز','دوريتوس','شيتوس','بيج شيبس','تايجر','كرانشي','برينجلز','فلامنكو','بيك رولز','فشار','مقرمشات وسناكس','الشوكولاتة','الكيكات','البسكويت','الويفر','الحلوى واللبان','المربى والعسل','المكسرات','الآيس كريم','الكرواسون والمعجنات','الحلويات والبسكويت','المخبوزات','المعلبات','البقوليات','العطارة والتوابل','الصلصات والصوصات','المجمدات','اللحوم والدواجن','الأسماك','الخضار','الفاكهة','الصابون والمنظفات','العناية الشخصية','الأدوات المنزلية','الأدوية','منتجات أخرى'];
+const productSectionOrder=['البقالة','الأرز والمكرونة','السكر والملح','الدقيق والخميرة','الزيوت','الزبدة والسمنة','الجبن والألبان','الجبن','البيض','المشروبات الغازية','مشروبات الطاقة','العصائر','المياه المعدنية','الشاي والقهوة','المشروبات','الشيبسي والتسالي','شيبسي','فوكس','ويندوز','ليز','دوريتوس','شيتوس','بيج شيبس','تايجر','كرانشي','برينجلز','فلامنكو','بيك رولز','فشار','مقرمشات وسناكس','الشوكولاتة','الكيكات','البسكويت','الويفر','الحلوى واللبان','المربى والعسل','المكسرات','الآيس كريم','الكرواسون والمعجنات','الحلويات والبسكويت','المخبوزات','المعلبات','البقوليات','العطارة والتوابل','الصلصات والصوصات','المجمدات','اللحوم والدواجن','الأسماك','الخضار','الفاكهة','الصابون والمنظفات','العناية الشخصية','الأدوات المنزلية','الأدوية','منتجات أخرى'];
 const productSectionAliases={
  'سوبر ماركت':'البقالة','البقاله':'البقالة','بقالة':'البقالة',
- 'الجبن':'الجبن والألبان','جبن':'الجبن والألبان','ألبان':'الجبن والألبان','الالبان':'الجبن والألبان',
+ 'الجبن':'الجبن','جبن':'الجبن','جبنة':'الجبن','جبنه':'الجبن','الأجبان':'الجبن','جبن وأجبان':'الجبن','ألبان':'الجبن والألبان','الالبان':'الجبن والألبان',
  'زبدة':'الزبدة والسمنة','الزبدة':'الزبدة والسمنة','سمنة':'الزبدة والسمنة','السمنة':'الزبدة والسمنة','سمن':'الزبدة والسمنة',
  'مشروبات غازية':'المشروبات الغازية','المشروبات الغازيه':'المشروبات الغازية','الغازيات':'المشروبات الغازية',
  'مشروبات طاقة':'مشروبات الطاقة','مشروبات الطاقه':'مشروبات الطاقة','مشروب طاقة':'مشروبات الطاقة','الطاقة':'مشروبات الطاقة',
@@ -1580,6 +1580,9 @@ const productSectionAliases={
  'مخبوزات':'المخبوزات','عناية شخصية':'العناية الشخصية','ادوات منزلية':'الأدوات المنزلية',
  'ادوية':'الأدوية','أدوية':'الأدوية'
 };
+const cheeseProductSectionPattern=/(?:جبن|جبنه|موزاريلا|شيدر|فيتا|اسطنبولي|براميلي|قريش|فلمنك|روكفور|مثلثات|سبريد)/;
+const cheeseDairySubSections=new Set(['الجبن','الجبن والألبان']);
+function isCheeseDairySection(section){return cheeseDairySubSections.has(section)}
 const energyProductSectionPattern=/(?:ريد\s?بول|ريدبول|red\s?bull|مونستر|monster|فيوري|fury|ستينج|sting|فولت|volt|باور\s?هورس|power\s?horse|مشروب\s+طاقه|مشروبات\s+طاقه|جوريلا\s+انرجي|gorilla\s+energy)/;
 const beverageSubSections=new Set(['المشروبات','المشروبات الغازية','مشروبات الطاقة','العصائر','المياه المعدنية','الشاي والقهوة']);
 function isBeverageSection(section){return beverageSubSections.has(section)}
@@ -1675,6 +1678,7 @@ function productSectionFor(product){
  if(energyProductSectionPattern.test(name))return 'مشروبات الطاقة';
  for(const [section,pattern] of sweetProductSectionRules)if(pattern.test(name))return section;
  for(const [section,pattern] of chipProductSectionRules)if(pattern.test(name))return section;
+ if(cheeseProductSectionPattern.test(name))return 'الجبن';
  for(const [section,pattern] of refinedProductSectionRules)if(pattern.test(name))return section;
  for(const [section,pattern] of inferredProductSectionRules)if(pattern.test(name))return section;
  if(explicit)return explicit;
@@ -1695,6 +1699,8 @@ function renderProductSectionTabs(){
  for(const product of storeProducts){const section=productSectionFor(product);counts.set(section,(counts.get(section)||0)+1);}
  const chipsTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isChipSection(section)?count:0),0);
  if(chipsTotal)counts.set('الشيبسي والتسالي',chipsTotal);
+ const cheeseDairyTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isCheeseDairySection(section)?count:0),0);
+ if(cheeseDairyTotal)counts.set('الجبن والألبان',cheeseDairyTotal);
  const beveragesTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isBeverageSection(section)?count:0),0);
  if(beveragesTotal)counts.set('المشروبات',beveragesTotal);
  if(selectedProductSection!=='الكل'&&!counts.has(selectedProductSection))selectedProductSection='الكل';
@@ -1808,7 +1814,7 @@ function renderProducts(append=false){
   renderProductSectionTabs();
   renderChipDraftSuggestions();
   const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
-  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||(selectedProductSection==='الشيبسي والتسالي'?isChipSection(productSectionFor(product)):(selectedProductSection==='المشروبات'?isBeverageSection(productSectionFor(product)):productSectionFor(product)===selectedProductSection)))&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
+  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||(selectedProductSection==='الشيبسي والتسالي'?isChipSection(productSectionFor(product)):(selectedProductSection==='المشروبات'?isBeverageSection(productSectionFor(product)):(selectedProductSection==='الجبن والألبان'?isCheeseDairySection(productSectionFor(product)):productSectionFor(product)===selectedProductSection))))&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
   const start=append?productLimit-productPageSize:0;
   const cards=items.slice(start,productLimit).map(product=>{
     const card=node('article'), actions=node('div');
