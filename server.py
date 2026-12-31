@@ -5257,7 +5257,7 @@ class Handler(BaseHTTPRequestHandler):
                         chat_notifications.order_update(db,oid,'request')
                     elif status=='new' and merchant and not shop_anywhere and not shops:
                         chat_notifications.order_update(db,oid,'order')
-                    if pilot_mode and kind=='products':
+                    if kind=='products' and pilot_mode:
                         db.execute('UPDATE orders SET pilot_base_total=total WHERE id=?',(oid,))
                     if status == 'new': assign(db, oid)
                     saved=db.execute('SELECT status,total,payment_status,driver_id FROM orders WHERE id=?',(oid,)).fetchone()
