@@ -1695,34 +1695,76 @@ function productSectionFor(product){
  if(kind.includes('لحوم'))return 'اللحوم والدواجن';
  return kind.includes('سوبر')||kind.includes('بقال')?'البقالة':'منتجات أخرى';
 }
+const supermarketShortcuts=['بقالة وأساسيات','جبن وألبان','خضار وفاكهة','غازية وطاقة','عصائر ومياه','شاي وقهوة','شيبسي وتسالي','حلويات وبسكويت','صلصات ومعلبات','لحوم ومجمدات','مخبوزات','منظفات وصابون','مناديل وورق','حفاضات وأطفال','عناية شخصية','أدوات منزلية'];
+const supermarketShortcutRules=[
+ ['حفاضات وأطفال',/حفاض|بامبرز|مولفيكس|بيبي جوي|فاين بيبي|بي بم|بيبي فلاي|هابيز|مناديل مبلله للاطفال/],
+ ['مناديل وورق',/مناديل|تواليت|رول مطبخ|رول حمام|ورق حمام|فوط مطبخ/],
+ ['شيبسي وتسالي',/شيبسي|شيبس|تسالي|مقرمش|سناكس|دوريتوس|برينجلز|شيتوس|تايجر|فوكس|ويندوز|ليز|كرانشي|بيك رولز|فشار/],
+ ['منظفات وصابون',/صابون|منظف|منظفات|مسحوق غسيل|جل غسيل|غسيل اطباق|سائل غسيل|داوني|اريال|اريل|برسيل|اوكسي|ديتول|بريل|فيري|فيبا|كلور|مطهر|معطر ملابس|منعم اقمشه|سافانا/],
+ ['غازية وطاقة',/مشروبات? الطاقه|مشروبات? الغازيه|الغازيات|بيبسي|كوكا كولا|سبرايت|ميرندا|فانتا|شويبس|سفن اب|ريد بول|ريدبول|مونستر|ستينج|فيوري|صودا/],
+ ['جبن وألبان',/جبن|جبنه|البان|لبن|حليب|زبادي|زبادو|رايب|قشطه|كريمه|حلاوه سايبه/],
+ ['خضار وفاكهة',/خضار|فاكه/],
+ ['عصائر ومياه',/عصائر|عصير|نكتار|مياه|مياه معدنيه/],
+ ['شاي وقهوة',/شاي|قهوه|نسكافيه|كاكاو|كابتشينو|اسبرسو/],
+ ['صلصات ومعلبات',/كاتشب|مايونيز|مسترده|صلصه|صوص|تتبيل|معلبات|خل طبيعي|خل ابيض|خل تفاح/],
+ ['حلويات وبسكويت',/حلويات|بسكويت|بسكوت|كيك|شوكولات|شيكولات|لبان|جيلي|كريم شانتيه|كريم كراميل|مهلبيه|بسبوسه|حلاوه|وايفر|ويفر|ايس كريم|براونيز|مربي|عسل|مكسرات|مخبوزات حلويات/],
+ ['لحوم ومجمدات',/لحوم|دواجن|مجمد|لانشون|سمك|اسماك|فراخ|جمبري|برجر|ناجتس|سجق/],
+ ['مخبوزات',/مخبوز|عيش|خبز|مخبز|كرواسون|معجنات/],
+ ['عناية شخصية',/عنايه شخصيه|شامبو|بلسم|معجون اسنان|فرشاه اسنان|كريم شعر|لوشن|مزيل عرق/],
+ ['أدوات منزلية',/ادوات منزليه|اكياس قمامه|اكياس فريزر|فويل|اكواب بلاستيك|اطباق بلاستيك/]
+];
+function supermarketShortcutFor(product,category){
+ const section=String(product.store_section||'').trim();
+ const shop=String(category||'');
+ if(!/(سوبر|بقال)/.test(shop))return section;
+ const simplify=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
+ const raw=simplify(section),name=simplify(product.name);
+ // Product names can contain irrelevant flavors (e.g. Chipsy ketchup): treat the category first for those.
+ if(/شيبسي|تسالي|مقرمش|سناكس|شيتوس|دوريتوس|برينجلز|فوكس|ويندوز/.test(raw))return 'شيبسي وتسالي';
+ if(/خضار|فاكه/.test(raw))return 'خضار وفاكهة';
+ if(/لحوم|مجمد|لانشون|اسماك|دواجن/.test(raw))return 'لحوم ومجمدات';
+ const text=raw+' '+name;
+ for(const [shortcut,pattern] of supermarketShortcutRules){if(pattern.test(text))return shortcut;}
+ return 'بقالة وأساسيات';
+}
+
+function merchantShortcutFor(product){
+ if(pharmacyMode||!/(سوبر|بقال)/.test(normalizedProductName(merchantCategory)))return productSectionFor(product);
+ return supermarketShortcutFor({...product,store_section:product.store_section||productSectionFor(product)},merchantCategory);
+}
+function merchantSearchTerms(value){
+ return normalizedProductName(value).split(/\s+/).map(word=>word.startsWith('ال')&&word.length>3?word.slice(2):word).join(' ').trim();
+}
+function merchantMatchesSearch(product,query){
+ const words=merchantSearchTerms(query).split(/\s+/).filter(Boolean);
+ const text=merchantSearchTerms([product.name,product.store_section,productSectionFor(product),merchantShortcutFor(product)].join(' '));
+ return words.every(word=>text.includes(word));
+}
+
 let selectedProductSection='الكل';
 function renderProductSectionTabs(){
  if(!storeProducts){productSectionTabs.hidden=true;productSectionTabs.replaceChildren();return;}
  const counts=new Map();
- for(const product of storeProducts){const section=productSectionFor(product);counts.set(section,(counts.get(section)||0)+1);}
- const chipsTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isChipSection(section)?count:0),0);
- if(chipsTotal)counts.set('الشيبسي والتسالي',chipsTotal);
- const cheeseDairyTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isCheeseDairySection(section)?count:0),0);
- if(cheeseDairyTotal)counts.set('الجبن والألبان',cheeseDairyTotal);
- const beveragesTotal=[...counts.entries()].reduce((total,[section,count])=>total+(isBeverageSection(section)?count:0),0);
- if(beveragesTotal)counts.set('المشروبات',beveragesTotal);
+ for(const product of storeProducts){
+  const section=merchantShortcutFor(product);
+  counts.set(section,(counts.get(section)||0)+1);
+ }
  if(selectedProductSection!=='الكل'&&!counts.has(selectedProductSection))selectedProductSection='الكل';
- const names=['الكل',...productSectionOrder.filter(section=>counts.has(section)),...[...counts.keys()].filter(section=>!productSectionOrder.includes(section)).sort((a,b)=>a.localeCompare(b,'ar'))];
+ const ordered=pharmacyMode||!/(سوبر|بقال)/.test(normalizedProductName(merchantCategory))?productSectionOrder:supermarketShortcuts;
+ const names=['الكل',...ordered.filter(section=>counts.has(section)),...[...counts.keys()].filter(section=>!ordered.includes(section)).sort((a,b)=>a.localeCompare(b,'ar'))];
  const scrolled=productSectionTabs.scrollLeft;
  productSectionTabs.replaceChildren(...names.map(section=>{
-   const btn=node('button');
-   btn.type='button';btn.setAttribute('aria-pressed',String(section===selectedProductSection));
-   btn.append(document.createTextNode(section));
-   const count=node('span',number.format(section==='الكل'?storeProducts.length:counts.get(section)));
-   count.className='section-count';btn.append(count);
-   btn.onclick=()=>{if(selectedProductSection===section)return;selectedProductSection=section;productLimit=productPageSize;renderProducts();};
-   return btn;
+  const btn=node('button');btn.type='button';btn.setAttribute('aria-pressed',String(section===selectedProductSection));
+  btn.append(document.createTextNode(section));
+  const count=node('span',number.format(section==='الكل'?storeProducts.length:counts.get(section)));
+  count.className='section-count';btn.append(count);
+  btn.onclick=()=>{if(selectedProductSection===section)return;selectedProductSection=section;productLimit=productPageSize;renderProducts();};
+  return btn;
  }));
  productSectionTabs.hidden=false;productSectionTabs.scrollLeft=scrolled;
- const choices=new Set([...productSectionOrder,...counts.keys()]);
- byId('product-section-options').replaceChildren(...[...choices].filter(section=>section!=='منتجات أخرى').map(section=>new Option(section)));
+ const choices=new Set([...productSectionOrder,...(storeProducts||[]).map(p=>cleanProductSectionName(p.store_section)),...counts.keys()]);
+ byId('product-section-options').replaceChildren(...[...choices].filter(section=>section&&section!=='منتجات أخرى').map(section=>new Option(section)));
 }
-
 function renderChipDraftSuggestions(){
  const details=byId('chip-draft-details');
  if(pharmacyMode||!storeProducts){details.hidden=true;return}
@@ -1816,8 +1858,9 @@ function stockLabel(product){
 function renderProducts(append=false){
   renderProductSectionTabs();
   renderChipDraftSuggestions();
-  const query=productSearch.value.trim().toLocaleLowerCase('ar-EG');
-  const items=(storeProducts||[]).filter(product=>(selectedProductSection==='الكل'||(selectedProductSection==='الشيبسي والتسالي'?isChipSection(productSectionFor(product)):(selectedProductSection==='المشروبات'?isBeverageSection(productSectionFor(product)):(selectedProductSection==='الجبن والألبان'?isCheeseDairySection(productSectionFor(product)):productSectionFor(product)===selectedProductSection))))&&(!query||product.name.toLocaleLowerCase('ar-EG').includes(query)));
+  const query=productSearch.value.trim();
+  // Product searches are global, regardless of the shortcut currently open.
+  const items=(storeProducts||[]).filter(product=>query?merchantMatchesSearch(product,query):(selectedProductSection==='الكل'||merchantShortcutFor(product)===selectedProductSection));
   const start=append?productLimit-productPageSize:0;
   const cards=items.slice(start,productLimit).map(product=>{
     const card=node('article'), actions=node('div');
@@ -1904,7 +1947,7 @@ function renderProducts(append=false){
   byId('no-product-matches').hidden=!storeProducts||(!query&&selectedProductSection==='الكل')||items.length>0;
   moreProducts.hidden=items.length<=productLimit;
 }
-productSearch.addEventListener('input',()=>{productLimit=productPageSize;renderProducts()});
+productSearch.addEventListener('input',()=>{if(productSearch.value.trim())selectedProductSection='الكل';productLimit=productPageSize;renderProducts()});
 moreProducts.onclick=()=>{productLimit+=productPageSize;renderProducts(true)};
 async function updateProduct(button,data){
   button.disabled=true;
