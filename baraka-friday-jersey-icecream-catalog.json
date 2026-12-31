@@ -1,0 +1,127 @@
+{
+  "title": "Al Baraka: Friday & Gersey sourced ice cream packaging photo catalog",
+  "rules": "New products MUST be unpublished, price_pending=1, price=0 and stock=0. Do not alter existing product prices, quantities or customer visibility. No guessed pack sizes. Product image must depict exact brand/product.",
+  "origin": "Friday retail product photos Alkhan Mart; Gersey manufacturer product photos Ice Food Egypt",
+  "products": [
+    {
+      "name": "فرايداي آيس كريم فولكانو فانيليا",
+      "brand": "فرايداي",
+      "store_section": "الآيس كريم",
+      "image": "https://alkhan-mart.com/images/thumbs/0004907_-_450.jpeg",
+      "source": "https://alkhan-mart.com/ايس-كريم-فرايداي-فولكانو-فانيليا",
+      "image_credit": "Alkhan Mart"
+    },
+    {
+      "name": "فرايداي آيس كريم مانجو زبدية",
+      "brand": "فرايداي",
+      "store_section": "الآيس كريم",
+      "image": "https://alkhan-mart.com/images/thumbs/0007461_-_450.jpeg",
+      "source": "https://alkhan-mart.com/ايس-كريم-فرايداي-مانجو-زبدية",
+      "image_credit": "Alkhan Mart"
+    },
+    {
+      "name": "فرايداي آيس كريم كوكيز ويتش ساندوتش",
+      "brand": "فرايداي",
+      "store_section": "الآيس كريم",
+      "image": "https://alkhan-mart.com/images/thumbs/0004910_-_450.jpeg",
+      "source": "https://alkhan-mart.com/فرايداي-ايس-كريم-كوكيز-ويتش",
+      "image_credit": "Alkhan Mart"
+    },
+    {
+      "name": "فرايداي آيس كريم كومبو فانيليا وكراميل كونو",
+      "brand": "فرايداي",
+      "store_section": "الآيس كريم",
+      "image": "https://alkhan-mart.com/images/thumbs/0004909_-_450.jpeg",
+      "source": "https://alkhan-mart.com/فرايداي-ايس-كريم-كومبو-فانيليا-وكراميل",
+      "image_credit": "Alkhan Mart"
+    },
+    {
+      "name": "فرايداي آيس كريم فولكانو دابل دارك شوكولاتة",
+      "brand": "فرايداي",
+      "store_section": "الآيس كريم",
+      "image": "https://alkhan-mart.com/images/thumbs/0003223_-_450.jpeg",
+      "source": "https://alkhan-mart.com/ايس-كريم-فرايداي-فولكانو-دابل-شوكليت",
+      "image_credit": "Alkhan Mart"
+    },
+    {
+      "name": "جيرسي استيك فنتاستيك - شوكولاتة وفستق",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Gersey-Fantastic-Stick-600x600.png",
+      "source": "https://icefoodeg.com/product/استيك-فنتاستيك-fantastic-stick/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي استيك كوكو بوم جوز هند",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Stick-Coco-Boom.png",
+      "source": "https://icefoodeg.com/product/كوكو-بوم-stick-coco-boom/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي كوب كلاودز شوكولاتة",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2024/07/clouds-chocolate.png",
+      "source": "https://icefoodeg.com/product/clouds-cup-كلاودس/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي ساندوتش فور يو 4U",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2024/07/4u-sandwich-new.png",
+      "source": "https://icefoodeg.com/product/4u-sandwich/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي كوب كراميل",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Caramel-cup.png",
+      "source": "https://icefoodeg.com/product/caramel-cup/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي استيك بانج شوكولاتة",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Bang-Stick-Chocolate-2.webp",
+      "source": "https://icefoodeg.com/product/bang-stick-chocolate/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي كونو فور يو 4U شوكولاتة",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/4U-cone-Chocolate.png",
+      "source": "https://icefoodeg.com/product/4u-cone-chocolate/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي كونو شوكولاتة",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Talqa-Cone-Chocolate.png",
+      "source": "https://icefoodeg.com/product/gersey-cone/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي استيك فانيليا",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Gersey-Vanilla.png",
+      "source": "https://icefoodeg.com/product/gersey-vanilla/",
+      "image_credit": "Ice Food Egypt"
+    },
+    {
+      "name": "جيرسي استيك شوكولاتة",
+      "brand": "جيرسي",
+      "store_section": "الآيس كريم",
+      "image": "https://icefoodeg.com/wp-content/uploads/2022/09/Gersey-Chocolate.png",
+      "source": "https://icefoodeg.com/product/استيك-جيرسي-شيكولاته-gersey-chocolate/",
+      "image_credit": "Ice Food Egypt"
+    }
+  ]
+}
