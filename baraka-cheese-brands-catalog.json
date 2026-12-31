@@ -1,5 +1,5 @@
 {
-  "title": "Al Baraka: verified cheese & brands image catalog",
+  "title": "Al Baraka: expanded sourced cheese brands, sizes & official Al Warraq photographs",
   "section": "الجبن",
   "notes": "Merchant 16 only; all new SKUs hidden with no price or stock, existing products unchanged; from original Carrefour brand image catalog and sourced additional brands including Obour Land, Rhodes, Domty, Panda, Al Warraq.",
   "products": [
@@ -718,6 +718,321 @@
       "image": "https://alwarraqegypt.com/assets/img/products/20250630015546.webp",
       "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
       "credit": "Al Warraq"
+    },
+    {
+      "name": "عبور لاند جبنة فيتا - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "445881",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h3c/h2c/10646238199838/445881_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-feta-cheese-125g/p/445881",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة كريمي - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "631782",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/631782/1729065603/631782_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-cream-cheese-125g/p/631782",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة نباتي بطعم الجبنة القديمة - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "590070",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/590070/1777875011/590070_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-old-cheese-125-g/p/590070",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة نباتي بطعم الرومي - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "590071",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5c/h57/50356741799966/590071_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/abour-land-rome-cheese-125-g/p/590071",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة فيتا طبيعي - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "661459",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/661459/1758205805/661459_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-feta-natural-125g/p/661459",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة نباتي بطعم الفلمنك - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "616048",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h27/hae/50356758413342/616048_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-cheese-flamank-125-gm/p/616048",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة فيتا بالشطة - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "473501",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2f/hd2/31900555345950/473501_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-feta-cheese-spicy-125g/p/473501",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة اسطنبولي - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "445882",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf7/hd8/33915868479518/445882_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-istanboly-cheese-125g/p/445882",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة براميلي - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "sku": "622008",
+      "image": "https://cdn.mafrservices.com/sys-master-root/heb/h3f/63373942063134/622008_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-bramilly-cheese-125-gm/p/622008",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "باندا جبنة فيتا بالبسطرمة - 250 جرام",
+      "brand": "باندا",
+      "section": "الجبن",
+      "sku": "676710",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/676710/1780824000/676710_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/panda-feta-pastrami-cheese-250g/p/676710",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "باندا جبنة براميلي - 250 جرام",
+      "brand": "باندا",
+      "section": "الجبن",
+      "sku": "359741",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/359741/1785330009/359741_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/panda-baramily-cheese-250g/p/359741",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رودس جبنة فيتا - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "sku": "501532",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/501532/1772698200/501532_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-feta-cheese-500g/p/501532",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رودس جبنة بالزيتون - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "sku": "501535",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/501535/1772698200/501535_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-chesse-with-olives-500g/p/501535",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رودس جبنة فلامنك - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "sku": "670884",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/670884/1768941000/670884_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-edam-chesse-500-g/p/670884",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رودس جبنة فلامنك - 250 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "sku": "670878",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/670878/1768941000/670878_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-edam-chesse-250-g/p/670878",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بلس لايت - 500 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "sku": "528377",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/528377/1775563800/528377_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-light-feta-cheese-plus-500g/p/528377",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بلس بالبسطرمة - 250 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "sku": "556308",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/556308/1775563800/556308_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-feta-plus-basterma-250-g/p/556308",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بطعم الشيدر - 500 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "sku": "631203",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/631203/1775563800/631203_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-feta-cheese-cheddar-500g/p/631203",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بطعم الرومي - 500 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "sku": "631205",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/631205/1775563800/631205_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-feta-cheese-romy-500g/p/631205",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "الوراق جبنة ثلاجة طبيعي",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015600.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة كريمي سادة - 150 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015529.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة كريمي رومي",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015515.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة كريمي رومي - 150 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015501.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة كريمي سادة - 4 كيلو",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015414.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة كريمي سادة",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630013246.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة اسطنبولي",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630013230.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي بلدي مسوي",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630013216.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي بلدي طازج - 1 كيلو",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630013155.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي - 4 كيلو",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015358.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي أصفر",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015341.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي أصفر - 4 كيلو",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015325.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي أصفر - 800 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015309.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي بالزيتون",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015253.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي بالزيتون - 4 كيلو",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015237.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة براميلي بالزيتون - 800 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015203.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة بطعم البرجر - 150 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630014622.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
+    },
+    {
+      "name": "الوراق جبنة بطعم البسطرمة - 150 جرام",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630014545.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=2",
+      "credit": "Al Warraq official manufacturer"
     }
   ]
 }
