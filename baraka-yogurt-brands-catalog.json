@@ -1,0 +1,373 @@
+{
+  "title": "Al Baraka yogurt, Greek yogurt, flavoured yogurt and yogurt drinks",
+  "import_key": "baraka-yogurt-brands-20261231-v1",
+  "rules": "Only Al Baraka supermarket; add product photo and real size without changing existing prices, photos, inventory or publication. New products remain hidden 0 price 0 stock until verified by merchant; 5+1 and 9+3 are bundles.",
+  "products": [
+    {
+      "name": "المراعي زبادي سادة عرض 5+1 × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2386/f132994266674469707134-1.png",
+      "source": "https://www.osmanmarket.com/p/2386",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي طبيعي عرض 4 علب × 75 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2534/f132861946786301977129-1.png",
+      "source": "https://www.osmanmarket.com/p/2534",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي لايت عرض 5+1 × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2537/f132829086706316813033-1.png",
+      "source": "https://www.osmanmarket.com/p/2537",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي يوجو زبادي مشروب بالخوخ - 440 مل",
+      "section": "الزبادي المشروب",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3258/f132829098148881291066-1.png",
+      "source": "https://www.osmanmarket.com/p/3258",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي يوناني بالفراولة - 180 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4511/f132880936368695925125-1.png",
+      "source": "https://www.osmanmarket.com/p/4511",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي يوناني سادة 5% - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4521/f132829068632218450011-1.png",
+      "source": "https://www.osmanmarket.com/p/4521",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي يوناني سادة 2% - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4523/f132829089386060086048-1.png",
+      "source": "https://www.osmanmarket.com/p/4523",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي يوناني كامل الدسم 7% - 180 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4787/f132828419695413638412-1.png",
+      "source": "https://www.osmanmarket.com/p/4787",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي يوناني بالخوخ - 180 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4512/f132880936642185205126-1.png",
+      "source": "https://www.osmanmarket.com/p/4512",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي لايت عرض 5+1 × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2385/f132994263340303349133-1.png",
+      "source": "https://www.osmanmarket.com/p/2385",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي طبيعي كامل الدسم - 170 جم",
+      "section": "الزبادي السادة",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2377/f132828405962103070368-1.png",
+      "source": "https://www.osmanmarket.com/p/2377",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي يوناني بالفراولة - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4522/f132828410119336548392-1.png",
+      "source": "https://www.osmanmarket.com/p/4522",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "دانون أوكو زبادي يوناني لايت 0.2%",
+      "section": "الزبادي اليوناني",
+      "brand": "دانون",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/6182/f132829106011150987082-1.png",
+      "source": "https://www.osmanmarket.com/p/6182",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي يوناني بالتوت الأزرق - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/8550/f133001142456140862145-1.png",
+      "source": "https://www.osmanmarket.com/p/8550",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي طبيعي عائلي - 475 جم",
+      "section": "الزبادي السادة",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3618/f132837924039124414109-1.png",
+      "source": "https://www.osmanmarket.com/p/3618",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "مزارع دينا زبادي طبيعي سادة عرض 3+1",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "مزارع دينا",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3635/f132829069245678207015-1.png",
+      "source": "https://www.osmanmarket.com/p/3635",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي تريتس زبادي بالخوخ - 105 جم",
+      "section": "الزبادي بالفواكه",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2382/f132828407255102524376-1.png",
+      "source": "https://www.osmanmarket.com/p/2382",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "دانون زبادي يوناني سادة - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "دانون",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3241/f132829091148930916058-1.png",
+      "source": "https://www.osmanmarket.com/p/3241",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي تريتس زبادي بالمانجو - 105 جم",
+      "section": "الزبادي بالفواكه",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3363/f132828416534589124400-1.png",
+      "source": "https://www.osmanmarket.com/p/3363",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو فراولة - 220 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2543/f132828408833258451386-1.png",
+      "source": "https://www.osmanmarket.com/p/2543",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو توت مشكل - 440 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3338/f132861952915940077138-1.png",
+      "source": "https://www.osmanmarket.com/p/3338",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو خوخ - 220 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2544/f132828417469555362404-1.png",
+      "source": "https://www.osmanmarket.com/p/2544",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو فراولة - 440 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2540/f132828420857840882418-1.png",
+      "source": "https://www.osmanmarket.com/p/2540",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو توت مشكل - 220 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/3628/f132841398332228681008-1.png",
+      "source": "https://www.osmanmarket.com/p/3628",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو مانجو - 220 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2545/f132828416123779385398-1.png",
+      "source": "https://www.osmanmarket.com/p/2545",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي يوجو زبادي مشروب بالفراولة - 220 مل",
+      "section": "الزبادي المشروب",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2373/f132829106428104835084-1.png",
+      "source": "https://www.osmanmarket.com/p/2373",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو خوخ - 440 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2541/f132829097633761827064-1.png",
+      "source": "https://www.osmanmarket.com/p/2541",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادو مانجو - 440 مل",
+      "section": "الزبادي المشروب",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2542/f132829090847013648056-1.png",
+      "source": "https://www.osmanmarket.com/p/2542",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "المراعي زبادي سادة عرض 9+3 × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "المراعي",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/6721/f132841397857751542006-1.png",
+      "source": "https://www.osmanmarket.com/p/6721",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "جهينة زبادي يوناني بالتوت المشكل - 180 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "جهينة",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/4925/f132880935950255231124-1.png",
+      "source": "https://www.osmanmarket.com/p/4925",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "دانون زبادي طبيعي - 160 جم",
+      "section": "الزبادي السادة",
+      "brand": "دانون",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/649964/1751351403/649964_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/full-fat-yogurt/danone-plain-160g-save-2-egp/p/649964",
+      "credit": "Carrefour Egypt",
+      "sku": "649964"
+    },
+    {
+      "name": "دانون زبادي يوناني بالفراولة - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "دانون",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf4/hcb/63607127834654/632593_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/flavored-greek-yogurt/danone-greek-strawberry-170-g/p/632593",
+      "credit": "Carrefour Egypt",
+      "sku": "632593"
+    },
+    {
+      "name": "جهينة زبادي طبيعي - 180 جم",
+      "section": "الزبادي السادة",
+      "brand": "جهينة",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/649428/1740409203/649428_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/full-fat-yogurt/juhayna-plain-yoghurt-180gsave-2egp/p/649428",
+      "credit": "Carrefour Egypt",
+      "sku": "649428"
+    },
+    {
+      "name": "جهينة زبادي طبيعي - 12 علبة × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "جهينة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h0b/hfa/26626187853854/442823_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/plain-yogurt/juhayna-natural-yoghurt-105g-9-3/p/442823",
+      "credit": "Carrefour Egypt",
+      "sku": "442823"
+    },
+    {
+      "name": "جهينة زبادي بالفراولة - 105 جم",
+      "section": "الزبادي بالفواكه",
+      "brand": "جهينة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/he3/he6/50311383777310/616306_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/flavoured-yoghurt/juhayna-strawberry-yogurt-105gm/p/616306",
+      "credit": "Carrefour Egypt",
+      "sku": "616306"
+    },
+    {
+      "name": "جهينة زبادي بالخوخ - 105 جم",
+      "section": "الزبادي بالفواكه",
+      "brand": "جهينة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h65/hdf/50311383515166/616307_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/flavoured-yoghurt/juhayna-peach-yogurt-105-g/p/616307",
+      "credit": "Carrefour Egypt",
+      "sku": "616307"
+    },
+    {
+      "name": "جهينة زبادي بالتوت المشكل - 105 جم",
+      "section": "الزبادي بالفواكه",
+      "brand": "جهينة",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha6/h6e/50311382302750/616308_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/flavoured-yoghurt/juhayna-mixed-berries-yogurt-105-g/p/616308",
+      "credit": "Carrefour Egypt",
+      "sku": "616308"
+    },
+    {
+      "name": "المراعي زبادي طبيعي - 165 جم",
+      "section": "الزبادي السادة",
+      "brand": "المراعي",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/336358/1751274005/336358_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/plain-yogurt/almarai-natural-yoghurt-170g/p/336358",
+      "credit": "Carrefour Egypt",
+      "sku": "336358"
+    },
+    {
+      "name": "المراعي زبادي لايت - 105 جم",
+      "section": "الزبادي السادة",
+      "brand": "المراعي",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h09/hf7/27322085474334/312660_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/low-fat-yogurt/almarai-light-yoghurt-105g/p/312660",
+      "credit": "Carrefour Egypt",
+      "sku": "312660"
+    },
+    {
+      "name": "المراعي زبادي يوناني سادة 0.2% - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "المراعي",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hb2/h0f/51848388411422/622116_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/greek-yogurt/almarai-greek-yogurt-0-170gm/p/622116",
+      "credit": "Carrefour Egypt",
+      "sku": "622116"
+    },
+    {
+      "name": "مزارع دينا زبادي يوناني سادة - 170 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "مزارع دينا",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hfb/hf0/48028775907358/605979_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/greek-yogurt/dina-farms-greek-yogurt-170-g/p/605979",
+      "credit": "Carrefour Egypt",
+      "sku": "605979"
+    },
+    {
+      "name": "يوبوليس زبادي يوناني سادة لايت 0.2% - 150 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "يوبوليس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595129/1771837200/595129_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/greek-yogurt/yopolis-greek-natural-0-2-fat-150g/p/595129",
+      "credit": "Carrefour Egypt",
+      "sku": "595129"
+    },
+    {
+      "name": "يوبوليس زبادي يوناني بالتوت المشكل - 150 جم",
+      "section": "الزبادي اليوناني",
+      "brand": "يوبوليس",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/595137/1725271205/595137_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/flavored-greek-yogurt/yopolis-greek-mixed-berries-150g/p/595137",
+      "credit": "Carrefour Egypt",
+      "sku": "595137"
+    },
+    {
+      "name": "نستله زبادي فروتس بالتوت المشكل - 3 علب × 105 جم",
+      "section": "عبوات الزبادي والعروض",
+      "brand": "نستله",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h8e/hf7/11886153957406/536008_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/flavoured-yoghurt/nestle-mix-berries-yogurt-105g-3-w/p/536008",
+      "credit": "Carrefour Egypt",
+      "sku": "536008"
+    }
+  ]
+}
