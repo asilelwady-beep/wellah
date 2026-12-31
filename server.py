@@ -1421,7 +1421,8 @@ def dispatch_driver_has_fresh_gps(driver):
 
 
 def merchant_shop(db, user_id):
-    if db.execute("SELECT value FROM settings WHERE key='merchant_app_paused'").fetchone() == ('1',):
+    pause = db.execute("SELECT value FROM settings WHERE key='merchant_app_paused'").fetchone()
+    if pause and pause['value'] == '1':
         return None
     return db.execute('''SELECT m.id,m.name,m.category,m.product_discount_percent,m.product_discount_ids FROM merchants m
         JOIN merchant_accounts a ON a.merchant_id=m.id
@@ -1727,7 +1728,7 @@ def product_illustration(name,category):
 
 def warehouse_for_category(db, category):
     """Use the owner's saved pickup point for products from their own stock."""
-    existing=db.execute("SELECT id FROM merchants WHERE name='مخزن ولعه' AND category=? AND active=1 ORDER BY id LIMIT 1",(category,)).fetchone()
+    existing=db.execute("SELECT id FROM merchants WHERE name IN ('مخزن ولعه','متجر ولعة') AND category=? AND active=1 ORDER BY id LIMIT 1",(category,)).fetchone()
     if existing: return existing['id']
     settings={r['key']:r['value'] for r in db.execute("SELECT key,value FROM settings WHERE key IN ('warehouse_area','warehouse_address','warehouse_lat','warehouse_lon')")}
     if len(settings)!=4: return None
@@ -4629,7 +4630,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
                     for category in db.execute("SELECT name FROM categories WHERE name<>'مطاعم'").fetchall():
                         name=category['name']
-                        existing=db.execute("SELECT id FROM merchants WHERE name='مخزن ولعه' AND category=? ORDER BY id LIMIT 1",(name,)).fetchone()
+                        existing=db.execute("SELECT id FROM merchants WHERE name IN ('مخزن ولعه','متجر ولعة') AND category=? ORDER BY id LIMIT 1",(name,)).fetchone()
                         if existing:
                             mid=existing['id']
                             db.execute('UPDATE merchants SET area=?,address=?,lat=?,lon=?,active=1 WHERE id=?',(area,address,lat,lon,mid))
@@ -5071,6 +5072,7 @@ class Handler(BaseHTTPRequestHandler):
                     items = []
                     medicine_review = False
                     requires_prescription = False
+                    driver_purchase = False
                     prescription_only = data.get('prescription_only') is True
                     if (prescription_only and kind!='products') or (data.get('prescription') and not prescription_only):
                         raise ValueError('أرسل الروشتة بطلب مستقل إلى صيدلية محددة')
@@ -5434,6 +5436,8 @@ class Handler(BaseHTTPRequestHandler):
                             assign(db,oid)
                     elif action == 'decline_quote' and o['status']=='quote_pending':
                         db.execute("UPDATE orders SET status='cancelled' WHERE id=?",(oid,))
+                        if is_driver_purchase_order(db,o):
+                            db.execute("UPDATE featured_rewards SET used_order_id=NULL WHERE used_order_id=? AND kind IN ('discount','customer_shipping','customer_order')",(oid,))
                         log(db,oid,'رفض العميل السعر')
                         if o['pharmacy_reply'] is not None:
                             chat_notifications.order_update(db,oid,'declined')
