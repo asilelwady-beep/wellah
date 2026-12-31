@@ -5061,6 +5061,7 @@ class Handler(BaseHTTPRequestHandler):
                     previous=db.execute('SELECT id,order_number,status,total,payment_status,driver_id FROM orders WHERE user_id=? AND client_request_id=?',(user['id'],request_id)).fetchone()
                     if previous: return self.respond({'ok':True,'id':previous['id'],'order_number':previous['order_number'],'status':previous['status'],'total':previous['total'],'payment_status':previous['payment_status'],'driver_id':previous['driver_id'],'duplicate':True})
                     kind = data["kind"]
+                    interim_order = kind=='products' and temporary_market.enabled(db)
                     check_service_kind(kind)
                     if kind not in ("products", "delivery", "ride", "custom"): raise ValueError("نوع خدمة غير معروف")
                     parcel={}
@@ -5105,6 +5106,11 @@ class Handler(BaseHTTPRequestHandler):
                     shops=combined_pickups(db,data)
                     pickup_ids={shop['id'] for shop in shops}
                     catalog_order = kind == "products" and data.get("catalog_order") is True
+                    if interim_order:
+                        if not catalog_order or data.get('merchant_id') or pickup_ids or data.get('prescription_only'):
+                            raise ValueError('الطلبات حاليًا من مخزون ولعة المؤقت فقط')
+                        if payment!='cash':
+                            raise ValueError('الدفع حاليًا نقدًا بعد الموافقة على السعر')
                     if kind == "products":
                         merchant=db.execute('SELECT * FROM merchants WHERE id=? AND active=1 AND NOT deleted',(int(data.get('merchant_id') or 0),)).fetchone()
                         if not merchant and not catalog_order: raise ValueError('اختر محلًا أو صيدلية متاحة')
@@ -5129,14 +5135,16 @@ class Handler(BaseHTTPRequestHandler):
                         for it in data.get("items", []):
                             qty = float(it["quantity"])
                             requested_amount = it.get('spend_amount')
-                            p = catalog_order_product(db, it["product_id"], 0.01 if requested_amount is not None else qty)[0] if catalog_order else db.execute("SELECT * FROM products WHERE id=? AND active=1", (it["product_id"],)).fetchone()
+                            p = temporary_market.source_product(db, it["product_id"]) if interim_order else catalog_order_product(db, it["product_id"], 0.01 if requested_amount is not None else qty)[0] if catalog_order else db.execute("SELECT * FROM products WHERE id=? AND active=1", (it["product_id"],)).fetchone()
+                            if interim_order and requested_amount is not None:
+                                raise ValueError('حدد الوزن أو العدد؛ الشراء بمبلغ محدد غير متاح قبل التسعير')
                             if not p: raise ValueError('المنتج غير متاح')
                             if health_catalog_item(p): raise ValueError(HEALTH_DISABLED_MESSAGE)
                             if catalog_order and p['merchant_id']:
                                 require_open_merchant(db.execute('SELECT name,opens_at,closes_at FROM merchants WHERE id=?',
                                                                  (p['merchant_id'],)).fetchone(), order_time)
                             p = dict(p)
-                            p['price'] = merchant_product_price(p,product_discounts)
+                            p['price'] = 0 if interim_order else merchant_product_price(p,product_discounts)
                             if requested_amount is not None:
                                 try: requested_amount = float(requested_amount)
                                 except (TypeError,ValueError): raise ValueError('مبلغ المنتج غير صحيح')
@@ -5147,9 +5155,11 @@ class Handler(BaseHTTPRequestHandler):
                                 qty = requested_amount / unit_price
                             else:
                                 qty = order_quantity(p, qty)
+                            if interim_order and (qty>100 or (sold_by_weight(p) and qty>20)):
+                                raise ValueError('الكمية كبيرة؛ تواصل مع خدمة العملاء للطلبات الخاصة')
                             stock_qty = qty / weight_basis(p) if sold_by_weight(p) else qty
                             if any(existing['id'] == p['id'] for existing, _, _, _ in items): raise ValueError('منتج مكرر في السلة')
-                            if (not catalog_order and p['merchant_id'] not in allowed_merchants) or p["stock"] < stock_qty: raise ValueError("اختر منتجات من نفس المحل وبكمية متاحة")
+                            if not interim_order and ((not catalog_order and p['merchant_id'] not in allowed_merchants) or p["stock"] < stock_qty): raise ValueError("اختر منتجات من نفس المحل وبكمية متاحة")
                             unit_price=p['price']/weight_basis(p) if sold_by_weight(p) else p['price']
                             line_cents=order_line_cents(unit_price,qty) if sale_step_grams(p) else None
                             items.append((p, qty, requested_amount, line_cents))
@@ -5213,8 +5223,10 @@ class Handler(BaseHTTPRequestHandler):
                     ps = "confirmed" if payment == "cash" else "pending"
                     status = "awaiting_quote" if kind != "products" else ("medicine_review" if medicine_review else ("new" if payment == "cash" else "payment_review"))
                     order_number = new_order_number(db)
-                    cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,1 if kind=='products' else 0, now()))
+                    cur = db.execute("INSERT INTO orders(order_number,user_id,client_request_id,kind,customer,phone,area,address,details,vehicle,pickup,destination,payment,proof,reference,prescription,medicine_review,payment_status,status,total,delivery_fee,quote_accepted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (order_number,user['id'],request_id,kind, customer, phone, data["area"], address, str(data.get("details", "")), str(data.get("vehicle", "")), str(data.get("pickup", "")), str(data.get("destination", "")), payment, proof, str(data.get("reference", "")), prescription,1 if medicine_review else 0, ps, status, subtotal+fee, fee,0 if interim_order else 1 if kind=='products' else 0, now()))
                     oid = cur.lastrowid
+                    if interim_order:
+                        db.execute('UPDATE orders SET temporary_market=1 WHERE id=?',(oid,))
                     if shops:
                         db.execute('UPDATE orders SET extra_pickup_cents=? WHERE id=?',(km_quote['extra_pickup_cents'],oid))
                         db.executemany('INSERT INTO order_pickups(order_id,merchant_id,position,lat,lon) VALUES (?,?,?,?,?)',
@@ -5262,8 +5274,8 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('UPDATE orders SET service_key=?,latitude=?,longitude=?,merchant_id=?,pickup_lat=?,pickup_lon=?,shop_anywhere=?,pickup=? WHERE id=?',(service_key,lat,lon,merchant['id'] if merchant else None,None if kind=='products' and shop_anywhere else merchant['lat'] if merchant else pickup_lat,None if kind=='products' and shop_anywhere else merchant['lon'] if merchant else pickup_lon,1 if kind=='products' and shop_anywhere else 0,'محل أو صيدلية مناسبة يختارها الطيار' if catalog_order else 'أي سوبر ماركت قريب يختاره الطيار' if kind=='products' and shop_anywhere else str(data.get('pickup','')),oid))
                     for p, qty, requested_amount, line_cents in items:
                         stock_qty=qty / weight_basis(p) if sold_by_weight(p) else qty
-                        if catalog_order or not (kind=='products' and shop_anywhere): adjust_product_stock(db,p["id"],-stock_qty)
-                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents,pickup_merchant_id) VALUES (?,?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents,p['merchant_id'] if shops else None))
+                        if (catalog_order and not interim_order) or not (kind=='products' and shop_anywhere): adjust_product_stock(db,p["id"],-stock_qty)
+                        db.execute("INSERT INTO order_items(order_id,product_id,name,quantity,unit_price,unit,stock_quantity,requested_amount,line_cents,pickup_merchant_id) VALUES (?,?,?,?,?,?,?,?,?,?)", (oid, p["id"], p["name"], qty, p["price"] / weight_basis(p) if sold_by_weight(p) else p["price"], "كجم" if sold_by_weight(p) else "قطعة", 0 if interim_order or kind=='products' and shop_anywhere and not catalog_order else stock_qty, requested_amount,line_cents,p['merchant_id'] if shops else None))
                     log(db, oid, "أنشأ العميل الطلب")
                     if prescription_only:
                         chat_notifications.order_update(db,oid,'request')
