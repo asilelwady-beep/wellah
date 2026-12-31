@@ -96,7 +96,9 @@ def seed_baraka_laundry_soap(db, root, now):
             if source.startswith('https://www.carrefouregypt.com/mafegy/'):
                 sku = source.split('/p/')[-1].split('?')[0]
                 if image.startswith('https://cdn.mafrservices.com/'):
-                    if not sku.isdigit() or not re.search(r'/' + re.escape(sku) + r'_(?:main|[0-9]+)\\.jpg
+                    filename = image.split('?', 1)[0].rsplit('/', 1)[-1]
+                    if not sku.isdigit() or filename not in (sku + '_main.jpg', sku + '_1.jpg', sku + '_2.jpg'):
+                        raise ValueError('Carrefour photo / product mismatch: ' + name)
             checked.append((name, section, image, source, credit, key))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         logging.exception('Al Baraka laundry and soap manifest validation failed')
