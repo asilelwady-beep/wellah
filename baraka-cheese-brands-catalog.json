@@ -1,0 +1,723 @@
+{
+  "title": "Al Baraka: verified cheese & brands image catalog",
+  "section": "الجبن",
+  "notes": "Merchant 16 only; all new SKUs hidden with no price or stock, existing products unchanged; from original Carrefour brand image catalog and sourced additional brands including Obour Land, Rhodes, Domty, Panda, Al Warraq.",
+  "products": [
+    {
+      "name": "افانتي جبنة فيتا يوناني",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "578792",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha7/h17/27582454399006/578792_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/avanti-natural-greek-feta/p/578792",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بيرلا جبنة كريمي دابل",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "573121",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h32/hc3/17501620994078/573121_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/perla-double-cream-cheese/p/573121",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة اسطمبولي طازة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "323514",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h81/hec/30100589379614/323514_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/istanbuli-cheese-fresh/p/323514",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة براميلي",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "327042",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h6d/h1b/9342407966750/327042_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/bramily-cheese/p/327042",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة براميلي بالفلفل",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "327043",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hc5/h1b/9342407933982/327043_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/bramily-cheese-capsicum/p/327043",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة براميلي طازة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "345956",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h4a/he4/12572517924894/345956_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/cheese-bramily-fresh/p/345956",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة بيضاء ملح خفيف من الباتريك",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "520346",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h4d/h60/14072710070302/520346_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/albatrik-cheese-low-salt/p/520346",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة فيتا",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "345957",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h19/h16/14569484877854/345957_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/feta-cheese-whight/p/345957",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة قريش",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "327038",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5d/hc6/14609980260382/327038_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/karish-cheese/p/327038",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة كيرى بطعم البسطرمة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "441332",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/441332/1752577204/441332_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/kiri-flavor-basterma/p/441332",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة ملح خفيف قتيلو",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "487169",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h7a/hbf/45880927944734/487169_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/katilo-cheese-low-salt-kg/p/487169",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة ثلاجة ملح خفيف",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "301142",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/301142/1747227603/301142_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/egyptian-white-cheese/domty-talaga-low-salt/p/301142",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "المراعي جبنة فيتا بطعم الشيدر - 250 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "637555",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/637555/1724582403/637555_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/almarai-feta-cheese-cheddar-250g/p/637555",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "تشيزا جبنة اسطنبولي - 450 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "487810",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h76/h76/9347156443166/487810_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/cheesa-cheese-istanboli-450g/p/487810",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "تشيزا جبنة فيتا - 450 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "487811",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h78/h73/9347156508702/487811_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/cheesa-cheese-feta-450g/p/487811",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبن اسطنبولي طبيعي المراعي - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "666977",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/666977/1763467206/666977_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/al-marai-istanboli-cheese-natur450g/p/666977",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبن براميلي طبيعي المراعي - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "666978",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/666978/1763467206/666978_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/al-marai-barameli-cheese-natur450g/p/666978",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة أبيض طبيعي عبور لاند جولد - 250 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "678474",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/678474/1780824000/678474_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-cheese-natural-gold-250g/p/678474",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة اسطنبولي بلس دومتي - 500 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "450575",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/450575/1775563800/450575_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-istanboly-plus-cheese-500g/p/450575",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة بالزيتون عبور لاند - 500جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "407409",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/407409/1772530204/407409_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-cheese-olive-500g/p/407409",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة بيضاء عبور لاند جولد طرية طبيعية - 500 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "678471",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/678471/1778663400/678471_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-cheese-natural-gold-500g/p/678471",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة لافاش كى ريت فيتا - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "669650",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/669650/1769947800/669650_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/la-vache-feta-cheese-natural450g/p/669650",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة ملح خفيف قتيلو - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "488913",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf7/hb5/62006299656222/488913_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/katilo-law-salt-cheese-500g/p/488913",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بلس بالبسطرمة - 500 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "556307",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/556307/1775563800/556307_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-feta-plus-basterma-500-g/p/556307",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي فيتا جبنة طبيعي - 500 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "446647",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/446647/1775563800/446647_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-natural-feta-cheese-500g/p/446647",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "قتيلو جبنة اسطنبولي - 900 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "638672",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/638672/1726153203/638672_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/katilo-istunboly-natural-900g/p/638672",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "قتيلو جبنه اسطنبولى طبيعى - 250 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "660879",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/660879/1763636405/660879_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/katilo-istunboly-cheese-natural250g/p/660879",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "مزارع دينا جبنة أسطنبولي - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "581209",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h35/h56/47699592871966/581209_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/dina-farms-istanboli-cheese-450-g/p/581209",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "مزارع دينا جبنة بيضاء سوفت - 450 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "581208",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h12/h05/47699593101342/581208_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/dina-farms-soft-white-cheese-450-g/p/581208",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "مزارع دينا جبنة ملح خفيف - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "581207",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h34/h62/47699594084382/581207_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/dina-farms-low-salt-cheese-450-g/p/581207",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أڤانتي جبنة شيدر مدخنة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "229786",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h16/h6a/9294127726622/229786_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/avanti-smoked-cheddar/p/229786",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبن رومي سوفت",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "323519",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h4e/h50/9342437851166/323519_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/romy-cheese-soft/p/323519",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة إيدام تشيزا",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "279632",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha2/hf5/11343207301150/279632_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/cheesa-edam-cheese/p/279632",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة بطعم إيدام تشيزا",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "341117",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha2/h17/49567385518110/341117_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/cheesa-flavor-edam/p/341117",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة رومي اسبشيال",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "577352",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h1e/h78/27582453612574/577352_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/special-vacuum-romy-cheese/p/577352",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة رومي اكسترا فاكيوم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "577351",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf8/hda/27582452826142/577351_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/extra-vacuum-romy-cheese/p/577351",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة رومي قديمة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "612209",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h96/h46/49425750786078/612209_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/romy-old-cheese-special-pro/p/612209",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة شيدر احمر مطبوخة رابي",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "644357",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/644357/1732788004/644357_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/raby-red-cheese-processed-cheddar/p/644357",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "شيدر بالشطة أڤانتي",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "243323",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hcf/h40/14609973968926/243323_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/avanti-chili-cheddar/p/243323",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "شيدر حمراء أڤانتي",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "243324",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/243324/1752577204/243324_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/avanti-red-cheddar/p/243324",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كارفور جبنة رومي بطارخ",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "681276",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/681276/1784275166/681276_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/c4-romy-batarekh-cheese/p/681276",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كارفور جبنة رومي بطارخ بالفلفل",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "681277",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/681277/1786963200/681277_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/local-cheese/c4-romy-batarekh-with-pepper/p/681277",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة مزارع دينا ريكوتا - 250 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "672678",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/672678/1773570600/672678_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/mozzarella-cheese/dina-farms-ricotta-cheese-250g/p/672678",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "تشيزا جبنة شيدر مبشورة - 325 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "379710",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hf7/hb4/10066809061406/379710_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/shredded-cheese/cheesa-shredded-cheddar-325-gm/p/379710",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة موزاريلا مبشورة دومتي - 550 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "434115",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/434115/1775580002/434115_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/shredded-cheese/domty-mozzarella-cheese-550-g/p/434115",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة موزاريلا مبشورة - 280 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "11829",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/11829/1775580002/11829_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/shredded-cheese/domty-grated-mozzarella-cheese-280g/p/11829",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "برطمان جبنة سبريد بالزيتون بيرلا",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "575606",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h6b/h13/28116126269470/575606_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cheese-cottage/perla-olives-spread-cheese-jar/p/575606",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "بيرلا برطمان جبنة هالبينو سبريد",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "575604",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hd9/h0c/51951889776670/575604_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cheese-cottage/perla-jalapeno-spread-cheese-jar/p/575604",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة قريش مزارع دينا - 450 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "648679",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/648679/1740042004/648679_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cheese-cottage/dina-farms-cottage-cheese-450g/p/648679",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة قريش مزارع دينا - 900 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "648680",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/648680/1789480800/648680_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cheese-cottage/dina-farms-cottage-cheese-900g/p/648680",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أبو الولد جبنة مثلثات - 32 قطعة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "477574",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h01/he9/30236553969694/477574_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/abo-elwalad-triangle-cheese-32p/p/477574",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أبو الولد جبنة مثلثات - 8 قطع - 5 علب",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "536787",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h46/h82/30236706373662/536787_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/abo-elwalad-triangle-cheese-8p-5/p/536787",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أبو الولد جبنة مثلثات - 88 قطع",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "621376",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hd7/h68/62231626022942/621376_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/abo-elwalad-triangle-cheese-88-p/p/621376",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة كريمي دومتي لايت - 400 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "457074",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h84/hc5/10067693830174/457074_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/domty-creamy-cheese-light-380g/p/457074",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة مثلثات المراعي - 8 قطع",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "686157",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/686157/1787061600/686157_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/al-marai-triangle-cheese-8p/p/686157",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جبنة مثلثات لافاش كيري - 32 قطعة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "482313",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/482313/1739084159/482313_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/la-vache-qr-classic-32p/p/482313",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "صوص دومتي تشيز برجر - 250 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "682170",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/682170/1785240600/682170_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/domty-sauce-cheese-burger-250gm/p/682170",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "صوص دومتي جبنة شيدر - 250 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "682169",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/682169/1785244203/682169_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/domty-sauce-cheese-cheddar250g/p/682169",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة سبريد - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "499160",
+      "image": "https://cdn.mafrservices.com/sys-master-root/hc8/h27/10794739630110/499160_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/obour-land-spread-cream-cheese-500g/p/499160",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة مطبوخة قابلة للدهن بطعم الرومي - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "541295",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/541295/1750597305/541295_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/obour-land-spreadable-romy-500g/p/541295",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "قتيلو مش دمياطي - 550 جم",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "506807",
+      "image": "https://cdn.mafrservices.com/sys-master-root/he7/hc3/62006300049438/506807_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/katilo-mesh-domiaty-550g/p/506807",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كاتيلو جبنة كريمي - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "601460",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h2c/he3/62006300999710/601460_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/katilo-creamy-cheese-500-g/p/601460",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كيري جبنة كريمي سبريد - 150 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "496283",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h71/he5/30236558589982/496283_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/kiri-creamy-spread-150g/p/496283",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كيري جبنة كريمي سبريد - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "441287",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h46/h2a/30236550823966/441287_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/kiri-creamy-spread-cheese-500g/p/441287",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "لافاش كيري جبنة مثلثات - 16 قطعة",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "482311",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/482311/1739084580/482311_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/la-vache-qr-classic-16p/p/482311",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "لافاش كيري جبنة مثلثات - 8 قطع",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "482310",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/482310/1739085080/482310_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/la-vache-qr-classic-8p/p/482310",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "مزارع دينا جبنة شيدر سبريد - 500 جرام",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "616296",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h21/h03/50634021928990/616296_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/dinafarms-cheddar-spread-cheese500g/p/616296",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "مزارع دينا جبنة مثلثات - 8 قطع",
+      "section": "الجبن",
+      "brand": "من كتالوج البركة",
+      "sku": "625039",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h5e/h44/62891927765022/625039_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/soft-cream-cheese/dina-farms-triangle-cheese-8p/p/625039",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة فيتا - 250 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "image": "https://bucket.tawfeery.com/products/076bef9a-2a55-445a-b693-031461068558.webp",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-feta-cheese-250g/p/407404",
+      "credit": "Tawfeery"
+    },
+    {
+      "name": "عبور لاند جبنة فيتا - 500 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/407407/1772013600/407407_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-feta-cheese-500g/p/407407",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "عبور لاند جبنة نباتي بطعم الشيدر - 125 جرام",
+      "brand": "عبور لاند",
+      "section": "الجبن",
+      "image": "https://market.hypermousa.com/30115-large_default/%D8%B9%D8%A8%D9%88%D8%B1-%D9%84%D8%A7%D9%86%D8%AF-%D8%AC%D8%A8%D9%86%D9%87-%D8%A8%D8%B7%D8%B9%D9%85-%D8%A7%D9%84%D8%B4%D9%8A%D8%AF%D8%B1-125-%D8%AC%D8%B1%D8%A7%D9%85-%D8%B9%D8%A8%D9%88%D8%B1-%D9%84%D8%A7%D9%86%D8%AF.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/obour-land-chedar-cheese-125-g/p/590069",
+      "credit": "Hyper Mousa"
+    },
+    {
+      "name": "رودس جبنة فيتا - 250 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/501531/1772698200/501531_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-feta-cheese-250g/p/501531",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "رودس جبنة شيدر - 250 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/6902369464d3b816f63a4e3c.jpg?size=520",
+      "source": "https://www.talabat.com/ar/egypt/talabat-mart/product/رودس-جبنة-شيدر-250-جم/s/919532",
+      "credit": "Talabat"
+    },
+    {
+      "name": "رودس جبنة شيدر - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "image": "https://cdn.vatrin.app/alaajmy/jbnh-rwds--shydr-500-jram--0-1734318987996.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-cheddar-chesse-500-g/p/670881",
+      "credit": "Vatrin"
+    },
+    {
+      "name": "رودس جبنة فيتا بالقشطة - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "image": "https://media.altreeq.com/img/22/12/18/439583.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/rhodes-feta-cream-chesse-500-g/p/670882",
+      "credit": "Al Treeq"
+    },
+    {
+      "name": "رودس جبنة فيتا بالبسطرمة - 500 جرام",
+      "brand": "رودس",
+      "section": "الجبن",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/670883/1768928405/670883_main.jpg",
+      "source": "https://www.spinneys-egypt.com/ar/product/rhodes-cheese-pastrami-feta-500-g",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بلس - 250 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/ha7/hb2/9933171752990/408724_7.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/feta-white-cheese/domty-feta-plus-cheese-250g/p/408724",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "دومتي جبنة فيتا بلس لايت - 250 جرام",
+      "brand": "دومتي",
+      "section": "الجبن",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/528378/1775563800/528378_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/feta-white-cheese/domty-light-feta-cheese-plus-250g/p/528378",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "باندا جبنة فيتا أبيض - 250 جرام",
+      "brand": "باندا",
+      "section": "الجبن",
+      "image": "https://alkhan-mart.com/images/thumbs/0007130_-250-_450.jpeg",
+      "source": "https://alkhan-mart.com/باندا-جبن-فيتا-أبيض-250-جرام",
+      "credit": "Alkhan Mart"
+    },
+    {
+      "name": "باندا جورميه جبنة فيتا كاملة الدسم - 250 جرام",
+      "brand": "باندا",
+      "section": "الجبن",
+      "image": "https://alkhan-mart.com/images/thumbs/0007652_-250-_450.png",
+      "source": "https://alkhan-mart.com/باندا-جورميه-جبنة-فيتا-كامل-الدسم-خالي-من-الزيوت-النباتية-250-جرام",
+      "credit": "Alkhan Mart"
+    },
+    {
+      "name": "الوراق جبنة فيتا طبيعي",
+      "brand": "الوراق",
+      "section": "الجبن",
+      "image": "https://alwarraqegypt.com/assets/img/products/20250630015546.webp",
+      "source": "https://alwarraqegypt.com/ar/ProductsDetailsWeb?type=1",
+      "credit": "Al Warraq"
+    }
+  ]
+}
