@@ -1,6 +1,6 @@
 {
   "title": "Al Baraka Heinz Egyptian and international sauces, condiments and ketchup",
-  "import_key": "baraka-heinz-sauces-20261231-v1",
+  "import_key": "baraka-heinz-sauces-20261231-v2",
   "rules": "Only Al Baraka supermarket; new product records are hidden, price-pending, zero stock until merchant reviews size, image and usage rights. Preserve all existing product prices, stock, active flag and valid images; image source records retained.",
   "products": [
     {
@@ -170,6 +170,70 @@
       "image": "https://cdn.mafrservices.com/sys-master-root/h8b/h8a/27007511560222/236226_main.jpg",
       "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/aamerican-garden-ketchup-425-g/p/236226",
       "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز كاتشب طماطم - 195 جم",
+      "brand": "هاينز",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/623766/1723644603/623766_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/heinz-ketchup-195g/p/623766",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "هاينز كاتشب زجاج - 505 جم",
+      "brand": "هاينز",
+      "section": "الكاتشب",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/627795/1723711203/627795_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/ketchup/heinz-ketchup-505g/p/627795",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "جاردينو كاتشب طماطم - 500 جم",
+      "brand": "جاردينو",
+      "section": "الكاتشب",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/h01/hf4/14786757558302/492829_main.jpg_480Wx480H",
+      "source": "https://supermarket.kanbkam.com/eg/ar/giardino-tomato-ketchup-500-gram-CE492829",
+      "credit": "Kanbkam Egypt"
+    },
+    {
+      "name": "كاتشي كاتشب طماطم - 500 جم",
+      "brand": "كاتشي",
+      "section": "الكاتشب",
+      "image": "https://www.osmanmarket.com/us/136/pidwebp600/2686/f132828214291700359050-1.webp",
+      "source": "https://www.osmanmarket.com/p/2686",
+      "credit": "Osman Market"
+    },
+    {
+      "name": "هارفست صلصة طماطم - 375 جم",
+      "brand": "هارفست",
+      "section": "صلصة الطماطم",
+      "image": "https://talabat.dhmedia.io/image/darkstores-eg/EGY_6223001060895.JPG",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/harvest-tomato-paste-375-gm/s/902187",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "درة كاتشب طماطم - 500 جم",
+      "brand": "درة",
+      "section": "الكاتشب",
+      "image": "https://cdnprod.mafretailproxy.com/sys-master-root/ha2/h7d/14786619867166/436377_main.jpg_480Wx480H",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/ketchup/durra-ketchup-500g/p/436377",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "كوكس كاتشب - 280 جم",
+      "brand": "كوكس",
+      "section": "الكاتشب",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/6996be1d948106e95947d28e.JPG",
+      "source": "https://www.talabat.com/egypt/talabat-mart/product/cooks-ketchup-sauce-280ml/s/937454",
+      "credit": "Talabat Mart Egypt"
+    },
+    {
+      "name": "قها صلصة طماطم - 300 جم",
+      "brand": "قها",
+      "section": "صلصة الطماطم",
+      "image": "https://azwaaa.com/cdn/shop/files/da80b72f0de2e6b98dc892b9d6810ef6.jpg?v=1727792215",
+      "source": "https://azwaaa.com/products/kaha-صلصة-طماطم-من-قها-تركيز-15-17-300-جرام",
+      "credit": "Azwaaa"
     }
   ]
 }

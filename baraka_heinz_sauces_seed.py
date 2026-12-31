@@ -6,9 +6,9 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-heinz-sauces-20261231-v1'
+IMPORT_KEY = 'baraka-heinz-sauces-20261231-v2'
 SECTIONS = {'الكاتشب','المايونيز','المستردة','صوصات وتتبيلات','صلصة الطماطم','الخل'}
-ALLOWED_BRANDS = {'هاينز','ديكسي ميلز','أيلو','أمريكان جاردن'}
+ALLOWED_BRANDS = {'هاينز','ديكسي ميلز','أيلو','أمريكان جاردن','جاردينو','كاتشي','هارفست','درة','كوكس','قها'}
 ALLOWED_IMAGE_HOSTS = ('https://cdn.mafrservices.com/pim-content/',
     'https://cdn.mafrservices.com/sys-master-root/',
     'https://cdnprod.mafretailproxy.com/sys-master-root/',
@@ -16,13 +16,19 @@ ALLOWED_IMAGE_HOSTS = ('https://cdn.mafrservices.com/pim-content/',
     'https://cdn.taw9eel.com/media/catalog/product/',
     'https://dixie-mills.com/images/thumbs/',
     'https://www.dixie-mills.com/images/thumbs/',
-    'https://www.riccostores.com/image/cache/')
+    'https://www.riccostores.com/image/cache/',
+    'https://www.osmanmarket.com/us/136/pidwebp600/',
+    'https://azwaaa.com/cdn/shop/files/')
 ALLOWED_SOURCE_HOSTS = ('https://www.carrefouregypt.com/mafegy/en/',
     'https://www.talabat.com/egypt/',
     'https://www.taw9eel.com/en/',
     'https://dixie-mills.com/en/',
     'https://www.dixie-mills.com/',
-    'https://www.riccostores.com/')
+    'https://www.riccostores.com/',
+    'https://www.carrefouregypt.com/mafegy/ar/',
+    'https://supermarket.kanbkam.com/eg/',
+    'https://www.osmanmarket.com/p/',
+    'https://azwaaa.com/products/')
 
 def _name_key(value):
     s = unicodedata.normalize('NFKC', str(value or '')).casefold()
@@ -80,6 +86,10 @@ def seed_baraka_heinz_sauces(db, root, now):
                 sku = source.split('/p/')[-1].split('?', 1)[0]
                 if not sku.isdigit() or ('/pidwebp600/' + sku + '/') not in image:
                     raise ValueError('Osman Market image/SKU mismatch: ' + name)
+            if source.startswith('https://www.osmanmarket.com/p/'):
+                sku = source.split('/p/')[-1].split('?', 1)[0]
+                if not sku.isdigit() or '/pidwebp600/' + sku + '/' not in image:
+                    raise ValueError('Osman product/photo mismatch: ' + name)
             if source.startswith('https://www.carrefouregypt.com/'):
                 sku = source.split('/p/')[-1].split('?', 1)[0]
                 if not sku.isdigit():
