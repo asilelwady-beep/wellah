@@ -11,7 +11,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-bulk-cheese-halawa-luncheon-20261231-v1'
+IMPORT_KEY = 'baraka-bulk-cheese-halawa-luncheon-20261231-v2'
 SECTION_NAMES = {'الجبن السايب','الحلاوة السايبة','اللانشون'}
 IMAGE_PREFIXES = (
     'https://cdn.mafrservices.com/',
@@ -19,6 +19,8 @@ IMAGE_PREFIXES = (
     'https://lifeglobe.net/xf/photoset/',
     'https://halalo.co.uk/images/',
     'https://www.osmanmarket.com/us/',
+    'https://mcprod.spinneys-egypt.com/',
+    'https://men-masr.com/cdn/shop/',
 )
 SOURCE_PREFIXES = (
     'https://www.carrefouregypt.com/mafegy/',
@@ -26,6 +28,8 @@ SOURCE_PREFIXES = (
     'https://lifeglobe.net/photos/',
     'https://halalo.co.uk/cultural-esellers/',
     'https://www.osmanmarket.com/p/',
+    'https://spinneys-egypt.com/ar/',
+    'https://men-masr.com/products/',
 )
 
 def _normalize(value):
@@ -41,8 +45,49 @@ def _normalize(value):
 def _key(value):
     return ' '.join(sorted(_normalize(value).split()))
 
+def _repair_olive_luncheon_photos(db, root, now):
+    """Only replace missing/placeholder olive luncheon pictures or the old Halwani olive link."""
+    path = Path(root) / 'baraka-bulk-deli-catalog.json'
+    if not path.is_file():
+        return
+    data = json.loads(path.read_text(encoding='utf-8'))['products']
+    olive_photos = {_key(p['name']): p for p in data
+                    if p.get('section') == 'اللانشون' and 'زيتون' in p.get('name', '')}
+    shops = []
+    for s in db.execute('SELECT id,name,category FROM merchants WHERE deleted=0'):
+        if 'البركه' in _normalize(s['name']).split() and (
+                'سوبر' in _normalize(s['category']) or 'بقال' in _normalize(s['category'])):
+            shops.append(s)
+    if len(shops) > 1:
+        shops = [s for s in shops if _normalize(s['name']) == 'البركه']
+    if len(shops) != 1:
+        return
+    shop_id = shops[0]['id']
+    fixed = 0
+    old_halwani = 'https://halalo.co.uk/images/detailed/62/Egyptia_Luncheo_Green_Olives.webp'
+    for p in db.execute('SELECT id,name,image FROM products WHERE merchant_id=? AND deleted=0', (shop_id,)):
+        match = olive_photos.get(_key(p['name']))
+        if not match:
+            continue
+        current = str(p['image'] or '').strip()
+        if current and not current.startswith('/product-illustration/') and current != old_halwani:
+            continue
+        db.execute('UPDATE products SET image=?,image_credit=? WHERE id=? AND merchant_id=? AND deleted=0',
+                   (match['image'],match['credit'],p['id'],shop_id))
+        db.execute('''UPDATE baraka_bulk_deli_catalog_sources SET source_url=?,image_url=?,recorded_at=?
+                      WHERE product_id=?''', (match['source'],match['image'],now(),p['id']))
+        fixed += 1
+    if fixed:
+        logging.warning('Al Baraka olive luncheon image fix: repaired %s missing/legacy photos in merchant %s',
+                        fixed, shop_id)
+
+
 def seed_baraka_bulk_deli(db, root, now):
     path = Path(root) / 'baraka-bulk-deli-catalog.json'
+    try:
+        _repair_olive_luncheon_photos(db, root, now)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        logging.exception('Al Baraka olive luncheon photo repair skipped due to error')
     if not path.is_file():
         return
     if db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(IMPORT_KEY,)).fetchone():

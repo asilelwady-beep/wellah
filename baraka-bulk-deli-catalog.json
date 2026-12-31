@@ -1,7 +1,7 @@
 {
   "title": "Al Baraka weighted cheese, bulk halawa and luncheon catalogue",
-  "import_key": "baraka-bulk-cheese-halawa-luncheon-20261231-v1",
-  "rules": "Add as hidden zero-price zero-stock drafts, no modification of any published or priced product; weighted goods 10g step min 100g merchant adjustable",
+  "import_key": "baraka-bulk-cheese-halawa-luncheon-20261231-v2",
+  "rules": "Add only to Al Baraka as hidden zero-price zero-stock drafts. Re-import idempotently without modifying existing prices, stock or publication. Repair missing olive luncheon images and known obsolete Halwani source safely; weighted goods 10g step min 100g merchant adjustable.",
   "products": [
     {
       "name": "جبنة رومي قديمة سايبة",
@@ -369,9 +369,10 @@
       "is_weight": true,
       "weight_step_g": 10,
       "min_weight_g": 100,
-      "image": "https://halalo.co.uk/images/detailed/62/Egyptia_Luncheo_Green_Olives.webp",
-      "source": "https://halalo.co.uk/cultural-esellers/chilled-halal-food/mortadella-and-salami/halwani-brothers-luncheon-slices-with-olives/",
-      "credit": "Halalo"
+      "image": "https://cdn.mafrservices.com/sys-master-root/h0c/hc0/14569481109534/318618_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/beef/halwani-olive-bf-lnchon/p/318618",
+      "credit": "Carrefour Egypt",
+      "sku": "318618"
     },
     {
       "name": "لانشون بقري بالفلفل الأسود من أطياب",
@@ -382,6 +383,26 @@
       "image": "https://www.osmanmarket.com/us/136/pidwebp600/6334/f132797297443061783058-1.webp",
       "source": "https://www.osmanmarket.com/p/6334",
       "credit": "Osman Market"
+    },
+    {
+      "name": "رول لانشون بقري حلواني بالزيتون - 250 جم",
+      "section": "اللانشون",
+      "is_weight": false,
+      "weight_step_g": 10,
+      "min_weight_g": 100,
+      "image": "https://mcprod.spinneys-egypt.com/media/catalog/product/cache/74c1057f7991b4edb2bc7bdaa94de933/3/5/355388.jpg?format=webp",
+      "source": "https://spinneys-egypt.com/ar/halwani-beef-luncheon-with-olives-roll-250-gm",
+      "credit": "Spinneys Egypt"
+    },
+    {
+      "name": "لانشون فراخ بالزيتون من حلواني",
+      "section": "اللانشون",
+      "is_weight": true,
+      "weight_step_g": 10,
+      "min_weight_g": 100,
+      "image": "https://men-masr.com/cdn/shop/files/WhatsAppImage2023-10-07at10.41.28AM.jpg?v=1696666475&width=1445",
+      "source": "https://men-masr.com/products/luncheon-halwani-1kg",
+      "credit": "MenMasr"
     }
   ]
 }
