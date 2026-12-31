@@ -30,7 +30,9 @@ def fresh_vegetable(row):
                 or 'خضار طازج' in name or 'خضروات طازجه' in name or 'فاكهه طازجه' in name)
 
 def clone_baraka_to_baqala(db, now):
-    if db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(KEY,)).fetchone(): return
+    if db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(KEY,)).fetchone():
+        restore_fruit_products_to_baqala(db,now)
+        return
     shops=[dict(m) for m in db.execute('SELECT id,name,category,area,address,active FROM merchants WHERE deleted=0')]
     src=[m for m in shops if m['id']==16 and 'البركه' in normalize(m['name']) and ('سوبر' in normalize(m['category']) or 'بقال' in normalize(m['category']))]
     dest=[m for m in shops if m['id']==15 and normalize(m['name'])=='البقاله الجديده' and normalize(m['area'])=='ميت رهينه' and ('سوبر' in normalize(m['category']) or 'بقال' in normalize(m['category']))]
@@ -81,3 +83,50 @@ def clone_baraka_to_baqala(db, now):
         db.execute('ROLLBACK TO SAVEPOINT baqala_catalog_clone')
         db.execute('RELEASE SAVEPOINT baqala_catalog_clone')
         logging.exception('BAQALA-CLONE ROLLED BACK, no catalog replacement persisted')
+
+
+FRUIT_EXTRA_KEY='baqala-gadida-restore-fruit-nonvegetables-20261231-v1'
+FRUITS=re.compile(r'^(?:ال)?(?:تفاح|موز|برقوق|كليمنتين|برتقال|يوسفي|مانجو|رمان|جوافه|عنب|بطيخ|شمام|خوخ|تين|كمثري|فراوله|اناناس|كيوي|افوكادو|بلح|تمر|ليمون|جريب فروت|مشمش|كرز|زيتون)(?:\s|$)')
+
+def restore_fruit_products_to_baqala(db,now):
+    """The owner excluded vegetables, not fruit: add source fruit SKUs omitted by the initial clone."""
+    if db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(FRUIT_EXTRA_KEY,)).fetchone(): return
+    original=db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(KEY,)).fetchone()
+    shops=list(db.execute('SELECT id,name,area FROM merchants WHERE id IN (15,16) AND deleted=0'))
+    if not original or len(shops)!=2:
+        logging.warning('BAQALA-FRUIT SKIP: clone or shop guards missing')
+        return
+    names={x['id']:(normalize(x['name']),normalize(x['area'])) for x in shops}
+    if 'البركه' not in names[16][0] or names[15] != ('البقاله الجديده','ميت رهينه'):
+        logging.warning('BAQALA-FRUIT SKIP: destination identity mismatch')
+        return
+    mapped={x[0] for x in db.execute('SELECT source_id FROM baqala_catalog_clone_map WHERE import_key=?',(KEY,))}
+    candidates=[dict(p) for p in db.execute('SELECT * FROM products WHERE merchant_id=16 AND deleted=0 ORDER BY id')
+                if p['id'] not in mapped and not p['offer_pack']
+                and FRUITS.search(normalize(p['name']))]
+    logging.warning('BAQALA-FRUIT PREVIEW: matching_fruit=%d names=%s',len(candidates),[x['name'] for x in candidates])
+    if len(candidates)>100:
+        logging.error('BAQALA-FRUIT ABORT: too many candidate products')
+        return
+    columns=[r['name'] for r in db.execute('PRAGMA table_info(products)')]
+    fields=[x for x in columns if x!='id']
+    q=lambda x:'"'+x.replace('"','""')+'"'
+    insert='INSERT INTO products ('+','.join(map(q,fields))+') VALUES ('+','.join('?' for _ in fields)+')'
+    db.execute('SAVEPOINT baqala_restore_fruit')
+    try:
+        previous=db.execute('SELECT COUNT(*) FROM products WHERE merchant_id=15 AND deleted=0').fetchone()[0]
+        stamp=now()
+        for item in candidates:
+            row=[15 if col=='merchant_id' else item[col] for col in fields]
+            copied_id=db.execute(insert,row).lastrowid
+            db.execute('INSERT INTO baqala_catalog_clone_map VALUES (?,?,?,?)',
+                       (FRUIT_EXTRA_KEY,item['id'],copied_id,stamp))
+        current=db.execute('SELECT COUNT(*) FROM products WHERE merchant_id=15 AND deleted=0').fetchone()[0]
+        if current!=previous+len(candidates): raise ValueError('Unexpected fruit-copy totals')
+        db.execute('INSERT INTO catalog_imports VALUES (?,?)',(FRUIT_EXTRA_KEY,stamp))
+        db.execute('RELEASE SAVEPOINT baqala_restore_fruit')
+        logging.warning('BAQALA-FRUIT SUCCESS: added=%d total_target=%d, fresh vegetables remain excluded',len(candidates),current)
+    except Exception:
+        db.execute('ROLLBACK TO SAVEPOINT baqala_restore_fruit')
+        db.execute('RELEASE SAVEPOINT baqala_restore_fruit')
+        logging.exception('BAQALA-FRUIT ROLLED BACK')
