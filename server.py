@@ -777,6 +777,8 @@ def init():
         seed_baraka_bashayer_juice(db, ROOT, now)
         from baraka_icecream_catalog_seed import seed_baraka_icecream
         seed_baraka_icecream(db, ROOT, now)
+        from baraka_mega_icecream_catalog_seed import seed_baraka_mega_icecream
+        seed_baraka_mega_icecream(db, ROOT, now)
         purchase_key = 'owner-catalog-purchase-enable-20261013-v1'
         if not db.execute('SELECT 1 FROM catalog_imports WHERE key=?', (purchase_key,)).fetchone():
             db.execute("UPDATE products SET active=1 WHERE catalog_preview=1 AND price_pending=0 AND price>0 AND stock>0 AND category IN (SELECT name FROM categories WHERE active=1)")
