@@ -1,4 +1,4 @@
-"""Source-matched Yogurt, baking powder and vanilla catalogue: non-destructive Al Baraka import."""
+"""Photo-matched yogurt catalogue for Al Baraka only: no price, stock, or published product changes."""
 import json
 import logging
 import re
@@ -6,7 +6,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-yogurt-baking-20261231-v2'
+IMPORT_KEY = 'baraka-yogurt-brands-20261231-v1'
 SECTIONS = {'الزبادي السادة','الزبادي بالفواكه','الزبادي اليوناني','عبوات الزبادي والعروض','الزبادي المشروب'}
 IMAGE_PREFIXES = ('https://www.osmanmarket.com/us/136/pidwebp600/',
                   'https://cdn.mafrservices.com/sys-master-root/',
@@ -67,9 +67,10 @@ def seed_baraka_yogurt(db, root, now):
                 product_id = source.rsplit('/', 1)[-1]
                 if not product_id.isdigit() or ('/pidwebp600/' + product_id + '/') not in image:
                     raise ValueError('Photo page mismatch ' + name)
-            elif source.startswith('https://spinneys-egypt.com/ar/product/'):
-                if not image.startswith('https://mcprod.spinneys-egypt.com/'):
-                    raise ValueError('Spinneys image mismatch ' + name)
+            elif source.startswith('https://www.carrefouregypt.com/mafegy/'):
+                sku = source.split('/p/')[-1].split('?')[0]
+                if not sku.isdigit() or not image.split('?', 1)[0].endswith('/' + sku + '_main.jpg'):
+                    raise ValueError('Carrefour product/photo mismatch ' + name)
             verified.append((name, section, image, source, credit, key))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         logging.exception('Yogurt catalogue validation failed')
