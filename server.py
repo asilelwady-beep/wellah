@@ -2116,7 +2116,7 @@ def customer_merchants(db):
 def load_customer_catalog(db):
     if temporary_market.enabled(db):
         products=temporary_market.catalogue(db)
-        return dict(products=[],draft_catalog=products,draft_catalog_ids=[p['id'] for p in products],
+        return dict(products=products,draft_catalog=products,draft_catalog_ids=[p['id'] for p in products],
                     categories=temporary_market.public_categories(db),merchants=[],store_groups=[],
                     temporary_market_mode=True)
     products=customer_products(db)
@@ -3480,7 +3480,7 @@ class Handler(BaseHTTPRequestHandler):
                 view['temporary_market_mode']=temporary_market.enabled(db)
                 if not compact_customer and view['temporary_market_mode']:
                     view['draft_catalog']=temporary_market.catalogue(db)
-                    view['products']=[]
+                    view['products']=view['draft_catalog']
                     view['store_groups']=[]
             if profile:
                 view['driver_announcements']=rows(db, """SELECT a.id,a.body,a.created_at,i.read_at
