@@ -1,0 +1,96 @@
+{
+  "title": "Al Baraka: Nestle/Froneri Mega ice cream (Egypt)",
+  "instructions": "Only add products as unpublished drafts; never alter existing prices, inventory, visibility, or photos. Size is tied to its source listing.",
+  "products": [
+    {
+      "name": "ميجا آيس كريم فانيليا باللوز - 95 جم",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "فانيليا باللوز",
+      "size": "95 جم",
+      "image": "https://metro-website-images.s3.eu-west-1.amazonaws.com/products/DE00107.jpg",
+      "source": "https://www.metro-markets.com/product/Nestle-Mega-Van-w--A-%26-C-Ice-Cream---95g/24718",
+      "image_credit": "Metro Markets"
+    },
+    {
+      "name": "ميجا آيس كريم شوكولاتة - 85 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "شوكولاتة",
+      "size": "85 مل",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/67e5035bd719e3338ccb2962.JPG",
+      "source": "https://www.carrefouregypt.com/mafegy/en/stick/nestle-mega-ice-cream-choco-85m/p/36617",
+      "image_credit": "Talabat Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم شوكولاتة بيضاء - 85 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "شوكولاتة بيضاء",
+      "size": "85 مل",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h58/h35/14623093719070/467952_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/stick/nestle-mega-ice-cream-white-85m/p/467952",
+      "image_credit": "Carrefour Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم بالبندق - 95 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "بندق",
+      "size": "95 مل",
+      "image": "https://metro-website-images.s3.eu-west-1.amazonaws.com/products/DE00872.jpg",
+      "source": "https://www.metro-markets.com/ar/product/Nestle-Mega-Haz.-%26-Ch.-Ice-Cream---95ml/24817",
+      "image_credit": "Metro Markets"
+    },
+    {
+      "name": "ميجا آيس كريم مانجو وفانيليا كرانش - 85 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "مانجو وفانيليا كرانش",
+      "size": "85 مل",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/688f51efddb61f22f5190b40.jpeg?size=520",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/stick/nestle-mega-mango-vanilla-crunch85m/p/651695",
+      "image_credit": "Talabat Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم فراولة وفانيليا كرانش - 85 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "فراولة وفانيليا كرانش",
+      "size": "85 مل",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/67e65964aa043612e9853e46.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/stick/mega-strawbery-vanilla-crunch-85m/p/629550",
+      "image_credit": "Talabat Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم كراميل مملح - 85 جم",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "كراميل مملح",
+      "size": "85 جم",
+      "image": "https://talabat.dhmedia.io/image/product-information-management/67e50344d719e3338ccb2831.JPG",
+      "source": "https://www.carrefouregypt.com/mafegy/en/stick/nestle-mega-salted-caramel-85ml/p/612425",
+      "image_credit": "Talabat Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم زبادي بالتوت الأسود - 85 جم",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "زبادي توت أسود",
+      "size": "85 جم",
+      "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/674350/1773570600/674350_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/stick/mega-blckberry-yoghurt-85m/p/674350",
+      "image_credit": "Carrefour Egypt"
+    },
+    {
+      "name": "ميجا آيس كريم دبل بصوص الفراولة - 85 مل",
+      "brand": "ميجا",
+      "store_section": "الآيس كريم",
+      "flavor": "دبل فراولة",
+      "size": "85 مل",
+      "image": "https://mcprod.spinneys-egypt.com/media/catalog/product/cache/74c1057f7991b4edb2bc7bdaa94de933/4/3/435983_ob1byu4fvdmymr9y.jpg",
+      "source": "https://spinneys-egypt.com/ar/nestle-mega-ice-cream-straw-cream-85ml",
+      "image_credit": "Spinneys Egypt"
+    }
+  ]
+}
