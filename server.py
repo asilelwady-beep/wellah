@@ -771,6 +771,8 @@ def init():
         seed_baraka_chips(db, ROOT, now)
         from baraka_fox_chips_seed import seed_baraka_fox_chips
         seed_baraka_fox_chips(db, ROOT, now)
+        from baraka_cheese_catalog_seed import seed_baraka_cheese
+        seed_baraka_cheese(db, ROOT, now)
         from baraka_juices_milk_catalog_seed import seed_baraka_juices_milk
         seed_baraka_juices_milk(db, ROOT, now)
         from baraka_energy_drinks_catalog_seed import seed_baraka_energy_drinks
