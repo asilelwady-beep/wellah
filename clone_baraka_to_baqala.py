@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 KEY='baqala-gadida-from-baraka-excluding-veg-20261231-v1'
-APPLY=False  # Diagnostic preview first. Switch on after reviewing identified shops and counts.
+APPLY=True  # Verified merchant IDs and preflight figures; transaction with backup/rollback.
 
 def normalize(x):
     x=unicodedata.normalize('NFKC',str(x or '')).lower()
@@ -14,22 +14,26 @@ def normalize(x):
     return re.sub(r'\s+',' ',re.sub(r'[^a-z0-9\u0621-\u064a]+',' ',x)).strip()
 
 VEG=re.compile(r'^(?:ال)?(?:طماطم|بصل|بطاطس|بطاطا|خيار|باذنجان|كوسه|جزر|ملوخيه|سبانخ|بروكلي|قرنبيط|كرنب|خس|جرجير|بقدونس|كزبره|شبت|كرفس|باميه|بسله|فاصوليا خضراء|ثوم|فجل|بنجر|لفت|فلفل رومي|فلفل الوان|ورق عنب)(?:\s|$)')
-PROCESSED=re.compile(r'صلصه|كاتشب|صوص|مخلل|معلب|مجمد|فروزن|عصير|شيبسي|نكهه|شوربه|مرقه|توابل|بهارات|خلطه|معجون|مسحوق|مجفف|طعم|زيت|جبنه|كريم')
+FRUIT=re.compile(r'^(?:ال)?(?:تفاح|موز|برتقال|يوسفي|مانجو|رمان|جوافه|عنب|بطيخ|شمام|خوخ|تين|كمثري|فراوله|اناناس|كيوي|افوكادو|بلح طازج)(?:\s|$)')
+PROCESSED=re.compile(r'صلصه|كاتشب|صوص|مخلل|معلب|مجمد|فروزن|عصير|شيبسي|نكهه|شوربه|مرقه|توابل|بهارات|خلطه|معجون|مسحوق|مجفف|طعم|زيت|جبنه|كريم|مفروم|مطبوخ|مقرمش|بودر|بوريه|مثلج')
+FRESH_SECTION=re.compile(r'خضار|خضروات|فاكه|فواكه|ورقيات|خضر طازج')
 
 def fresh_vegetable(row):
     section=normalize(row.get('store_section'))
     category=normalize(row.get('category'))
     name=normalize(row.get('name'))
-    if category in ('خضار','الخضار','خضروات','الخضروات'): return True
-    if section in ('خضار','الخضار','خضروات','الخضروات','الخضار الطازج','خضروات طازجه','ورقيات'): return True
-    if PROCESSED.search(name): return False
-    return bool(VEG.search(name) or 'خضار طازج' in name or 'خضروات طازجه' in name)
+    # Explicit processed/frozen foods belong in the grocery copy, even if
+    # their package happens to contain onion, tomato, peas or spinach.
+    if PROCESSED.search(section) or PROCESSED.search(name): return False
+    if FRESH_SECTION.search(section) or category in ('خضار','الخضار','خضروات','الخضروات','فاكه','الفاكهه'): return True
+    return bool(VEG.search(name) or FRUIT.search(name)
+                or 'خضار طازج' in name or 'خضروات طازجه' in name or 'فاكهه طازجه' in name)
 
 def clone_baraka_to_baqala(db, now):
     if db.execute('SELECT 1 FROM catalog_imports WHERE key=?',(KEY,)).fetchone(): return
     shops=[dict(m) for m in db.execute('SELECT id,name,category,area,address,active FROM merchants WHERE deleted=0')]
     src=[m for m in shops if m['id']==16 and 'البركه' in normalize(m['name']) and ('سوبر' in normalize(m['category']) or 'بقال' in normalize(m['category']))]
-    dest=[m for m in shops if 'البقاله الجديده' in normalize(m['name']) and ('سوبر' in normalize(m['category']) or 'بقال' in normalize(m['category']))]
+    dest=[m for m in shops if m['id']==15 and normalize(m['name'])=='البقاله الجديده' and normalize(m['area'])=='ميت رهينه' and ('سوبر' in normalize(m['category']) or 'بقال' in normalize(m['category']))]
     logging.warning('BAQALA-CLONE SHOPS source=%s dest=%s',[(x['id'],x['name']) for x in src],[(x['id'],x['name'],x['area']) for x in dest])
     if len(src)!=1 or len(dest)!=1 or src[0]['id']==dest[0]['id']:
         logging.warning('BAQALA-CLONE SKIP: expected unique source and destination; no changes')
