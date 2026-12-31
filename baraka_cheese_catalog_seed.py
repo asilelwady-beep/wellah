@@ -10,7 +10,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-cheese-brands-photos-20261231-v1'
+IMPORT_KEY = 'baraka-cheese-brands-photos-20261231-v2'
 SECTION = 'الجبن'
 ALLOWED_IMAGE = (
     'https://cdn.mafrservices.com/',
