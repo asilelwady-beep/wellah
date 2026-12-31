@@ -80,10 +80,10 @@ def apply_driver_purchase_rollout(db, now):
             new_product_id INTEGER NOT NULL, PRIMARY KEY(import_key,source_product_id))""")
         for item in old:
             db.execute('INSERT INTO driver_store_product_backup VALUES (?,?,?,?)',
-                       (KEY, item['id'], json.dumps(item, ensure_ascii=False, default=str), stamp))
+                       (KEY, item['id'], json.dumps({key: item[key] for key in ('active','deleted','catalog_preview')}, ensure_ascii=False), stamp))
         for merchant in [dict(dest), *named]:
             db.execute('INSERT OR IGNORE INTO driver_store_merchant_backup VALUES (?,?,?,?)',
-                       (KEY, merchant['id'], json.dumps(merchant, ensure_ascii=False, default=str), stamp))
+                       (KEY, merchant['id'], json.dumps({key: merchant[key] for key in ('name','active','deleted','opens_at','closes_at')}, ensure_ascii=False), stamp))
         archived = db.execute('UPDATE products SET deleted=1, active=0, catalog_preview=0 WHERE merchant_id=? AND deleted=0',
                               (dest['id'],)).rowcount
         for product in copy:
