@@ -4952,6 +4952,17 @@ class Handler(BaseHTTPRequestHandler):
                     if not re.fullmatch(r'AIza[A-Za-z0-9_-]{35}',key): raise ValueError('أدخل مفتاح Maps JavaScript API الصحيح من حساب جوجل')
                     db.execute('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('google_maps_browser_key',key))
                     return self.respond({'ok':True})
+                elif path == '/api/admin/temporary-market':
+                    if user['role']!='admin' or user['staff_permissions'] is not None:
+                        return self.respond({'error':'الإعداد متاح لمالك ولعة فقط'},403)
+                    if type(data.get('enabled')) is not bool:
+                        raise ValueError('حدد تشغيل أو إيقاف النظام المؤقت')
+                    db.execute("INSERT INTO settings(key,value) VALUES ('temporary_market_mode',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",('1' if data['enabled'] else '0',))
+                    # Invalidate both the full catalogue and the live client delta feed.
+                    db.execute("UPDATE admin_catalog_revision SET revision=lower(hex(randomblob(16))) WHERE id=1")
+                    db.execute("UPDATE customer_live_state SET version=version+1,reload_version=version+1 WHERE id=1")
+                    db.commit()
+                    return self.respond({'ok':True,'enabled':data['enabled']})
                 elif path == '/api/settings':
                     if user['role']!='admin': return self.respond({'error':'غير مصرح'},403)
                     current=dict(db.execute('SELECT key,value FROM settings'))
