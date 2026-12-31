@@ -789,6 +789,8 @@ def init():
         seed_baraka_tissues(db, ROOT, now)
         from baraka_heinz_sauces_seed import seed_baraka_heinz_sauces
         seed_baraka_heinz_sauces(db, ROOT, now)
+        from baraka_catalog_transfer_audit import audit_baraka_to_baqala
+        audit_baraka_to_baqala(db)
         from baraka_basbousa_desserts_seed import seed_baraka_basbousa_desserts
         seed_baraka_basbousa_desserts(db, ROOT, now)
         from baraka_juices_milk_catalog_seed import seed_baraka_juices_milk
