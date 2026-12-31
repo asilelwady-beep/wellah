@@ -5451,6 +5451,7 @@ class Handler(BaseHTTPRequestHandler):
                         total=(Decimal(str(o['total']))+amount).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
                         db.execute("UPDATE orders SET products_quote=?,total=?,status='quote_pending' WHERE id=?",(float(amount),float(total),oid))
                         log(db,oid,f'حدد المندوب سعر المنتجات {amount} جنيه وينتظر موافقة العميل')
+                        chat_notifications.order_update(db,oid,'price')
                     elif action == "price" and o['pharmacy_reply'] is None and (o["kind"] != "products" or o['prescription_only']) and o["status"] in ('awaiting_quote','quote_pending'):
                         try:
                             amount=Decimal(str(data.get('amount','')))
