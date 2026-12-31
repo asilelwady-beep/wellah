@@ -6,10 +6,10 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-IMPORT_KEY = 'baraka-laundry-sachets-dishwash-20261231-v1'
+IMPORT_KEY = 'baraka-laundry-sachets-dishwash-20261231-v2'
 SECTIONS = {'أكياس ومساحيق غسيل صغيرة', 'جل غسيل الملابس أكياس',
             'سائل غسيل الأطباق', 'عروض غسيل الأطباق'}
-ALLOWED_BRANDS = {'أوكسي', 'أريال', 'برسيل', 'بريل', 'فيري', 'فيبا'}
+ALLOWED_BRANDS = {'أوكسي', 'أريال', 'برسيل', 'بريل', 'فيري', 'فيبا', 'شايني', 'وفير'}
 ALLOWED_IMAGE_HOSTS = ('https://cdn.mafrservices.com/',
     'https://cdnprod.mafretailproxy.com/', 'https://assets.kenzz.com/',
     'https://alkhan-mart.com/', 'https://market.hypermousa.com/',
@@ -19,7 +19,8 @@ ALLOWED_SOURCE_HOSTS = ('https://www.carrefouregypt.com/',
     'https://kenzz.com/', 'https://alkhan-mart.com/',
     'https://market.hypermousa.com/', 'https://gomla-eg.com/',
     'https://shamel-store.net/', 'https://www.kanbkam.com/',
-    'https://www.filloffer.com/')
+    'https://www.filloffer.com/',
+    'https://supermarket.kanbkam.com/')
 
 def _name_key(value):
     s = unicodedata.normalize('NFKC', str(value or '')).casefold()

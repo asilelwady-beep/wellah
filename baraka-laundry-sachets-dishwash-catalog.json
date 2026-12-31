@@ -1,6 +1,6 @@
 {
   "title": "Al Baraka small laundry detergent sachets and all common hand dishwashing liquids",
-  "import_key": "baraka-laundry-sachets-dishwash-20261231-v1",
+  "import_key": "baraka-laundry-sachets-dishwash-20261231-v2",
   "rules": "Al Baraka merchant only. Add new branded variants as hidden price-pending zero-stock drafts with source images. Preserve all current item prices, stock, visibility and images. Supplier photos require merchant verification and rights review prior to publishing.",
   "products": [
     {
@@ -201,6 +201,38 @@
       "brand": "أوكسي",
       "image": "https://cdn.mafrservices.com/pim-content/EGY/media/product/634688/1748167203/634688_main.jpg",
       "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/oxi-d-w-l-yellow-lemon-350-ml/p/634688",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "شايني سائل غسيل الأطباق بالليمون - 4 لتر",
+      "section": "سائل غسيل الأطباق",
+      "brand": "شايني",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h46/h49/49404226535454/609699_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/en/auto-dishwash-gel/shiny-dish-wash-lemon-4l/p/609699",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "وفير سائل غسيل الأطباق بالليمون - 4 لتر",
+      "section": "سائل غسيل الأطباق",
+      "brand": "وفير",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h01/h8d/10066822135838/392054_main.jpg",
+      "source": "https://supermarket.kanbkam.com/eg/ar/waffer-dishwashing-liquid-with-lemon-4-liters-CE392054",
+      "credit": "Kanbkam Egypt"
+    },
+    {
+      "name": "أوكسي سائل غسيل الأطباق ليمون أخضر - 2.5 لتر",
+      "section": "سائل غسيل الأطباق",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/sys-master-root/ha7/h49/10066824200222/359272_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/oxi-dishwash-green-lemon-2-5l/p/359272",
+      "credit": "Carrefour Egypt"
+    },
+    {
+      "name": "أوكسي سائل غسيل الأطباق ليمون أصفر - 2.5 لتر",
+      "section": "سائل غسيل الأطباق",
+      "brand": "أوكسي",
+      "image": "https://cdn.mafrservices.com/sys-master-root/h6e/h56/10067706970142/455485_main.jpg",
+      "source": "https://www.carrefouregypt.com/mafegy/ar/auto-dishwash-gel/oxi-dishwash-yellow-lemon-2-5l/p/455485",
       "credit": "Carrefour Egypt"
     }
   ]
