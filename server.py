@@ -561,6 +561,7 @@ def init():
         db.execute('CREATE TABLE IF NOT EXISTS merchant_accounts (merchant_id INTEGER PRIMARY KEY REFERENCES merchants(id), user_id INTEGER UNIQUE NOT NULL REFERENCES users(id))')
         init_admin_catalog_revision(db)
         init_customer_live_sync(db)
+        init_group_art(db)
         db.execute('''CREATE TABLE IF NOT EXISTS store_unavailable (
             order_id INTEGER PRIMARY KEY REFERENCES orders(id),
             item_id INTEGER NOT NULL, revision TEXT NOT NULL
@@ -2215,6 +2216,16 @@ def store_banner_image(db, raw):
     db.execute('INSERT INTO banner_images(digest, jpeg, updated) VALUES(?,?,?) '
                'ON CONFLICT(digest) DO UPDATE SET updated=excluded.updated', (key, raw, int(time.time())))
     return '/banner-image/' + key + '.jpg'
+
+
+def init_group_art(db):
+    # Only fill the existing empty logo once, respecting subsequent edits and removals.
+    db.execute("CREATE TABLE IF NOT EXISTS group_art_updates (key TEXT PRIMARY KEY)")
+    if not db.execute("SELECT 1 FROM store_groups WHERE id=4 AND name='مقله' AND logo=''").fetchone():
+        return
+    if db.execute("INSERT OR IGNORE INTO group_art_updates VALUES('roasted-seeds-v1')").rowcount:
+        url = store_banner_image(db, (ROOT / 'banner-art' / 'roasted-seeds.jpg').read_bytes())
+        db.execute("UPDATE store_groups SET logo=? WHERE id=4 AND name='مقله' AND logo=''", (url,))
 
 
 def init_banner_images(db):

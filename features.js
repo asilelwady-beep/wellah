@@ -392,9 +392,10 @@ function adminStoreGroups(){
     byCategory.get(shop.category).push(shop);
   }
   function listing(item,stores,custom){
-    return `<details style="padding:12px 0;border-top:1px solid #eee;overflow-wrap:anywhere">
-      <summary style="cursor:pointer">${custom&&item.logo?`<img loading="lazy" width="40" height="40" style="vertical-align:middle;object-fit:contain;border-radius:10px" src="${esc(item.logo)}" alt="">`:''}
-        <strong>${esc(item.name)}</strong> · ${stores.length} محل · ${item.active?'ظاهرة':'مخفية'}
+    const art=custom&&item.logo?`<img loading="lazy" width="54" height="54" src="${esc(item.logo)}" alt="">`:categoryTileArt(item.name);
+    return `<details class="shop-tile">
+      <summary>${art}<strong>${esc(item.name)}</strong>
+        <small>${stores.length} محل${item.active?'':' · مخفية'}</small>
       </summary>
       ${stores.length?`<ul style="max-height:220px;overflow:auto;padding-inline-start:22px">${stores.map(shop=>`<li>${esc(shop.name)}${shop.area?' · '+esc(shop.area):''}${shop.active?'':' · غير مفعّل'}</li>`).join('')}</ul>`:'<p class="muted">مفيش محلات مضافة حاليًا.</p>'}
       ${custom?`<button type="button" class="secondary" onclick="editStoreGroup(${item.id})">تعديل المجموعة</button>`:''}
@@ -420,11 +421,11 @@ function adminStoreGroups(){
   </form>
   <section class="card" id="saved-store-groups">
     <h3>المجموعات المسجلة (${groups.length})</h3>
-    ${groups.map(item=>listing(item,item.merchant_ids.map(id=>byId.get(id)).filter(Boolean),true)).join('')||'<p class="muted">أي مجموعة جديدة هتظهر هنا بعد الحفظ.</p>'}
+    <div class="shop-tiles">${groups.map(item=>listing(item,item.merchant_ids.map(id=>byId.get(id)).filter(Boolean),true)).join('')||'<p class="muted">أي مجموعة جديدة هتظهر هنا بعد الحفظ.</p>'}</div>
   </section>
   <section class="card" id="store-group-categories">
     <h3>أقسام المحلات (${categories.length})</h3>
-    ${categories.map(item=>listing(item,byCategory.get(item.name)||[],false)).join('')}
+    <div class="shop-tiles">${categories.map(item=>listing(item,byCategory.get(item.name)||[],false)).join('')}</div>
   </section>`;
 }
 function editStoreGroup(id){
