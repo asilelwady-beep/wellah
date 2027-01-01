@@ -384,10 +384,23 @@ function adminStoreGroups(){
   const group=groups.find(item=>item.id===editingStoreGroupId);
   const members=new Set(group?.merchant_ids||[]);
   const shops=(state.merchants||[]).filter(shop=>!shop.deleted);
-  return `<section class="card"><h3>المجموعات المسجلة</h3>
-    <div class="row">${groups.map(item=>`<button type="button" class="secondary" onclick="editStoreGroup(${item.id})">${esc(item.name)} · ${item.merchant_ids.length} محل${item.active?'':' · مخفية'}</button>`).join('')||'<p class="muted">مفيش مجموعات مسجلة.</p>'}</div>
-    <button type="button" onclick="editStoreGroup(0)">＋ مجموعة جديدة</button>
-  </section><form id="store-group-editor" class="card stack" onsubmit="saveStoreGroup(event,${group?.id||0})">
+  const categories=(state.categories||[]).filter(c=>!c.deleted);
+  const byId=new Map(shops.map(shop=>[shop.id,shop]));
+  const byCategory=new Map();
+  for(const shop of shops){
+    if(!byCategory.has(shop.category))byCategory.set(shop.category,[]);
+    byCategory.get(shop.category).push(shop);
+  }
+  function listing(item,stores,custom){
+    return `<details style="padding:12px 0;border-top:1px solid #eee;overflow-wrap:anywhere">
+      <summary style="cursor:pointer">${custom&&item.logo?`<img loading="lazy" width="40" height="40" style="vertical-align:middle;object-fit:contain;border-radius:10px" src="${esc(item.logo)}" alt="">`:''}
+        <strong>${esc(item.name)}</strong> · ${stores.length} محل · ${item.active?'ظاهرة':'مخفية'}
+      </summary>
+      ${stores.length?`<ul style="max-height:220px;overflow:auto;padding-inline-start:22px">${stores.map(shop=>`<li>${esc(shop.name)}${shop.area?' · '+esc(shop.area):''}${shop.active?'':' · غير مفعّل'}</li>`).join('')}</ul>`:'<p class="muted">مفيش محلات مضافة حاليًا.</p>'}
+      ${custom?`<button type="button" class="secondary" onclick="editStoreGroup(${item.id})">تعديل المجموعة</button>`:''}
+    </details>`;
+  }
+  return `<form id="store-group-editor" class="card stack" onsubmit="saveStoreGroup(event,${group?.id||0})">
     <h3>${group?'تعديل المجموعة':'إضافة مجموعة جديدة'}</h3>
     <label for="store-group-name">اسم المجموعة</label>
     <input id="store-group-name" name="group_name" maxlength="60" required placeholder="مثلاً الحلويات" value="${esc(group?.name||'')}">
@@ -403,7 +416,16 @@ function adminStoreGroups(){
         <span>${esc(shop.name)} · ${esc(shop.category)} · ${esc(shop.area)}${shop.active?'':' · غير مفعّل'}</span></label>`).join('')}</div>`:'<p class="muted">أضف محلًا من صفحة المحلات والمطاعم عشان تقدر تختاره هنا.</p>'}
     </fieldset>
     <div class="row"><button type="submit">حفظ المجموعة</button>${group?`<button type="button" class="secondary" onclick="deleteStoreGroup(${group.id})">حذف المجموعة</button>`:''}</div>
-  </form>`;
+    ${group?'<button type="button" class="secondary" onclick="editStoreGroup(0)">إلغاء التعديل وفتح مجموعة جديدة</button>':''}
+  </form>
+  <section class="card" id="saved-store-groups">
+    <h3>المجموعات المسجلة (${groups.length})</h3>
+    ${groups.map(item=>listing(item,item.merchant_ids.map(id=>byId.get(id)).filter(Boolean),true)).join('')||'<p class="muted">أي مجموعة جديدة هتظهر هنا بعد الحفظ.</p>'}
+  </section>
+  <section class="card" id="store-group-categories">
+    <h3>أقسام المحلات (${categories.length})</h3>
+    ${categories.map(item=>listing(item,byCategory.get(item.name)||[],false)).join('')}
+  </section>`;
 }
 function editStoreGroup(id){
   if(storeGroupBusy)return;
