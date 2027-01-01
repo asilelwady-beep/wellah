@@ -467,6 +467,8 @@ def init():
         db.execute("""CREATE TABLE IF NOT EXISTS store_groups (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
             active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)))""")
+        if 'logo' not in {col[1] for col in db.execute("PRAGMA table_info(store_groups)")}:
+            db.execute("ALTER TABLE store_groups ADD COLUMN logo TEXT NOT NULL DEFAULT ''")
         db.execute("""CREATE TABLE IF NOT EXISTS store_group_members (
             group_id INTEGER NOT NULL REFERENCES store_groups(id) ON DELETE CASCADE,
             merchant_id INTEGER NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
@@ -1732,7 +1734,7 @@ def warehouse_for_category(db, category):
 
 
 def store_groups(db, public=False):
-    groups = rows(db, "SELECT id,name,active FROM store_groups" + (" WHERE active=1" if public else "") + " ORDER BY id")
+    groups = rows(db, "SELECT id,name,active,logo FROM store_groups" + (" WHERE active=1" if public else "") + " ORDER BY id")
     members = {}
     for row in db.execute("""SELECT gm.group_id,m.id,m.active,m.category,c.active AS category_active
         FROM store_group_members gm JOIN merchants m ON m.id=gm.merchant_id
@@ -1742,7 +1744,7 @@ def store_groups(db, public=False):
         members.setdefault(row['group_id'], []).append(row['id'])
     for group in groups:
         group['merchant_ids'] = members.get(group['id'], [])
-    return [group for group in groups if not public or group['merchant_ids']]
+    return groups
 
 
 def save_store_group(db, data):
@@ -1776,6 +1778,12 @@ def save_store_group(db, data):
         db.execute('DELETE FROM store_group_members WHERE group_id=?', (group_id,))
     else:
         group_id = db.execute('INSERT INTO store_groups(name,active) VALUES (?,?)', (name, active)).lastrowid
+    if 'logo' in data:
+        image = data['logo']
+        if not isinstance(image, str) or len(image) > 120000:
+            raise ValueError('اختر لوجو أصغر للمجموعة')
+        logo = store_banner_image(db, banner_jpeg(image)) if image else ''
+        db.execute('UPDATE store_groups SET logo=? WHERE id=?', (logo, group_id))
     db.executemany('INSERT INTO store_group_members VALUES (?,?)', ((group_id, mid) for mid in merchant_ids))
 
 
@@ -2366,6 +2374,7 @@ def upload_banner_image(handler, db, data):
         SELECT 1 FROM banner_settings, json_each(offers) AS item
         WHERE json_extract(item.value,'$.image')='/banner-image/'||digest||'.jpg')
         AND NOT EXISTS(SELECT 1 FROM merchant_offers WHERE image='/banner-image/'||digest||'.jpg')
+        AND NOT EXISTS(SELECT 1 FROM store_groups WHERE logo='/banner-image/'||digest||'.jpg')
         AND NOT EXISTS(SELECT 1 FROM products WHERE image='/banner-image/'||digest||'.jpg')""",
         (int(time.time())-30*86400,))
     url = store_banner_image(db, raw)

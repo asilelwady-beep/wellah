@@ -104,10 +104,27 @@ class CustomerLiveSyncTests(unittest.TestCase):
         self.assertEqual(self.get(catalog)['store_groups'][0]['name'], 'المأكولات')
         with server.connect() as db:
             db.execute('UPDATE merchants SET active=0 WHERE id=?', (self.mid,))
-        self.assertEqual(self.get(catalog)['store_groups'], [])
+        self.assertEqual(self.get(catalog)['store_groups'][0]['merchant_ids'], [])
         self.app.post(self.app.owner, path, {'id': saved['id'], 'action': 'delete'})
+        self.assertEqual(self.get(catalog)['store_groups'], [])
         with server.connect() as db:
             self.assertIsNotNone(db.execute('SELECT id FROM merchants WHERE id=?', (self.mid,)).fetchone())
 
+
+
+    def test_empty_group_logo_and_edits(self):
+        path = '/api/admin/store-groups'
+        catalog = '/api/catalog?customer_catalog=compact&catalog_format=rows'
+        group = dict(name='مأكولات', active=True, merchant_ids=[])
+        saved = self.app.post(self.app.owner, path, dict(group, logo='data:image/jpeg;base64,/9j/2Q=='))['store_groups'][0]
+        self.assertTrue(saved['logo'].startswith('/banner-image/'))
+        self.assertEqual(self.get(catalog)['store_groups'], [saved])
+        group.update(id=saved['id'], merchant_ids=[self.mid])
+        self.app.post(self.app.owner, path, group)
+        self.assertEqual(self.get(catalog)['store_groups'], [dict(saved, merchant_ids=[self.mid])])
+        self.assertEqual(self.app.request(self.app.owner, path, dict(group, logo='invalid'))[0], 400)
+        self.assertEqual(self.get(catalog)['store_groups'][0]['logo'], saved['logo'])
+        self.app.post(self.app.owner, path, dict(group, logo=''))
+        self.assertEqual(self.get(catalog)['store_groups'][0]['logo'], '')
 
 if __name__=='__main__':unittest.main()

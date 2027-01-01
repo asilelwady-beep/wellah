@@ -391,6 +391,11 @@ function adminStoreGroups(){
     <h3>${group?'تعديل المجموعة':'إضافة مجموعة جديدة'}</h3>
     <label for="store-group-name">اسم المجموعة</label>
     <input id="store-group-name" name="group_name" maxlength="60" required placeholder="مثلاً الحلويات" value="${esc(group?.name||'')}">
+    <label for="store-group-logo">لوجو المجموعة (اختياري)</label>
+    <img id="store-group-preview" width="80" height="80" style="object-fit:contain;border-radius:14px" alt="معاينة اللوجو" ${group?.logo?'src="'+esc(group.logo)+'"':'hidden'}>
+    <input type="file" id="store-group-logo" name="logo" accept="image/*" onchange="previewGroupLogo(this)">
+    ${group?.logo?'<label class="store-group-check"><input type="checkbox" name="remove_logo" onchange="previewGroupLogo(this)"> إزالة اللوجو</label>':''}
+    <small class="muted">المجموعة المفعّلة بتظهر في الرئيسية حتى لو فاضية. جواها بيظهر بس المحلات المتاحة اللي اخترتها.</small>
     <label class="store-group-check"><input type="checkbox" name="active" ${group?.active===0?'':'checked'}> إظهار المجموعة للعميل</label>
     <fieldset class="store-group-fieldset"><legend>محلات المجموعة</legend>
       ${shops.length?`<input type="search" data-admin-filter aria-label="ابحث في المحلات المسجلة" placeholder="ابحث عن محل" oninput="filterStoreGroupShops(this)">
@@ -412,12 +417,34 @@ function filterStoreGroupShops(input){
     row.hidden=!!query&&!matchesSearch(row.textContent,query);
   }
 }
+function previewGroupLogo(input){
+  const fields=input.form.elements,preview=$('store-group-preview');
+  if(input===fields.remove_logo&&input.checked)fields.logo.value='';
+  const file=fields.logo.files[0];
+  if(file&&fields.remove_logo)fields.remove_logo.checked=false;
+  if(preview.src.startsWith('blob:'))URL.revokeObjectURL(preview.src);
+  const saved=state.store_groups?.find(g=>g.id===editingStoreGroupId)?.logo;
+  const src=file?URL.createObjectURL(file):fields.remove_logo?.checked?'':saved;
+  preview.hidden=!src;
+  if(src)preview.src=src;
+  else preview.removeAttribute('src');
+}
 async function saveStoreGroup(event,id){
   event.preventDefault();
   const form=event.currentTarget;
   const fields=new FormData(form);
-  await updateStoreGroups({id,name:fields.get('group_name'),active:fields.has('active'),
-    merchant_ids:fields.getAll('merchant_id').map(Number)});
+  if(storeGroupBusy||form.dataset.saving)return;
+  form.dataset.saving='1';
+  try{
+    const data={id,name:fields.get('group_name'),active:fields.has('active'),
+      merchant_ids:fields.getAll('merchant_id').map(Number)};
+    const file=fields.get('logo');
+    if(file?.size)data.logo=await compressMerchantPhoto(file,320,120000);
+    else if(fields.has('remove_logo'))data.logo='';
+    if(form.isConnected)await updateStoreGroups(data);
+  }catch(error){appNotify(error.message,{tone:'error'})}
+  finally{delete form.dataset.saving}
+
 }
 async function deleteStoreGroup(id){
   if(storeGroupBusy)return;
@@ -435,7 +462,7 @@ async function updateStoreGroups(data){
     state.store_groups=result.store_groups;
     editingStoreGroupId=0;
     if(adminPage==='admin-store-groups')render();
-    appNotify(data.action==='delete'?'تم حذف المجموعة':'تم حفظ المجموعة',{tone:'success'});
+    appNotify(data.action==='delete'?'تم حذف المجموعة':data.active?'تم حفظ المجموعة في أقسام العميل':'تم حفظ المجموعة وهي مخفية',{tone:'success'});
   }catch(error){appNotify(error.message,{tone:'error'})}
   finally{storeGroupBusy=false}
 }

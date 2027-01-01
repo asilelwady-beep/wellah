@@ -2432,13 +2432,14 @@ function draftCatalogResultsHTML(){let globalQuery=homeQuery.trim(),productQuery
 function draftCatalogHTML(){return `<section id="draft-catalog"><div class="section-heading"><div><h2>كتالوج المنتجات</h2><p>اختار الكمية وأضف للسلة مباشرة، أو افتح تفاصيل المنتج.</p></div></div><div class="customer-search catalog-product-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="ابحث في المنتجات" placeholder="ابحث في المنتجات: سوبر ماركت، أدوية، وغيرها" value="${esc(catalogProductQuery)}" oninput="catalogProductQuery=this.value;draftLimit=48;renderHomeMerchantList()"></div><div id="draft-catalog-results">${draftCatalogResultsHTML()}</div></section>`}
 
 function customerStoreGroupTiles(){
-  return (state.store_groups||[]).map(group=>`<button type="button" class="category-tile" style="--tile-bg:#fff0e2" onclick="chooseCategory('الكل',${group.id})"><span class="category-art" aria-hidden="true">${categoryIcon(group.name)}</span><strong>${esc(group.name)}</strong><small>${group.merchant_ids.length} محل</small></button>`).join('');
+  return (state.store_groups||[]).map(group=>`<button type="button" class="category-tile" style="--tile-bg:#fff0e2" onclick="chooseCategory('الكل',${group.id})"><span class="category-art" aria-hidden="true">${group.logo?`<img src="${esc(group.logo)}" alt="" style="object-fit:contain;background:white">`:categoryIcon(group.name)}</span><strong>${esc(group.name)}</strong><small>${group.merchant_ids.length} محل</small></button>`).join('');
 }
 function homeBrowseResults(){
   const group=(state.store_groups||[]).find(item=>item.id===storeGroupId);
   if(storeGroupId&&!group)return '<p class="customer-empty">المجموعة غير متاحة حاليًا.</p>';
   if(!group&&categoryFilter==='الكل'&&!homeQuery.trim())return '';
   const title=group?.name||(categoryFilter==='الكل'?'نتائج البحث':categoryFilter);
+  if(group&&!group.merchant_ids.length)return `<section><h2>${esc(title)}</h2><p class="customer-empty">مفيش محلات متاحة في المجموعة دي حاليًا.</p></section>`;
   const members=group?new Set(group.merchant_ids):null;
   return `<section id="merchant-section"><div class="section-heading"><h2>${esc(title)}</h2></div><div class="merchant-grid" id="merchant-cards">${merchantCards(categoryFilter,null,homeQuery,members)}</div></section>`;
 }
